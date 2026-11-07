@@ -1,0 +1,17 @@
+{
+  "captured_at": "2026-10-27T22:50:00+06:00",
+  "defect": "API spawned bare `xmlsec1` via PATH; with a launchd/systemd-style PATH (/usr/bin:/bin:/usr/sbin:/sbin) the Homebrew binary was not found and SAML verification failed.",
+  "reproduction_before_fix": {
+    "command": "env -i HOME=$HOME PATH=/usr/bin:/bin:/usr/sbin:/sbin target/debug/deps/identity_api-* saml_real_xmlsec",
+    "result": "FAILED (xmlsec1 test signing failed)"
+  },
+  "checks_after_fix": [
+    {"command": "cargo test -p identity-api saml", "result": "7 passed"},
+    {"command": "same test binary with PATH=/usr/bin:/bin:/usr/sbin:/sbin", "result": "7 passed"},
+    {"command": "XMLSEC1_PATH=/nonexistent/xmlsec1 (minimal PATH)", "result": "real verifier test fails closed, as intended"},
+    {"command": "cargo test --workspace --locked", "result": "37 passed"},
+    {"command": "python3 scripts/runtime_regression.py --smoke", "result": "exit 0; startup log 'SAML XML security runtime: /opt/homebrew/bin/xmlsec1'"},
+    {"command": "python3 scripts/check_xmlsec_runtime.py (macOS, xmlsec1 1.3.13)", "result": "PASS"},
+    {"command": "ubuntu:24.04 container: apt-get install --no-install-recommends xmlsec1 openssl; check_xmlsec_runtime.py", "result": "PASS with xmlsec1 1.2.39 (libxmlsec1t64-openssl pulled in as a dependency)"}
+  ]
+}

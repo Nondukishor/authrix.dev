@@ -1,0 +1,2 @@
+PASS: TOTP enrollment/login/replay/lockout, browser password+TOTP with origin/CSRF-style checks, ACR/max_age and step-up, strong and session-bound passkey enrollment, password-rotation challenge invalidation and deterministic login race, session revocation
+PASS: real Chrome password+TOTP forms (wrong-code negative), cross-site logout CSRF rejection, passkey enrollment and sign-in via WebAuthn virtual authenticator, RP ID/origin mismatch rejection, browser step-up to loa:2, logout and revoke-all invalidation

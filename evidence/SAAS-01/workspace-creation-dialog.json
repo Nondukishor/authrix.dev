@@ -1,0 +1,25 @@
+{
+  "task": "SAAS-01",
+  "date": "2026-11-07",
+  "change": "The Create another workspace card now opens a focused Material UI dialog instead of navigating to Organization Administration. It contains only workspace name and environment controls, checks the current tenant's workspace-management scope, gates Production in the UI by promotion permission, submits to the existing organization-scoped creation endpoint, and refreshes the workspace list after success.",
+  "verification": [
+    {
+      "command": "npm run typecheck:web",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --config web/playwright.config.mjs --grep 'signed-in buyers choose an environment workspace before opening its dashboard' --reporter=line",
+      "result": "passed; browser test asserted the focused dialog, absence of organization administration content, selected environment payload, and success feedback against mocked same-origin endpoints"
+    },
+    {
+      "command": "docker compose build web",
+      "result": "passed; optimized Next.js production build and web image completed"
+    },
+    {
+      "command": "docker compose up --detach --no-deps --wait web",
+      "result": "passed; web service reported healthy"
+    }
+  ],
+  "security_boundary": "The dialog uses the buyer's same-origin session and a scope returned for a workspace in the same tenant. The backend remains authoritative for admin:realms:manage, tenant isolation, environment validation, and Production promotion permission.",
+  "status": "implemented_verified"
+}

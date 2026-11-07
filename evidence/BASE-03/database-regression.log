@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/database_regression.py", line 108, in <module>
+    main()
+    ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/database_regression.py", line 94, in main
+    constraints(names[1])
+    ~~~~~~~~~~~^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/database_regression.py", line 54, in constraints
+    sql(db, statement, label, expected=False)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/database_regression.py", line 24, in sql
+    raise AssertionError(f'{label}: expected foreign key rejection, got {r.returncode}: {r.stderr}')
+AssertionError: cross-tenant token: expected foreign key rejection, got 3: ERROR:  duplicate key value violates unique constraint "oauth_tokens_pkey"
+DETAIL:  Key (token_hash)=(\xabababababababababababababababababababababababababababababababab) already exists.
+

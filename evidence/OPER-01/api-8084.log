@@ -1,0 +1,11 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":46,"event":"http.request","method":"GET","request_id":"dddeb993-6d33-4176-802f-f711ce2f832d","route":"/health","status":200}
+{"duration_us":3175,"event":"http.request","method":"GET","request_id":"7f7eb1e6-f75d-4e19-b809-369438fcb8fb","route":"/v1/me","status":401}
+{"duration_us":2216,"event":"http.request","method":"GET","request_id":"8b39d65d-e93d-4e1b-b8f6-5668cff3144c","route":"/v1/me","status":200}
+{"duration_us":10658,"event":"http.request","method":"GET","request_id":"0e4adf00-191c-469e-8713-0e0b44bbade9","route":"/realms/{realm_id}/protocol/openid-connect/userinfo","status":200}
+{"duration_us":14717,"event":"http.request","method":"GET","request_id":"7119c8cb-5270-4053-bca8-f0ffba8e2533","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":54923,"event":"http.request","method":"POST","request_id":"a3593317-efd4-4a9a-9b39-5a4730874b0d","route":"/realms/{realm_id}/protocol/openid-connect/token","status":200}
+{"duration_us":1962,"event":"http.request","method":"GET","request_id":"58cae523-98d1-4285-b919-9a6595adbbb6","route":"/realms/{realm_id}/protocol/openid-connect/certs","status":200}
+{"duration_us":5725,"event":"http.request","method":"GET","request_id":"d613b54e-d3f0-4206-8a2e-f17a7e93e6f1","route":"/realms/{realm_id}/protocol/openid-connect/userinfo","status":200}

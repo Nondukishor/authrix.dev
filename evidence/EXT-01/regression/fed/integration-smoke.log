@@ -1,0 +1,9 @@
+PASS: mock: code flow + PKCE S256 + nonce + session
+PASS: mock: login CSRF binding, state replay, expiry, upstream error
+PASS: mock: nonce/iss/aud/azp/exp/iat/sub/signature/alg/kid negatives
+PASS: mock: no email/username auto-link, admin-only linking
+PASS: mock: discovery issuer, SSRF (loopback/mapped/metadata/private/http/redirect), size cap, config hygiene
+PASS: mock: RP-initiated broker logout, origin check, provider binding, state replay, fallback
+PASS: keycloak: authorization code + PKCE S256 login through Keycloak login form
+PASS: keycloak: unlinked upstream user gets first-broker-login, no session or username/email auto-link
+PASS: keycloak: RP-initiated broker logout ends local and upstream SSO sessions

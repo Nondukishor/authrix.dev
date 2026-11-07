@@ -1,0 +1,55 @@
+{
+  "date": "2026-11-07",
+  "task": "SAAS-01 workspace environment hierarchy",
+  "status": "implemented_unverified",
+  "implementation": [
+    "Added tenant-scoped buyer_workspaces and linked each realm to one workspace and one environment.",
+    "Existing realms are backfilled into parent workspaces; legacy operator realm creation receives its own workspace.",
+    "Buyer APIs list grouped workspaces, create a Development environment with new workspaces, and add Stage, UAT, or Production environments with production permission checks and audit events.",
+    "Added a workspace detail page for environment selection. Removed the obsolete realm-creation console form and label-only environment transition flow.",
+    "Users, organizations, roles, and memberships remain tenant-wide and are not isolated per environment."
+  ],
+  "verification": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed"
+    },
+    {
+      "command": "python3 -m py_compile scripts/environment_regression.py scripts/flows_regression.py",
+      "result": "passed"
+    },
+    {
+      "command": "npm run typecheck:web && npm run build:web",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --config web/playwright.config.mjs --grep 'buyers create project workspaces then add and enter environments|organization console|no workspaces' --reporter=line",
+      "result": "passed; 3 tests"
+    },
+    {
+      "command": "docker compose build identity-saas web",
+      "result": "passed"
+    },
+    {
+      "command": "docker compose up --detach --no-deps --wait identity-saas web",
+      "result": "passed; API and web containers healthy"
+    },
+    {
+      "command": "GET http://127.0.0.1:3000/workspaces and GET http://127.0.0.1:8080/health",
+      "result": "both returned HTTP 200"
+    },
+    {
+      "command": "Read-only query against identity_app for buyer_workspaces and realms.workspace_id",
+      "result": "passed; workspace table and linked realm column exist, and backfilled workspace rows are present"
+    }
+  ],
+  "not_run": [
+    "The updated disposable Rust API regression for cross-tenant isolation, creation authorization, duplicate environments, Production permission, and audit attribution was syntax-checked but not executed against the new binary."
+  ],
+  "environment": {
+    "platform": "macOS host; Rust API compiled for Linux in Docker",
+    "services": "local Docker Compose development stack",
+    "git_repository": false
+  },
+  "known_limit": "This establishes grouped workspace/environment configuration. It does not establish per-environment user or role data isolation, and it is not production readiness or protocol certification."
+}

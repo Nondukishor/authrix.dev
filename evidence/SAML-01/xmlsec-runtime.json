@@ -1,0 +1,18 @@
+{
+  "executable": "/opt/homebrew/bin/xmlsec1",
+  "checks": [
+    {
+      "operation": "sign RSA-SHA256 assertion",
+      "exit_code": 0
+    },
+    {
+      "operation": "verify original assertion",
+      "exit_code": 0
+    },
+    {
+      "operation": "reject changed identity",
+      "exit_code": 1
+    }
+  ],
+  "version": "xmlsec1 1.3.13 (openssl)"
+}

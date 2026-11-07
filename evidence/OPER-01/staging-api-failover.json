@@ -1,0 +1,36 @@
+{
+  "date": "2026-11-05",
+  "environment": "Darwin arm64, Docker Desktop, two disposable PostgreSQL 17.11 containers on one Docker host, native Rust 1.99.1 debug API",
+  "runs": [
+    {
+      "command": "sh scripts/staging_pg_failover.sh --api",
+      "exit_code": 0,
+      "log": "staging-api-failover.log"
+    },
+    {
+      "command": "sh scripts/staging_pg_failover.sh",
+      "exit_code": 0,
+      "log": "staging-pg-regression-after-api.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check && cargo build --locked --offline --bins && cargo test --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "tests_passed": 62,
+      "log": "staging-api-rust.log"
+    },
+    {
+      "command": "sh -n scripts/staging_pg_failover.sh && .venv/bin/python -m py_compile scripts/staging_api_failover.py",
+      "exit_code": 0
+    }
+  ],
+  "positive": [
+    "The primary stopped before the standby was promoted. A fresh connection using the existing multi-host writer configuration selected the promoted standby and wrote a row.",
+    "After switching the loopback relay to the promoted standby, the same running API process returned HTTP 200 for an existing active session, issued a new session, and returned HTTP 200 for that new session."
+  ],
+  "negative": [
+    "The read-write connection to the unpromoted standby was rejected.",
+    "The promotion guard refused to promote while the original primary was running.",
+    "An API session revoked before promotion returned HTTP 401 after the writer endpoint switch."
+  ],
+  "limits": "Synthetic fixtures, one Docker host, explicit local relay switch, manual fencing and promotion. Deployment routing, fault-domain independence, automatic failover, and deployment RTO/RPO require separate verification."
+}

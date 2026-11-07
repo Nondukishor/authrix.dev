@@ -1,0 +1,348 @@
+==> Auto-updating Homebrew...
+Adjust how often this is run with `$HOMEBREW_AUTO_UPDATE_SECS` or disable with
+`$HOMEBREW_NO_AUTO_UPDATE=1`. Hide these hints with `$HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+==> Downloading https://ghcr.io/v2/homebrew/core/portable-ruby/blobs/sha256:43ff285a82f48c84a06d0676a3800815a19d290d32e44182ddd7a6e95478e18e
+#=#=#                                                                          ##O#-#                                                                         ##O=#  #                                                                       #                                                                          1.4%###########                                                               15.5%#########################                                                 34.7%###################################                                       49.1%#####################################                                     51.7%###############################################                           65.6%########################################################                  78.2%###########################################################               82.8%###############################################################           88.3%################################################################          89.6%####################################################################      95.3%######################################################################## 100.0%
+==> Pouring portable-ruby-4.0.9.arm64_big_sur.bottle.tar.gz
+==> Auto-updated Homebrew!
+Updated 2 taps (homebrew/core and homebrew/cask).
+==> New Formulae
+all-smi: GPU monitoring tool for NVIDIA/Jetson/Apple Silicon/Tenstorrent
+android-file-transfer-linux: Command-line MTP client for Android and other MTP devices
+annotsv: Annotation and ranking of structural variations
+apkid: Android application identifier for compilers, packers, and obfuscators
+arcane-cli: Command-line client for the Arcane Docker management platform
+ascelerate: Command-line tool for the App Store Connect API
+baysor: Bayesian segmentation of imaging-based spatial transcriptomics data
+bitbucket-cli: CLI for Bitbucket Cloud and Data Center
+bqlog: Cross-language logging library
+buildkite: Work with Buildkite from the command-line
+ccmux: Run all your AI coding agents in tmux
+cellpose: Generalist algorithm for cell and nucleus segmentation
+chisel-ubuntu: Carve and cut Debian packages into slices
+confluence-markdown-exporter: Export Atlassian Confluence pages as Markdown files
+ctcache: Cache for clang-tidy static analysis results
+cymbal: Language-agnostic code navigation CLI powered by tree-sitter
+ddns-updater: Lightweight universal DDNS Updater program
+deja: Predictive ghost-text autosuggestions for zsh
+dep-scan: Security and risk audit tool for project dependencies and container images
+diffle: Keyboard-first diff viewer with LSP support and GitHub integration
+dnswire: Library for encoding/decoding different DNS encapsulations
+doltlite: SQLite fork with Git-style version control via prolly trees
+erpc: Fault-tolerant RPC proxy with re-org-aware permanent caching
+filmcraft-cli: Headless FilmCraft CLI and MCP server to edit, render and export video projects
+gitea-cli: Official command-line tool for Gitea
+gitea-importer: CLI to migrate repositories from GitHub, GitLab and Gitea into Gitea
+goleft: Tools for coverage and QC of BAM/CRAM files, including indexcov
+hidapitester: Command-line tool to exercise USB HID devices via HIDAPI
+icu4c@79: C/C++ and Java libraries for Unicode and globalization
+kontext: Identity, credentials, and governance for AI agents
+kubectl-radar: Missing open-source Kubernetes UI with a built-in MCP server for AI agents
+libklvanc: VANC Processing Framework
+licensee: Detect under what license a project is distributed
+localsend-cli: Terminal client for sending files between nearby devices
+mailtrap-local: Local email sandbox with SMTP server, web UI, and JSON API
+maki: Efficient AI coding agent extendable by neovim-like Lua plugins
+mariadb@12.3: Drop-in replacement for MySQL
+mcpc: Universal command-line client for the Model Context Protocol (MCP)
+memex: Index and search local agent conversation history
+modflow6: USGS modular hydrologic model
+morphe: Desktop app and CLI for patching Android apps with Morphe
+ng-log: C++ library for application-level logging
+noodle: Terminal REST client with file-based collections
+openshell: Safe, private runtime for autonomous AI agents
+openssh-sk-provider: Standalone FIDO2 SecurityKeyProvider (sk-libfido2) for the system OpenSSH
+openssl@3.6: Cryptography and SSL/TLS Toolkit
+packslip: Signed release manifest for vendor binaries
+pdfcraft-cli: Headless PdfCraft CLI and MCP server to create, edit, inspect and fill PDFs
+peekaboo: macOS screen capture, accessibility inspection and UI automation
+pg_activity: Top-like interactive monitoring tool for PostgreSQL server activity
+photocraft-cli: Headless PhotoCraft engine to convert, inspect and batch-edit images
+planetiler: Flexible tool to build planet-scale vector tilesets from OpenStreetMap data fast
+plink1: Whole-genome association analysis toolset
+portop: Terminal UI showing which processes are using TCP and UDP ports
+pypy3.12: Implementation of Python 3 in Python
+python-gdbm@3.15: Python interface to gdbm
+python-tk@3.15: Python interface to Tcl/Tk
+python@3.15: Interpreted, interactive, object-oriented programming language
+qdl: Flash firmware on Qualcomm-based devices via USB Emergency Download (EDL) mode
+regenie: Whole genome regression modelling of large genome-wide association studies
+rustqc: Fast genomics quality control tools for sequencing data
+sac: Seismic Analysis Code, Community Edition
+sdrmm: Modular, client-server software-defined radio
+slivar: Filter and annotate genetic variants with expressions, for trios and cohorts
+sniffles: Structural variant caller for long-read sequencing data
+sofka: Kubernetes TUI, reimagined in Rust
+somalier: Relatedness, QC and ancestry checks from BAM/CRAM/VCF
+spidermonkey@140: JavaScript-C Engine
+tcltls: OpenSSL extension to Tcl
+tfswitch: Command-line tool to switch between Terraform versions
+tinycbor: Concise Binary Object Representation (CBOR) Library
+tinyframe: Minimalistic library for reading and writing the Frame Streams protocol
+titus: High-performance secrets scanner
+tpcgen-cli: Fast TPC-H and TPC-DS data generator
+tsuzuri: Block-based Markdown notebook for the terminal
+typdiff: Diff tool that generates Typst documents highlighting differences between inputs
+unixcw: Morse code tutor and command-line tools
+vcfexpress: Filter and format VCF/BCF files with Lua expressions
+vortix: Terminal UI for WireGuard and OpenVPN with live telemetry and leak guarding
+wavemon: Ncurses-based monitoring application for wireless network devices on Linux
+worldmonitor: Command-line client for the World Monitor global intelligence API
+xfr: Modern network bandwidth testing with TUI
+zig@0.16: Programming language designed for robustness, optimality, and clarity
+zvec-grep: Agent-friendly hybrid workspace search across code and non-code content
+==> New Casks
+activitywatch@experimental: Time tracker
+airbuild: AI agents that build iOS apps and handle App Store review
+amp-app: Coding agent and development environment
+argo-books: Accounting software for small businesses
+artcraft: Video crafting engine
+artcraft-launcher: Installer and updater for the Craft App Suite
+auto-tune-central: Software download manager for Antares products
+azure-cli: Microsoft Azure CLI 2.0
+betteraudio: Per-app volume, EQ and audio device control
+biscotti: Private meeting transcription
+buholaunchpad: Launchpad alternative
+buildin: Collaborative workspace for notes, documents and wikis
+cadcraft: Computer-aided design and drafting tool
+caldera-amp: Headless player for Plex music servers
+capso: Screenshot and screen recording tool
+clamshell: Keep the computer awake with the lid closed and the built-in display dark
+claudoscope: Menu bar dashboard for Claude Code sessions
+cleeen: Disk cleaner
+cline-app: AI coding agent
+crest: Notch utility with widgets
+crest-browser: Open-source web browser
+cuadriver: Background desktop automation driver for AI agents
+cyd: Archive and delete your data on social media platforms
+deckcraft: Presentation editor
+deepseek-harness: Plugin-based AI agent desktop application
+designcraft: Page layout and publishing tool
+deviceshelf: Scanner for devices, open ports and security risks on the local network
+diri: Terminal workspace for running coding agents in parallel
+effectcraft: Motion graphics and visual effects compositor
+figcraft: Interface design and prototyping tool
+filmcraft: Video editor
+fl-studio: Digital audio production application
+fluxer: Chat for friends, groups, and communities with text, voice, and video
+font-agrave-pro
+font-aptos
+font-firjar
+font-ioskeley-mono-term-nerd-font
+font-lexica-ultralegible
+font-libron
+font-mengshen-handwritten
+font-nordwand-mono
+font-pennstander
+font-redaction
+font-redaction-10
+font-redaction-100
+font-redaction-20
+font-redaction-35
+font-redaction-50
+font-redaction-70
+font-xmind
+forel: Rule-based file automation
+genoffice: Open-source AI office suite
+gridcraft: Spreadsheet editor
+hagimimonitordirect: Menu bar monitor for system performance and hardware
+highball: Tool to run Windows games
+hol-guard: Local-first runtime firewall for AI coding agents
+holst: Online whiteboard for team collaboration
+hotkeyclash: Keyboard shortcut conflict detector
+ideashell: AI partner for notes, voice, and to-dos
+ideashell-cn: AI partner for notes, voice, and to-dos (China edition)
+jpki: Digital signature and authentication client for the My Number Card (JPKI)
+kero: Terminal app optimised for agents
+keyboop: Keyboard layout switcher with local voice dictation
+keyecho: Mechanical keyboard sounds for every keystroke
+lightcraft: Photo library manager and raw image developer
+littlebird: AI assistant that captures meetings and work context
+local-studio: Local workstation for running and managing language models
+lody: Share coding agent sessions across desktop and mobile
+look: Keyboard-first local launcher
+magpie: Model gateway for AI coding agents
+manus-cue: Personal AI agents with their own identities
+markpad: Markdown viewer and editor
+mcplinker: Manage and sync MCP server configurations across AI clients
+mdhero: Markdown viewer and editor
+mindroom: Self-hostable AI stack for multi-user, multi-agent workflows on Matrix
+napari: Multi-dimensional image viewer for Python
+nextdns-app: Encrypted DNS client with ad and tracker blocking
+nextpad++: Unofficial native port of Notepad++
+nodeterm: Node-based terminal manager for terminals and coding agents on a canvas
+notomo: Markdown shortcuts, quick actions and AI for Apple Notes
+nvalt: Note taking app, fork of Notational Velocity
+omniwm@canary: Tiling window manager
+openclip: Instant actions for selected text
+opendisplay-receiver: Receiver that turns a computer into a second display for OpenDisplay
+pdfcraft: PDF editor
+peel: App uninstaller and disk space cleaner
+pen: Agentic design canvas
+petal: Multi-window screen sharing where each shared window becomes a native window
+photocraft: Image editor
+phtv: Vietnamese input method
+picsart-ai-playground: Workspace for AI image, video and audio creation
+plane: Project management tool for tasks, sprints and docs
+portkiller: Monitor listening ports and kill their processes
+prusaslicer@preview: G-code generator for 3D printers (RepRap, Makerbot, Ultimaker etc.)
+pulse: System activity monitor for CPU, memory, GPU, disk and network
+purge: Clears caches and junk files by moving them to the Trash
+receipts-space: Organise receipts, invoices and other documents
+rew: Record, visualise and measure audio
+robbietilton-compositor: Photoshop alternative
+ruffle: Flash Player emulator
+sacnview: Tool for monitoring and sending the Streaming ACN lighting control protocol
+sandisk: Managing SanDisk external drives
+sdrmm-app: Modular, client-server software-defined radio
+solidtime: Open-source time tracker
+sononym: AI-powered sample browser for exploring audio samples
+sound-studio: Audio recorder and editor
+soundcraft: Digital audio workstation
+sprites: Command-line interface for Fly.io Sprites
+ssl-360: Plugin mixer and control software for SSL 360-enabled hardware
+ssl-download-manager: Software manager for SSL plug-ins
+stashcat: Secure messenger for organisations
+status-trio: Menu bar and Dock monitor for Wi-Fi, battery, and volume
+superhuman-docs: Desktop client for team documents
+swiftcord: Native Discord client
+switchbar: Browser and email client picker
+taperlabs-shadow: AI meeting notetaker
+textus: WYSIWYG Markdown editor with built-in AI writing tools
+threat-dragon: Threat modeling tool
+tine: Outliner for Markdown and Org notes
+tnas-pc: Desktop client for TerraMaster TNAS network storage devices
+tracexy: Inspect network sessions, protocols, processes, and packet evidence
+tutti: Workspace for connecting and coordinating AI agents
+vectorcraft: Vector editor
+vercel: Command-line interface for Vercel
+vernier-instrumental-analysis: Instrument data acquisition tool
+volumehud: Bring back the pre-Tahoe volume and brightness HUDs
+wblock: Ad blocker for Safari
+wheelwizard: Mod manager for Mario Kart Wii and Retro Rewind
+wordcraft: Word processor
+writer: Local-first Markdown editor
+yap-app: On-device voice dictation
+zeal: Offline documentation browser
+zed-delta: Multiplayer environment for coding with agents
+
+You have 9 outdated formulae installed.
+
+==> Downloading bottle manifests
+✔︎ Bottle Manifest libxmlsec1 (1.3.13)
+==> Would install 1 formula:
+libxmlsec1 1.3.13
+==> Would install 11 dependencies for libxmlsec1:
+gmp           6.3.0
+libunistring  1.5
+json-c        0.19
+gettext       1.0
+libidn2       2.3.8
+libtasn1      4.21.0
+nettle        4.0
+p11-kit       0.26.5
+gnutls        3.8.13_2
+libxml2       2.15.4
+openssl@4     4.1.0
+==> Would upgrade 2 dependencies for libxmlsec1:
+ca-certificates  2026-08-13 -> 2026-10-20
+readline         8.3.3      -> 8.3.6
+==> Fetching downloads for: libxmlsec1
+✔︎ Bottle Manifest ca-certificates (2026-10-20)
+✔︎ Bottle Manifest gmp (6.3.0)
+✔︎ Bottle Manifest libunistring (1.5)
+✔︎ Bottle Manifest nettle (4.0)
+✔︎ Bottle Manifest json-c (0.19)
+✔︎ Bottle Manifest libtasn1 (4.21.0)
+✔︎ Bottle Manifest libidn2 (2.3.8)
+✔︎ Bottle Manifest gnutls (3.8.13_2)
+✔︎ Bottle Manifest gettext (1.0)
+✔︎ Bottle Manifest readline (8.3.6)
+✔︎ Bottle Manifest libxml2 (2.15.4)
+✔︎ Bottle Manifest p11-kit (0.26.5)
+✔︎ Bottle Manifest openssl@4 (4.1.0)
+✔︎ Bottle ca-certificates (2026-10-20)
+✔︎ Bottle json-c (0.19)
+✔︎ Bottle libtasn1 (4.21.0)
+✔︎ Bottle libxmlsec1 (1.3.13)
+✔︎ Bottle gmp (6.3.0)
+✔︎ Bottle nettle (4.0)
+✔︎ Bottle libidn2 (2.3.8)
+✔︎ Bottle readline (8.3.6)
+✔︎ Bottle libunistring (1.5)
+✔︎ Bottle libxml2 (2.15.4)
+✔︎ Bottle p11-kit (0.26.5)
+✔︎ Bottle gnutls (3.8.13_2)
+✔︎ Bottle gettext (1.0)
+✔︎ Bottle openssl@4 (4.1.0)
+==> Installing dependencies for libxmlsec1: ca-certificates, gmp, libunistring, json-c, gettext, libidn2, libtasn1, nettle, p11-kit, gnutls, readline, libxml2 and openssl@4
+==> Upgrading libxmlsec1 dependency: ca-certificates (2026-08-13 -> 2026-10-20)
+==> Pouring ca-certificates--2026-10-20.all.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/ca-certificates/2026-10-20: 5 files, 196.1KB
+==> Installing libxmlsec1 dependency: gmp (6.3.0)
+==> Pouring gmp--6.3.0.arm64_golden_gate.bottle.1.tar.gz
+🍺  /opt/homebrew/Cellar/gmp/6.3.0: 22 files, 3.4MB
+==> Installing libxmlsec1 dependency: libunistring (1.5)
+==> Pouring libunistring--1.5.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/libunistring/1.5: 59 files, 5.8MB
+==> Installing libxmlsec1 dependency: json-c (0.19)
+==> Pouring json-c--0.19.arm64_golden_gate.bottle.1.tar.gz
+🍺  /opt/homebrew/Cellar/json-c/0.19: 34 files, 362.1KB
+==> Installing libxmlsec1 dependency: gettext (1.0)
+==> Pouring gettext--1.0.arm64_golden_gate.bottle.2.tar.gz
+🍺  /opt/homebrew/Cellar/gettext/1.0: 2,499 files, 34.9MB
+==> Installing libxmlsec1 dependency: libidn2 (2.3.8)
+==> Pouring libidn2--2.3.8.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/libidn2/2.3.8: 80 files, 924.1KB
+==> Installing libxmlsec1 dependency: libtasn1 (4.21.0)
+==> Pouring libtasn1--4.21.0.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/libtasn1/4.21.0: 64 files, 657.1KB
+==> Installing libxmlsec1 dependency: nettle (4.0)
+==> Pouring nettle--4.0.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/nettle/4.0: 93 files, 2.7MB
+==> Installing libxmlsec1 dependency: p11-kit (0.26.5)
+==> Pouring p11-kit--0.26.5.arm64_golden_gate.bottle.1.tar.gz
+🍺  /opt/homebrew/Cellar/p11-kit/0.26.5: 33 files, 4.8MB
+==> Installing libxmlsec1 dependency: gnutls (3.8.13_2)
+==> Pouring gnutls--3.8.13_2.arm64_golden_gate.bottle.1.tar.gz
+🍺  /opt/homebrew/Cellar/gnutls/3.8.13_2: 1,289 files, 11.1MB
+==> Upgrading libxmlsec1 dependency: readline (8.3.3 -> 8.3.6)
+==> Pouring readline--8.3.6.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/readline/8.3.6: 56 files, 2.6MB
+==> Installing libxmlsec1 dependency: libxml2 (2.15.4)
+==> Pouring libxml2--2.15.4.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/libxml2/2.15.4: 59 files, 1.8MB
+==> Installing libxmlsec1 dependency: openssl@4 (4.1.0)
+==> Pouring openssl@4--4.1.0.arm64_golden_gate.bottle.tar.gz
+Unlinking /opt/homebrew/Cellar/openssl@3/3.6.3... 6566 symlinks removed.
+🍺  /opt/homebrew/Cellar/openssl@4/4.1.0: 6,869 files, 24.6MB
+==> Installing libxmlsec1
+==> Pouring libxmlsec1--1.3.13.arm64_golden_gate.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/libxmlsec1/1.3.13: 173 files, 5.5MB
+==> `brew cleanup` has not been run in the last 30 days, running now...
+Disable this behaviour by setting `HOMEBREW_NO_INSTALL_CLEANUP=1`.
+Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+Removing: /opt/homebrew/Cellar/ca-certificates/2026-08-13... (5 files, 202.9KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/ca-certificates--2026-08-13... (112.2KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/ca-certificates_bottle_manifest--2026-08-13... (9.4KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/gettext_bottle_manifest--1.0... (13.7KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/libunistring_bottle_manifest--1.4.2... (9.8KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/lz4--1.10.0... (279.7KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/lz4_bottle_manifest--1.10.0-1... (13.8KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/mkcert--1.4.4... (1.9MB)
+Removing: /Users/nipu/Library/Caches/Homebrew/mkcert_bottle_manifest--1.4.4... (13.2KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/openssl@3_bottle_manifest--3.6.2... (12KB)
+Removing: /opt/homebrew/Cellar/readline/8.3.3... (56 files, 2.6MB)
+Removing: /Users/nipu/Library/Caches/Homebrew/readline--8.3.3... (757.9KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/readline_bottle_manifest--8.3.3... (10KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/xz--5.8.3... (770.8KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/xz_bottle_manifest--5.8.3... (11.8KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/zstd--1.5.7_1... (793.6KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/zstd_bottle_manifest--1.5.7_1... (13.2KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/portable-ruby-4.0.7.arm64_big_sur.bottle.tar.gz... (12.7MB)
+Removing: /Users/nipu/Library/Caches/Homebrew/postgresql@18_bottle_manifest--18.4-1... (30.5KB)
+Removing: /Users/nipu/Library/Caches/Homebrew/bootsnap/d2fe20dcaac1dfd932074d89a3fa98c61e62ad39b80bee7a6f7886937aaa92c0... (1,105 files, 10.2MB)
+Removing: /Users/nipu/Library/Logs/Homebrew/python@3.14... (64B)
+Removing: /Users/nipu/Library/Logs/Homebrew/nginx... (64B)
+Removing: /Users/nipu/Library/Logs/Homebrew/openssl@3... (64B)
+Removing: /Users/nipu/Library/Logs/Homebrew/ca-certificates... (64B)

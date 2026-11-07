@@ -1,0 +1,17 @@
+[
+  {
+    "command": "cargo --version",
+    "exit_code": 0,
+    "output": "cargo 1.99.1 (5f94df478 2026-08-27)\n"
+  },
+  {
+    "command": "rustc --version",
+    "exit_code": 0,
+    "output": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\n"
+  },
+  {
+    "command": "rustup show active-toolchain",
+    "exit_code": 0,
+    "output": "1.99.1-aarch64-apple-darwin (overridden by '/Users/nipu/Desktop/identity/rust-toolchain.toml')\n"
+  }
+]

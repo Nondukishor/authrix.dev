@@ -1,0 +1,42 @@
+{
+  "task": "SAML-02",
+  "date": "2026-10-27",
+  "environment": {
+    "os": "macOS (darwin 27.0.0, arm64)",
+    "rust": "1.99.1",
+    "python": "3.14.6 (project .venv, pinned scripts/requirements-protocol-tests.txt)",
+    "xmlsec1": "1.3.13 (openssl), /opt/homebrew/bin/xmlsec1",
+    "docker": "29.9.2",
+    "idp": "quay.io/keycloak/keycloak:26.4.2, disposable, TLS on 127.0.0.1:8443 with per-run test CA",
+    "database": "disposable PostgreSQL database per run (docker compose)"
+  },
+  "commands": [
+    {"command": "cargo fmt --all -- --check", "exit_code": 0, "log": "regression/fmt.log"},
+    {"command": "cargo clippy --locked --workspace --all-targets -- -D warnings", "exit_code": 0, "log": "regression/clippy.log"},
+    {"command": "cargo test --locked --workspace", "exit_code": 0, "summary": "43 passed (33 api incl. 3 SLO parser/binding tests and the Response-level signature profile test; 10 domain)", "log": "regression/test.log"},
+    {"command": "python3 scripts/check_oidc_routes.py", "exit_code": 0, "log": "regression/routes.log"},
+    {"command": "python3 scripts/database_regression.py", "exit_code": 0, "summary": "fresh and upgrade migrations through 0023", "log": "regression/db.log"},
+    {"command": "python3 scripts/runtime_regression.py --saml", "exit_code": 0, "summary": "SLO mock-IdP fixtures over both bindings and the Keycloak front-channel logout chain; see saml-runtime.json", "log": "regression/rt--saml.log"},
+    {"command": "python3 scripts/runtime_regression.py [--smoke] --oauth --oidc --tokens --mfa --security --authz --fed --ldap", "exit_code": 0, "summary": "all other runtime suites green with migration 0023", "log": "regression/rt*.log"},
+    {"command": "docker ps -a (identity-fed-*/identity-ldap-*)", "exit_code": 0, "summary": "no leftover test containers"}
+  ],
+  "acceptance": {
+    "signed_request_and_response": "Every inbound LogoutRequest/LogoutResponse must carry a pinned-IdP signature: detached query signature (Redirect) or one enveloped XML signature on the root (POST). Outbound requests and responses are signed by the SP key; the suite verifies those signatures independently with openssl.",
+    "replay": "LogoutRequest IDs are single-use per provider; LogoutResponses consume a one-time transaction and their IDs are single-use.",
+    "correlated_session_termination": "IdP-initiated logout ends exactly the local sessions recorded with that NameID (+format) and SessionIndex; no SessionIndex ends every session of that subject at that provider; other subjects and other SessionIndexes survive.",
+    "idp_logout": "Keycloak 26.4.2: SP-initiated logout from kc-a sent a SessionIndex-bearing signed LogoutRequest; Keycloak sent a POST-binding signed LogoutRequest to kc-b, which ended only the matching session, and then a signed Redirect LogoutResponse that completed kc-a's logout. A parallel session from another Keycloak session survived."
+  },
+  "changes": [
+    "Migration 0023: federation_saml_sessions (NameID, format, SessionIndex per local session, cascade on session delete) and federation_saml_logout_request_replay.",
+    "Single SP SLO endpoint /realms/{realm}/broker/{alias}/saml/slo (GET Redirect, POST), advertised in metadata for both bindings; the unverified /saml/slo/callback route was removed.",
+    "ACS accepts an optional Response-level signature (Keycloak 'sign documents') only if it is a direct child preceding the assertion, matches the transform profile, and verifies against pinned keys on the received bytes. The assertion signature remains mandatory.",
+    "slo_redirect_url is validated (HTTPS, no credentials or fragment) when a provider is saved."
+  ],
+  "limits": [
+    "Back-channel (SOAP) logout and Artifact binding are not supported; IdPs must use front-channel Redirect or POST.",
+    "Logout across different upstream providers is not orchestrated; each provider's sessions are handled separately.",
+    "Sessions created before migration 0023 have no SessionIndex record and cannot be ended by an IdP-initiated LogoutRequest; they expire within their 1-hour TTL.",
+    "Only Keycloak 26.4.2 interop is tested. Local evidence only; no SAML conformance certification.",
+    "No git repository is configured, so no commit was made."
+  ]
+}

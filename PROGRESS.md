@@ -1,0 +1,636 @@
+# Codex progress log
+
+## 2026-10-27 — Initial planner package
+- Baseline: source from Iteration 22 archive.
+- Known: Rust compilation, DB integration, protocol conformance and security review have **not** been verified in this environment.
+- Work status: all tracked tasks `todo`; use evidence per task.
+
+### Daily log template
+
+#### YYYY-MM-DD — TASK-ID
+- Changes:
+- Command and exit code:
+- Evidence location:
+- Negative tests:
+- Blockers:
+- Next task:
+
+#### 2026-10-27 — BASE-01
+- Pinned local/CI Rust 1.99.1 with rustfmt and Clippy; generated Cargo.lock (324 packages).
+- Started Docker Desktop and disposable PostgreSQL 17.11; compose configuration, readiness and SQL version checks passed (exit 0).
+- Generated development secrets in ignored .env (0600); no secret values recorded. Initial sandbox DNS/socket failures retained as evidence; resolved using approved external execution.
+- Evidence: evidence/BASE-01/. Build, migrations and protocol behavior remain unverified.
+- No Git repository is configured, so no commit was possible. Next: BASE-02.
+
+#### 2026-10-27 — BASE-02
+- Repaired parser errors, SQLx macro and WebAuthn server-state features, imports, ownership, visibility, timestamp types and Clippy failures; formatted both crates.
+- Grouped token issuance arguments without suppressing warnings. WebAuthn state stays server-side and is atomically consumed.
+- Fixed incomplete positive provider fixture; added missing-client/unsafe-issuer negatives. Route source check now tolerates rustfmt whitespace.
+- fmt/check/clippy/tests/routes all exit 0; 16 unit tests pass. Commands and full logs: evidence/BASE-02/results.json.
+- No database/protocol conformance claim. Next: BASE-03.
+
+#### 2026-10-27 — BASE-03
+- Applied 0001–0016 on empty PostgreSQL; reproduced cross-tenant protocol consent acceptance. Added 0017 composite realm/tenant/client/provider and WebAuthn constraints without editing applied migrations. SAML logout now stores its owning tenant.
+- Fresh and upgrade-from-0009 regression passes, including synthetic-data preservation, unbound token revocation, tenant negatives, serialized reciprocal moves, rollback/retry. Added forward-only migration policy.
+- Real API startup tracks all 17 SQLx migrations; second startup succeeds without duplicate DDL. fmt/check/clippy/tests/routes all exit 0. Evidence: evidence/BASE-03/.
+- Databases used by regression scripts are uniquely named and removed afterwards. No production recovery claim. Next: BASE-04.
+
+#### 2026-10-27 — BASE-04
+- Expanded real HTTP smoke to role inheritance, missing/cross-tenant membership, wrong-tenant moves, user/admin token separation, bad and cross-tenant passwords, unknown tenant login, identity and logout revocation.
+- Corrected throttle recording for nonexistent tenants so login returns the same 401 invalid-credentials response. Foreign-key API rejection remains 404 by existing contract.
+- Disposable API smoke and full fmt/check/clippy/unit/routes regressions pass (exit 0). Evidence: evidence/BASE-04/.
+- Admin APIs remain guarded by the prototype global bootstrap secret; delegated administration is later AUTHZ/ADMIN scope. Next: OAUTH-01.
+
+#### 2026-10-27 — OAUTH-01
+- Added real public/confidential client authorization-code S256, browser consent/CSRF, state preservation, exact redirect, malformed scope/challenge/state, client-auth, code replay, refresh rotation/replay-family revocation and explicit revocation tests.
+- Fixed consent SQL upsert conflict target (valid approval previously returned 500). Protocol endpoints now return JSON errors and no-store/no-cache headers with client-auth challenges; tested invalid_grant JSON and cache control.
+- Disposable HTTP suite and fmt/check/clippy/unit/routes regressions all pass, commands/evidence under evidence/OAUTH-01/.
+- This is scoped protocol evidence, not OIDF certification or Keycloak parity. Next: OIDC-01.
+
+#### 2026-10-27 — OIDC-01 (local evidence passed; official profile pending)
+- Added independent PyJWT/cryptography signature/claims validation with wrong issuer/audience/signature/algorithm/nonce and expiry checks. Full real HTTP OAuth suite is included. Test dependencies are pinned in scripts/requirements-protocol-tests.txt.
+- Official OIDF discovery test source requires RS256. Added actual RSA-2048 signing through vetted OpenSSL/jsonwebtoken, encrypted persistent key storage, public RSA JWKS, and migration 0018; retained legacy Ed25519 public keys for 20-minute overlap.
+- Verified 18 migrations, repeated API startup and simulated legacy Ed25519-to-RSA upgrade. Database fresh/upgrade suite and fmt/check/clippy/all 16 unit tests/routes pass after changes.
+- Evidence: evidence/OIDC-01/. Official suite source revision 23353b36957d6466010de767c812d2c91ed37638 downloaded. Container setup attempts are recorded separately; no official provider-profile or certification result is claimed.
+
+#### 2026-10-27 — OIDC-01 (closed)
+- Re-ran `runtime_regression.py --oidc` on a fresh disposable database: discovery, JWKS (no private material, RS256/EdDSA overlap), independent PyJWT validation of iss/aud/nonce/azp/exp/auth_time/AMR/ACR with negatives, and session-bound UserInfo all pass (exit 0).
+- Acceptance met with independent-library evidence. OIDF certification needs a publicly reachable HTTPS deployment and remains unclaimed (tracked for RELEASE-01).
+
+#### 2026-10-27 — TOKENS-01
+- Added `scripts/tokens_regression.py` and `runtime_regression.py --tokens`. No Rust changes were needed; the existing rotation and introspection logic passed on first run.
+- Positive: owning confidential client introspects active access/refresh tokens with sub/scope/iss/token_kind and no-store caching.
+- Negative: public client, missing/wrong secret and mismatched Basic client id get 401; another confidential client gets `{"active":false}` (no metadata leak); unknown, oversize, revoked and forced-expired tokens are inactive; expired token rejected at UserInfo; unauthenticated rotation gets 401.
+- Rollover: rotation publishes retiring and active keys, new ID tokens use the new kid, pre-rotation tokens verify during overlap, retired key withdrawn after `publish_until`, exactly one active key after repeated rotation.
+- Gate: fmt/check/clippy/tests/routes exit 0. Evidence: evidence/TOKENS-01/. Risk: expiry is forced in the isolated DB rather than waited out. Next: MFA-01.
+
+#### 2026-10-27 — MFA-01
+- Added `scripts/mfa_regression.py` (API) and `scripts/mfa_browser.py` (Google Chrome 156 via Playwright 1.64.1 with the CDP virtual WebAuthn authenticator), run together by `runtime_regression.py --mfa`.
+- API coverage: TOTP enrollment (sessions revoked), challenge-is-not-a-session, code replay, challenge replay, 5-attempt lockout; browser password+TOTP with cross-origin and missing-cookie negatives; unknown ACR, max_age, step-up to loa:2, no step-up without enrolled factor. Passkeys use a software ES256 authenticator: wrong origin, wrong RP ID, tampered signature, unregistered credential, ceremony replay, counter regression and cross-user ceremony all rejected. Session list/revoke (own only)/revoke-all/logout; browser logout revokes session-bound access and refresh tokens.
+- Real browser coverage: password+TOTP forms with wrong-code negative, cross-site auto-submitting logout rejected, passkey enrollment and sign-in completing OAuth at loa:2 (amr hwk,user), RP ID/origin mismatch blocked, browser step-up, logout and revoke-all.
+- Defects found only by the real browser and fixed:
+  - Login/consent pages used `referrer=no-referrer`, so Chrome sent `Origin: null` on form POSTs and every real login/consent returned 403. Changed to `same-origin`; the strict Origin check is unchanged and cross-origin navigations still send no Referer.
+  - `passkey-browser.js` parsed JSON from the empty 201 registration response, so enrollment showed an error. Now parses only JSON responses.
+  - Login page HTML-escaped JSON inside a script element, corrupting `returnTo` (`&amp;`), so passkey sign-in never completed OAuth. Added `json_for_script` with a unit test (round-trip, no `<`/`>`/`&`).
+- Note: sandboxed `cargo build` writes to a separate target dir; the harness binary must be built with `--target-dir target`.
+- Gate: fmt/check/clippy/17 unit tests/routes, database suite and runtime --smoke/--oauth/--oidc/--tokens/--mfa all exit 0. Evidence: evidence/MFA-01/.
+- Known risk: a successful step-up issues a new loa:2 session but leaves the previous loa:1 session valid until expiry; tracked for SEC-01. Next: SEC-01.
+
+#### 2026-10-27 — SEC-01
+- Threat model and review notes: `docs/THREAT-MODEL.md` (assets, trust boundaries, per-path threats/mitigations/evidence, residual risks, deny-by-default checklist). Replaced the stale `docs/SECURITY-STATUS.md`, which still claimed OAuth/OIDC/MFA were absent.
+- Added `scripts/security_regression.py` (`runtime_regression.py --security`): a realm-A code cannot be redeemed at realm B; realm-A access tokens are rejected at realm-B UserInfo; realm-B clients cannot introspect realm-A tokens; rotation is per-realm; a tenant-B session cannot authorize against a tenant-A client; admin/user credentials are disjoint; admin guard rejects missing/empty/malformed/forged/oversized bearers; forged session tokens rejected; cross-tenant membership and org grafting rejected; protocol responses are no-store.
+- No new defects found by the isolation suite. Defects found earlier in this audit cycle (real-browser Origin/referrer, passkey JSON, script-JSON escaping) were fixed under MFA-01.
+- Residual risks (documented, not fixed): tenant-wide bootstrap admin token; step-up leaves the prior lower-assurance session valid until its 1-hour TTL; per-account throttling only; no RLS or tamper-evident audit.
+- Gate: fmt/check/clippy/unit tests, routes, database suite and runtime --smoke/--oauth/--oidc/--tokens/--security/--mfa all exit 0. Evidence: evidence/SEC-01/.
+- All P0 tasks are now done. Next: AUTHZ-01 (earliest unblocked P1 that is locally verifiable).
+
+#### 2026-10-27 — AUTHZ-01
+- Migration `0019_groups_composite_roles.sql`: hierarchical `groups` (cycle/tenant trigger mirroring organizations), `group_members`, org-scoped `group_role_assignments` (local/subtree), `role_composites` (cycle-checked trigger), and SQL functions `role_permissions_expanded` and `effective_permissions`, the single engine for all access decisions.
+- `/v1/authorization/check` now resolves direct, group-derived (members of a group and its descendant groups) and composite grants through `effective_permissions`. New admin endpoints: groups (create/move), group members (add/remove), group role assignments, role composites, effective-permissions listing. New session-authenticated `POST /v1/delegated/role-assignments`: requires `admin:roles:assign` at the org, may grant only permissions the caller holds there, subtree scope requires subtree reach; audited as `role.delegated_assignment`.
+- Domain `Store` mirrors the model (groups, composites, `effective_permissions`, `delegate_assign`) with 6 `authorization` unit tests.
+- `scripts/authz_regression.py` (`runtime_regression.py --authz`): cycles, tenant boundaries, 6-level inheritance, move/remove/disable revocation, delegated admin bounds incl. composite escalation, group-derived delegation, audit count, admin-plane separation. Mutation check: disabling the boundary check makes the suite fail.
+- Gate: fmt/clippy/23 unit tests, routes, database suite, runtime --smoke/--oauth/--oidc/--tokens/--security/--authz/--mfa all exit 0. Evidence: evidence/AUTHZ-01/.
+- Known risks: delegated admin is grant-only (no delegated revoke); boundary check and insert not serialized against concurrent revocation of the delegator's rights; other admin endpoints still use the global bootstrap token (ADMIN-01).
+
+#### 2026-10-27 — FED-OIDC
+- The broker existed but was unverified. Hardened it:
+  - New `federation_net.rs` outbound client: HTTPS-only, no redirects, 256 KiB body cap, and a DNS resolver that refuses non-public addresses (loopback, RFC 1918, link-local/metadata, CGNAT, ULA, IPv4-mapped, NAT64, etc.). IP-literal URLs are checked before connecting. Provider registration rejects such issuers too. `FEDERATION_ALLOW_PRIVATE_HOSTS`/`FEDERATION_CA_FILE` are explicit test-only opt-ins.
+  - Login CSRF: broker state is now bound to the initiating browser via an HttpOnly, path-scoped binding cookie whose hash is stored with the transaction (migration 0020).
+  - Discovery issuer must match exactly; ID tokens additionally need `iat` (not future) and a correct `azp` with multiple audiences; JWKs with a non-RS256 `alg` are ignored.
+  - Broker logout: `POST /realms/{realm}/broker/{alias}/logout` revokes the local session (only if it was created by that provider), then redirects to the upstream `end_session_endpoint` with `id_token_hint`, `client_id`, `post_logout_redirect_uri` and a single-use `state` consumed at `/logout/callback`. Falls back to local logout when the provider has no end-session endpoint.
+- Defect found by the new suite: upstream ID tokens without `iat` were accepted (jsonwebtoken does not enforce it). Fixed.
+- `scripts/fed_oidc_regression.py` (`runtime_regression.py --fed`): a scriptable malicious TLS mock provider plus real Keycloak 26.4.2 in a disposable container (per-run test CA, random credentials). Interop covers login through Keycloak's own form, unlinked-user refusal and RP-initiated logout ending the Keycloak SSO session.
+- Gate: fmt/clippy/26 unit tests, routes, database suite (fixture updated for the new column), runtime --smoke/--oauth/--oidc/--tokens/--security/--authz/--fed/--mfa all exit 0. Evidence: evidence/FED-OIDC/.
+- Not done: a mutation check of the binding predicate was blocked by command auto-review; the negative tests cover it.
+- Known risks: no upstream-initiated (back-channel) logout; interop verified against Keycloak only.
+
+#### 2026-10-27 — SAML-01 (blocked after local hardening)
+- Re-analyzed current backlog: 11 tasks recorded done; SAML-01 is earliest eligible unfinished task. Preserved existing completion states and evidence.
+- Found unrestricted XML signature reference transforms: matching the Assertion ID alone permits transforms that can omit identity fields from the digest. Restricted the profile to enveloped-signature followed by exclusive canonicalization, with exclusive SignedInfo canonicalization and no parameter child elements. XPath, XSLT and Filter2 reject.
+- Added structural positive and negative tests for whole-assertion profile, unsupported/reordered/missing transforms, wrong signed reference, duplicate XML IDs and wrong audience. These fixtures intentionally carry no valid cryptographic signature.
+- fmt/check/Clippy with warnings denied, focused SAML tests and all 30 Rust tests pass (exit 0). Evidence: evidence/SAML-01/results.json.
+- BLOCKER: xmlsec1 executable is absent. The external execution approval service also failed due account usage limit; a prior cleanup action was not executed. No bypass attempted. Signed/encrypted assertion and real IdP interoperability tests remain unexecuted, so SAML-01 is blocked and unchecked.
+- Compatibility limit: this narrow transform profile rejects parameterized canonicalization (including InclusiveNamespaces). Confirm required IdP profiles with real fixtures before broadening it; never permit transforms that remove identity content. No SAML conformance or production claim.
+
+#### 2026-10-27 — LDAP-01 (done)
+- Implemented read-only LDAP federation with ldap3 0.12.1 and verified Rustls LDAPS. Operator allowlists exact host/port; custom enterprise CA bundles never disable certificate/hostname verification. Empty bind secrets, plaintext URLs, referral following and unsafe configuration reject.
+- Added migration 0021: provider/realm/tenant-bound immutable entryUUID/objectGUID mappings, sync checkpoints, case-folded username uniqueness, and provider-disable revocation. Accounts never auto-link by username or email.
+- New administrator-only sync endpoint performs critical paged searches, inclusive modifyTimestamp incremental scans, full deletion reconciliation, atomic conflict rollback, bounded operation time/entry/page counts, and audit records. Password authentication binds as the imported DN in API/browser login; local password fallback and local credential replacement are forbidden.
+- Directory disable/deletion/provider disable disables mapped users and revokes sessions and MFA challenges. Disable is intentionally monotonic; automatic reactivation and scheduling remain outside this task.
+- Real disposable OpenLDAP 2.4.57 TLS suite passed: 5 entries over 3 pages, idempotence, incremental rename/stable identity, inclusive timestamp replay, username conflict rollback, tenant separation, service/user bind failures, untrusted CA, wrong hostname, endpoint allowlist, and lifecycle/session negatives. AD-shaped binary GUID/disabled flags are unit-tested; live Windows AD is unverified.
+- Fixed test-environment failures without weakening validation: macOS LDAP TLS closed handshakes; used a pinned container instead. OpenLDAP's localhost canonicalization required matching container hostname. Rename fixture now uses modrdn, and readiness uses a bounded deadline. The initially missing pinned Playwright dependency was installed before rerunning browser verification. Failed attempts remain recorded.
+- Gates passed: fmt/check/Clippy with warnings denied, all 35 Rust tests, route consistency, fresh/upgrade DB suite through 0021, LDAP runtime, and all 8 existing runtime modes (smoke/oauth/oidc/tokens/security/authz/mfa/fed). Evidence: evidence/LDAP-01/summary.json and linked logs.
+- Updated LDAP configuration/runbook and threat model. No Git repository is configured, so no commit was possible.
+- Earlier external approval usage limit was cleared; SAML-01 remains blocked on its missing verifier and unexecuted cryptographic interoperability. No Keycloak parity, live AD certification or production-readiness claim.
+
+#### 2026-10-27 — SAML xmlsec1 runtime installation
+- Confirmed Compose currently runs PostgreSQL only; Cargo/API runs on macOS, where the xmlsec1 subprocess must be installed. Installed Homebrew libxmlsec1; executable /opt/homebrew/bin/xmlsec1 reports 1.3.13 (OpenSSL).
+- Real runtime test exposed xmlsec 1.3 strict key lookup incompatibility in the prototype's unnamed-key command. Fixed explicit operator-owned key selection: replace unsigned KeyInfo hints only, preserve SignedInfo/assertion bytes, load the trusted certificate by a fixed name, and enable only key-name processing. No lax-key-search fallback.
+- Added executable runtime smoke and a real Rust verifier test. Valid RSA-SHA256 signatures pass; changed identity and a wrong trusted certificate reject; a retrieval URL in unsigned KeyInfo cannot select/fetch a key. Ephemeral private keys never enter evidence.
+- Added CI installation/check steps and docs/SAML-RUNTIME.md explaining host versus container dependencies. Remote CI itself was not executed here.
+- fmt/check/Clippy with warnings denied, all 36 Rust tests and the XML signature runtime check pass. Actual evidence: evidence/SAML-01/xmlsec-installation-results.json and xmlsec-runtime.json.
+- Missing-tool blocker is removed. SAML-01 is implemented_unverified, not done: full ACS/IdP interoperability, encrypted assertions and replay/wrapping fixtures still require verification.
+
+#### 2026-10-27 — xmlsec1 install/runtime resolution fix
+- Problem: the API spawned a bare `xmlsec1` resolved through its own PATH. Started by launchd/systemd/IDE launchers (PATH=/usr/bin:/bin:/usr/sbin:/sbin), the Homebrew binary in /opt/homebrew/bin was not found and every SAML assertion failed with "XML signature verifier unavailable", even though xmlsec1 was installed. Reproduced with the real verifier test under that PATH.
+- Fix: one resolver (`federation_saml::xmlsec1`) used by verify, decrypt and tests: `XMLSEC1_PATH` (absolute, must exist; a wrong value fails closed with no fallback), then PATH, then /opt/homebrew/bin, /usr/local/bin, /usr/bin. Startup now logs the resolved verifier or a warning.
+- Verified: SAML tests pass under the minimal PATH; bad XMLSEC1_PATH fails closed; 37 Rust tests, smoke run and check_xmlsec_runtime.py pass. The CI install step (`apt-get install --no-install-recommends xmlsec1 openssl`) was reproduced in ubuntu:24.04 and passes with xmlsec1 1.2.39.
+- Stale `evidence/SAML-01/blockers.json` marked resolved. SAML-01 stays implemented_unverified: ACS/IdP interop and malicious fixtures are still outstanding (not an install issue). Evidence: evidence/SAML-01/xmlsec-path-resolution.json.
+
+#### 2026-10-27 — SAML-01 (done)
+- New suite `scripts/saml_regression.py` (`runtime_regression.py --saml`). It covers malicious fixtures signed with real xmlsec1, plus disposable Keycloak 26.4.2 as the IdP (signed AuthnRequest, form login, HTTP-POST ACS, signed and AES-256-GCM/RSA-OAEP encrypted assertions, unlinked user refused).
+- Security defects fixed. A NameID comment could truncate the identity ("victim<!---->.x" read as "victim"); Issuer, Audience and NameID must now be plain text. RelayState was not bound to the browser (login CSRF); migration 0022 adds a browser-binding cookie that the ACS checks.
+- Functional defects fixed. SAML identities could not be linked (the link endpoint accepted OIDC only). Decrypted assertions were always rejected because xmlsec1 leaves them inside EncryptedAssertion; they are now lifted only from an exact shape and then signature-checked. Keycloak's EncryptedKey has no KeyInfo, so decryption alone uses lax key search; the SP key is the only key loaded, and a wrong key still fails. Signature verification remains strict.
+- Gates passed: fmt, Clippy with warnings denied, 39 Rust tests, route check, DB suite through 0022, and all 10 runtime modes (smoke/oauth/oidc/tokens/mfa/security/authz/fed/ldap/saml); no leftover containers. Evidence: evidence/SAML-01/regressions.json and saml-runtime.json.
+- Limits: only Keycloak interop is tested; InclusiveNamespaces canonicalization is still rejected; SLO and SP key rollover are SAML-02/03. Local evidence only, with no conformance claim. The system Python no longer has `cryptography`, so the suites were run with the project `.venv`. No git repository is configured, so no commit was made.
+
+#### 2026-10-27 — SAML-02 (done)
+- Rebuilt Single Logout around one SP endpoint, `/saml/slo` (GET Redirect + POST), advertised for both bindings in metadata. The never-verified `/saml/slo/callback` route was removed.
+- Migration 0023 records each SAML session's NameID, format and SessionIndex. IdP-initiated LogoutRequests end exactly the matching sessions, or every session of that subject when no SessionIndex is listed, and are answered with a signed LogoutResponse. SP-initiated LogoutRequests now carry the real SessionIndex and format.
+- Every inbound logout message must be signed by a pinned IdP key: a detached Redirect signature, or exactly one enveloped root signature on POST, verified by xmlsec1 with strict key selection. Destination, Issuer, freshness and single-use IDs/transactions are enforced. `slo_redirect_url` is validated when the provider is saved.
+- Keycloak's "sign documents" adds a Response-level signature, which the ACS previously rejected. It is now accepted only if it is well-placed, profile-conformant and verified against pinned keys on the received bytes. The assertion signature stays mandatory. Mock fixtures prove untrusted or tampered Response signatures fail.
+- Runtime: mock-IdP fixtures over both bindings (correlation, replay, unsigned/untrusted/tampered, wrapping, destination/issuer/time, NameID format), and Keycloak 26.4.2. In the Keycloak run, an SP-initiated logout triggered a signed POST LogoutRequest to a second SP, which ended only the matching session; a signed Redirect LogoutResponse then completed the logout; a parallel session from another Keycloak session survived.
+- Gates passed: fmt, Clippy with warnings denied, 43 Rust tests, route check, DB suite through 0023, and all 10 runtime modes; no leftover containers. Evidence: evidence/SAML-02/regressions.json.
+- Limits: front-channel only (no SOAP back-channel or Artifact), no cross-provider logout orchestration, and pre-0023 sessions can't be IdP-logged-out (1-hour TTL). Keycloak-only interop. No git repository, so no commit.
+
+#### 2026-10-27 — SAML-03 (done)
+- New `saml_keys` module loads the SP key set: an active signing key and certificate, an optional next signing certificate, retiring signing certificates, an active decryption key and certificate, and up to 3 retiring decryption keys. It checks key/certificate pairs, validity windows, RSA >= 2048, distinct decryption keys and a 5-certificate cap on every use, with the openssl crate. Failures return 503 everywhere and produce a startup warning; no key material is logged.
+- Metadata now publishes the active encryption certificate (GCM/RSA-OAEP EncryptionMethods), a bounded validUntil and no-store caching. Decryption tries the active key, then retiring keys, one key per xmlsec1 run. Expired retiring signing certificates are dropped.
+- Interop defect found: Keycloak's metadata importer keeps only the last signing certificate, so active-first ordering made pre-publishing the next certificate an outage. The active certificate is now published last.
+- `LISTEN_ADDR` (loopback only) lets the rollover test run extra API processes on the same database. Four phases go through Keycloak 26.4.2's own metadata importer: retiring-key decryption, refresh to the new encryption certificate, a promoted signing key refused until refresh, a removed decryption key rejected, and a mismatched key set failing closed.
+- Gates passed: fmt, Clippy with warnings denied, 45 Rust tests, route check, DB suite, all 10 runtime modes; no leftover containers or processes. Evidence: evidence/SAML-03/regressions.json. Runbook: docs/SAML-ITERATION20.md.
+- Limits: file-based keys rotated by restart (no KMS, no per-realm keys, unsigned metadata). Single-certificate IdPs must re-import metadata at signing promotion. Keycloak-only interop. No git repository, so no commit.
+
+#### 2026-10-27 — FLOWS-01 (done)
+- Migration 0024 adds:
+  - user email, verification flag and names, with email unique per tenant (case-insensitive);
+  - `realm_authentication_policies`;
+  - the `user_has_role` SQL function (direct, ancestor-group and composite roles);
+  - `action_tokens`, `required_action_forms` and `federation_first_logins`.
+- `flows::gate` is the single decision before consent/code issuance and at both token grants. Browsers are sent to step-up or `/browser/required-actions`. API sessions get `interaction_required`. Grants get `invalid_grant`, including for actions assigned after issuance.
+- Handlers for all five actions use single-use CSRF tokens bound to the session and action, plus an Origin check. Completion is recorded only by the verifying handler. Password and TOTP completion end the user's other sessions. TOTP enrollment does not raise assurance; the user steps up afterwards.
+- Realm policy covers OTP (conditional, required, or by role), verify-email, terms and recovery.
+- Email recovery and verification send mail through SMTP using `lettre` (MIT). TLS is required except for loopback. Links are 256-bit, hashed at rest, single-use, 30-minute, bound to the address and throttled. Recovery responses are identical for unknown accounts. A reset revokes all sessions and verifies the address.
+- First broker login: unlinked OIDC and SAML identities are parked in a browser-bound context, never auto-linked. The user links by proving the local password, plus TOTP when enrolled (5 attempts), or creates a non-colliding account where the provider sets `first_login_flow=create_or_link`. The upstream email stays unverified. Broker and SAML session rows are preserved for logout and SLO.
+- The `--fed` and `--saml` suites now expect first-broker-login (no session, no link) for unlinked Keycloak and mock users. The SAML fixture suite completes a link.
+- Gates passed:
+  - fmt, Clippy with warnings denied, and 51 Rust tests;
+  - route check and DB suite;
+  - all 11 runtime modes, including the new `--flows` suite (13 checks: Mailpit SMTP plus the OIDC mock);
+  - a mutation check that disabled the token-endpoint re-check, which the suite caught.
+- Evidence: evidence/FLOWS-01/regressions.json. Docs: docs/AUTHENTICATION-FLOWS.md.
+- Limits: policy-driven flows, not a flow editor. `/v1/login` sessions are only re-checked at the next grant. No per-IP rate limiting. No IdP mappers or trust-email. No Keycloak parity claim. No git repository, so no commit.
+
+#### 2026-10-27 — ADMIN-01 (done)
+- **Two web consoles per realm.** The account console is at `/realms/{realm}/console/account` and the admin console at `/realms/{realm}/console/admin`. Each is a static shell plus same-origin JS/CSS served by the API, with a strict CSP (no inline script) and every value rendered as text. Both accept only the browser session. Any `Authorization` header is refused, which includes the bootstrap admin token. The realm's flow gate must be open, and writes need a matching Origin.
+- **Account self-service.** Profile, password change (current password required and throttled; other sessions end), sessions, passkey removal and unlinking external accounts, with the last sign-in method protected. Authenticator setup runs through the verified CONFIGURE_TOTP action.
+- **Admin console authorization.** Admin calls are scoped to an organization and need `admin:users:read`, `admin:users:manage`, `admin:sessions:manage` or `admin:roles:assign` there. Reach covers descendants only for subtree grants. To manage a user, the caller needs:
+  - the target entirely inside their reach (memberships and grants);
+  - every permission the target holds, computed with `held_permissions`, which ignores the target's enabled flag;
+  - a target other than themselves.
+- **Delegated revocation.** It is added under the same rule as granting; both now share `authz::may_delegate`. Migration 0025 adds `organization_reach`, `user_grant_organizations` and `held_permissions`.
+- **Step-up.** A browser step-up now retires the browser's lower-assurance session and moves its broker logout bindings to the new one.
+- **Defects found by the real-browser tests.**
+  - FLOWS-01 pages used `no-referrer`, which makes Chrome send `Origin: null`, so required-action, recovery and first-login form posts failed in browsers. They now use `same-origin`.
+  - Consent could panic on a non-authorize return URL. It now accepts authorize requests only.
+- **Gates passed.**
+  - fmt, Clippy with warnings denied, and 52 Rust tests;
+  - route check and DB suite;
+  - `npm test`: 10 Playwright tests in Google Chrome;
+  - all 12 runtime modes;
+  - a mutation check that disabled the outranking guard, which the suite caught.
+- Evidence: evidence/ADMIN-01/regressions.json. Docs: docs/ADMIN-CONSOLES.md; the threat model and security status were updated.
+- **Limits.**
+  - Provisioning (realms, clients, providers, policies, organizations, memberships) remains on the operator `/v1/*` plane.
+  - No audit viewer or user creation in the console.
+  - Rights checks are not serialized against concurrent changes.
+  - No Keycloak parity claim.
+  - No git repository, so no commit.
+
+#### 2026-10-28 — KERB-01 (done)
+- Migration 0026 adds protocol `kerberos`, `kerberos_identity_links`, and `mfa_pending.first_factor`. Disabling a Kerberos provider deletes linked users' sessions and pending MFA challenges. It does not disable the user.
+- `POST /v1/login/negotiate` and `GET /realms/{realm}/broker/{alias}/kerberos` accept one SPNEGO token through MIT GSSAPI (`libgssapi`). The negotiated mechanism must be Kerberos, with mutual and replay flags and a mutual token. NTLM-only tokens are rejected first. The client name must be `user@REALM`. Nothing is linked by username or email. A password on these endpoints is rejected.
+- Kerberos is loa1 (`amr: kerberos`). Enrolled TOTP stays in front, and completing it records `kerberos` and `otp` at loa2. `KRB5_CONFIG` must disable DNS KDC and realm lookup; the keytab is `KRB5_KTNAME` and is not stored in the database.
+- The suite runs a disposable MIT KDC (`debian:bookworm-slim`, host port 48088) with Homebrew `kinit` and `kerberos_probe`. Acceptor clock skew is 15 seconds. A token held for 80 seconds is rejected.
+- Gates passed: fmt, Clippy with warnings denied, 54 Rust tests, route check, DB suite, and all 13 runtime modes. A mutation that skipped the service-principal check was caught. One `--kerberos` run failed because it executed the pre-restore binary; rebuilding and rerunning passed.
+- Evidence: evidence/KERB-01/regressions.json. Docs: docs/KERBEROS.md. The threat model and security status now include Kerberos.
+- Limits: no channel bindings, one process-wide keytab, no cross-realm trust, no automatic provisioning, no domain-joined browser. Not a Keycloak or Kerberos interoperability claim. No git repository, so no commit.
+
+#### 2026-10-28 — CLIENTS-01 (done)
+- Migration 0027 adds client scopes, protocol mappers, scope assignments, client role mappings and scope policies. A client with no assignments still accepts only `openid`.
+- The grant is the default scopes plus requested optional scopes, each consented separately. An unassigned scope is `invalid_scope`. A scope whose required role the user does not hold is left out of consent and out of the token.
+- Mappers are `user_property` or `realm_roles`. They cannot overwrite protocol claims. A role is included only when it is mapped on that client and the user holds it, including through a composite. UserInfo applies the same filter and re-checks the policy.
+- The consent query parser now treats `+` as a space, so a multi-word scope survives the round trip from the authorize redirect.
+- Gates passed: fmt, Clippy with warnings denied, 56 Rust tests, route check, DB suite, and all 14 runtime modes. A mutation that ignored the granted scope was caught by the signed-token check.
+- Evidence: evidence/CLIENTS-01/regressions.json. Docs: docs/CLIENT-SCOPES.md. The threat model and security status now include client scopes.
+- Limits: no script mappers. An ID token that was already signed keeps its claims until expiry. Not a Keycloak client-scope parity claim. No git repository, so no commit.
+
+#### 2026-10-29 — SCIM-01 (done)
+- Migration 0028 adds `external_id` and a SCIM tombstone. A repeated userName, email or externalId is a conflict. Nothing is attached to an existing user by email.
+- The realm SCIM routes require the operator bearer. Filters are parsed and bound. `and` / `or`, sorting, unknown attributes and a password field are rejected. Groups are not supported. `meta.location` uses the configured issuer.
+- `active: false` disables the user and deletes sessions and pending MFA. DELETE rewrites the userName, clears email and externalId, and hides the row. The original userName and email can be created again. Bulk runs at most 10 operations, each in its own transaction, and stops after `failOnErrors`.
+- Gates passed: fmt, Clippy with warnings denied, 58 Rust tests, route check, DB suite, and all 15 runtime modes. A mutation that skipped the session delete was caught after `/v1/me` had already returned 401.
+- Evidence: evidence/SCIM-01/regressions.json. Docs: docs/SCIM.md. The threat model and security status now include SCIM.
+- Limits: no Groups, one email, no password change, SCIM cannot mark an address verified, no LDAP write-back, and the credential is the operator bearer. Not an RFC 7644 certification or a Keycloak parity claim. No git repository, so no commit.
+
+#### 2026-10-30 — EXT-01 (in progress; PAR/device verified, remaining protocols pending)
+- Read the current backlog; SCIM-01 and earlier tasks are recorded done. EXT-01 is the earliest unfinished task with completed dependencies.
+- Migration 0029 adds hashed, expiring PAR references with a composite realm/client foreign key. PAR authenticates confidential clients, validates the existing S256/state/redirect/scope profile, protects parameters throughout login/consent, binds consent to a session and consumes the reference atomically with code issuance or denial. No remote request URI fetch or JAR acceptance. Browser consent now resolves protected scopes on both GET and POST.
+- Migration 0030 adds opt-in device grants (default false), hashed device/user codes, session-bound approval forms and PostgreSQL lookup throttling. Approval requires explicit client/code/scope confirmation, Origin and a single-use CSRF form. Required actions/MFA and current scope policy run before approval and redemption. Polling backoff persists; a row lock permits one redemption. Tokens bind to the approving session and use the existing refresh/revocation lifecycle. Confirmation pages prevent framing and caching.
+- Added `runtime_regression.py --ext` and `ext_regression.py`: public/confidential auth, protected multi-scope consent, replay/concurrent redemption, expiry, denial, session/client/realm isolation, client/scope changes, late required actions, real Chrome login/code entry/approval, independently verified signed ID token, refresh/revoke and lookup throttling. Unsupported CIBA/exchange grants fail closed.
+- Initial build needed the MIT Kerberos environment already documented in docs/KERBEROS.md. Docker Desktop was stopped; started it and the existing PostgreSQL container. The first Chrome attempt had an ambiguous username test selector; corrected the selector, reran successfully, skipped nothing.
+- Evidence: evidence/EXT-01/. Protocol profile, remaining scope and proposed CIBA/exchange restrictions: docs/OAUTH-EXTENSIONS.md. Security status and threat model updated. No Git repository, so no commit.
+- Full regression result and final task status are recorded in the entry below after verification completes. EXT-01 remains unchecked; DPoP, CIBA, exchange and additional logout profiles are not implemented. A CIBA authentication channel and exchange delegation policy require an owner decision under AGENTS.md.
+
+#### 2026-10-30 — EXT-01 (done: six constrained profiles)
+- Owner explicitly approved CIBA browser password+TOTP approval and same-realm/tenant confidential-pair exchange. Implemented CIBA poll, ES256 DPoP, one-hop exchange and exact-session RP logout in addition to PAR/device. Migrations 0031–0034 bind proof keys, persist shared replay/approval state, restrict exchange pairs and track parent revocation, and register separate logout redirects.
+- DPoP rejects tampered/remote/private-key/method/URL/time/token-hash proofs, jti reuse and Bearer fallback; code, refresh, exchange and UserInfo enforce key continuity. CIBA binds the request to the intended subject and requires pwd+otp again at redemption. Exchange cannot expand scopes, outlive its source, impersonate or chain, and source/permission revocation ends children. RP logout verifies a signed exact-session sid hint and requires explicit Origin/CSRF-protected consent before session/token revocation.
+- Repaired an existing security defect found during CIBA review: browser TOTP step-up previously defaulted to pwd even for other first factors. It now preserves Kerberos and refuses passwordless contexts. Disposable HTTP negatives verify those cases.
+- Passing gate: fmt, check, Clippy with warnings denied, 60 Rust tests, route check, fresh/upgrade/constraint DB regression through migration 0034, all 16 runtime modes including real Chrome. A deliberately inverted DPoP binding check was caught by the missing-proof negative; exact source restored, rebuilt, and full EXT suite passed again. Evidence: evidence/EXT-01/regressions.json and mutation.json.
+- Limits are explicit in docs/OAUTH-EXTENSIONS.md and TASK_STATUS.json: constrained local profiles, no certification/parity; no CIBA push/ping, external/impersonating exchange, additional DPoP algorithms/nonces, or OIDC logout fanout. No Git repository, so no commit.
+- Selected OPER-01 next; recovery/HA and production key-service acceptance still require evidence.
+
+#### 2026-11-02 — OPER-01 (blocked)
+- `IDENTITY_KEY_BACKEND=openbao` unwraps the OIDC and MFA roots through OpenBao Transit. Environment roots must be absent. The token file must be mode 0600. HTTP is accepted only for loopback when the disposable flag is set. A tampered ciphertext, a group-readable token, and a non-loopback HTTP address fail startup.
+- Startup and `POST /v1/ops/retention` delete expired device, PAR, logout, and DPoP rows only after 60 seconds past `expires_at`. Sessions, tokens, and audit rows stay. A mutation that removed the margin was caught because a 30-second-old replay row disappeared.
+- The disposable exercise wrapped two random roots in OpenBao 2.7.2, proved both seeds decrypt with those roots, signed an RS256 ID token, and accepted the same TOTP after restart. Secrets were not written to evidence.
+- The earlier backup/restore and two-node failover exercise still stands. Production HSM custody, database HA/PITR, tamper-evident audit, and an independent operations review are not available, so the task is blocked rather than done.
+- Evidence: evidence/OPER-01/kms-checks.json and mutation-check.txt. Docs: docs/OPERATIONS-RUNBOOK.md. No git repository, so no commit.
+
+#### 2026-11-04 — OPER-01 audit attribution (still blocked)
+- Migration 0035 records `actor_kind` on `audit_events`. New operator provisioning rows use `operator` and no user id. User actions use `user` and require an actor id. Rows from before the migration stay `historical`.
+- Ordinary update, delete, and truncate of `audit_events` raise `audit_events are append-only`. Disabling the update trigger inside a transaction lets an update run, and rolling that transaction back leaves the later update rejected. The database owner can still disable the triggers, so this is not an external tamper-evident sink.
+- `scripts/database_regression.py` passed fresh and upgrade migrations through 0035, including the shape and append-only rejections. `scripts/audit_regression.py` passed tenant, realm, and user creation against a disposable API. Evidence: evidence/OPER-01/audit-checks.json.
+- Production HSM, database HA/PITR, external audit sink, and an independent operations review are still unavailable. OPER-01 stays blocked. No git repository, so no commit.
+
+#### 2026-11-02 — RELEASE-01 (blocked, no-go)
+- Ran the build gate on Rust 1.99.1: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --target-dir target -- -D warnings`, and `cargo test --locked --workspace --all-targets --target-dir target`. All exited 0. Tests: 51 API, 1 reference IdP, 10 domain.
+- `scripts/check_oidc_routes.py` and `scripts/check_keycloak_matrix.py` exited 0. The inventory is interoperated 0, local 32, absent 43.
+- Official OIDF and SAML conformance harnesses are not installed. No independent reviewer has approved the tree. OPER-01 production HSM, database HA/PITR, tamper-evident audit, and operations review remain unavailable.
+- Decision is no-go. The task is blocked, not done. Docs: docs/RELEASE-CHECKLIST.md. Evidence: evidence/RELEASE-01/build.json.
+
+#### 2026-11-02 — reference IdP replaces the Keycloak container
+- Added `target/debug/reference_idp`, a loopback Rust HTTPS IdP. It covers the upstream behavior the broker and SAML suites need: authorization code with PKCE S256, RP-initiated logout that ends the SSO session, signed and AES-256-GCM/RSA-OAEP assertions, response signatures, front-channel logout for one SessionIndex, and a metadata importer that keeps the last signing certificate. Keycloak 26.4.2 stays the written reference for that behavior. No Keycloak crate, package, or container is used.
+- `runtime_regression.py --fed` and `--saml` passed against that process. Evidence: evidence/FED-OIDC/environment.json, evidence/SAML-01/saml-runtime.json, evidence/SAML-02/saml-runtime.json, evidence/SAML-03/saml-runtime.json.
+- The compatibility inventory now marks those five flows `local`. `scripts/check_keycloak_matrix.py` rejects a Keycloak image in the two suites. Older evidence JSON that names the Keycloak image records the earlier runs and was left as history.
+- OPER-01 stays blocked. RELEASE-01 stays todo. No git repository, so no commit.
+
+#### 2026-11-02 — COMPAT-01 (done)
+- Pinned the comparison target to Keycloak 26.4.2, git commit `60dc235ca35db219c25f4ae601d5b91a9a7d31ee`. The local image digest is `sha256:3617b09bb4b7510a8d8d9b9fc5707399e2d70688dbcc2f8fb013a144829be1b9`. The SAML and broker suites already start that tag.
+- `evidence/COMPAT-01/matrix.json` lists all 53 features from `Profile.java` at that tag, plus the always-on product areas. Five rows are interoperated, 27 are local, and 43 are absent. Every row states the difference, and the tested rows cite an evidence file.
+- `scripts/check_keycloak_matrix.py` rejects a missing feature, a missing evidence file, or a drift between the matrix and `docs/KEYCLOAK-COMPATIBILITY.md`. Dropping the CIBA row made it fail.
+- `cargo test --locked --workspace --all-targets --target-dir target` passed: 61 tests. The Keycloak containers were not started again; interoperability still rests on the earlier SAML and FED-OIDC runs.
+- This is an inventory, not a replacement or certification claim. Evidence: evidence/COMPAT-01/. Next: RELEASE-01, which still needs an independent reviewer.
+
+#### 2026-11-04 — OPER-01 rotation and TLS exercise
+- Extended the disposable OpenBao regression with HTTPS trust checks and a decrypt-only service credential. The service credential receives HTTP 403 on rotation. The operator rotates the wrapping key and rewraps both roots. Startup rejects the retired ciphertext and an untrusted server certificate. With rewrapped roots, the API restarts, verifies the existing TOTP enrollment, and issues a valid ID token with the original realm signing key.
+- Verified the HTTPS exercise, Rust formatting, and all 62 workspace tests. Evidence is in evidence/OPER-01/rotation-verification.json. OPER-01 remains blocked on production key custody and recovery, database HA/PITR, an external audit sink, and independent operations review. RELEASE-01 remains no-go.
+
+#### 2026-11-04 — OPER-01 PostgreSQL point-in-time recovery
+- Added a network-isolated PostgreSQL 17 drill for physical backup, WAL archiving, source fencing, named-point replay, and promotion. Recovery refused to start with missing WAL. With the archive, replay recovered the post-backup synthetic revocation, excluded the later deletion, and accepted new writes after promotion.
+- Corrected the negative assertion to match the observed PostgreSQL 17.11 checkpoint error and kept the diagnostic log. The complete drill, formatting, and 62 locked Rust tests passed. Evidence is under evidence/OPER-01/pitr-verification.json.
+- OPER-01 still requires a deployment HA and recovery exercise, production key custody, an external audit sink, and independent operations review. RELEASE-01 remains no-go. This checkout has no Git metadata.
+
+#### 2026-11-04 — OPER-01 synchronous standby promotion
+- Ran two PostgreSQL 17.11 processes in a network-isolated Docker container. The standby rejected writes and promotion was refused while the source was running. After source shutdown, the promoted standby preserved an acknowledged synthetic revocation and accepted a new write.
+- Formatting, locked Clippy and all 62 locked Rust tests passed. Evidence: evidence/OPER-01/pg-failover.json.
+- OPER-01 remains blocked on deployment failover and recovery, production key custody, an external tamper-evident audit sink, and independent operations sign-off.
+
+#### 2026-11-04 — OPER-01 two-container staging failover
+- Ran PostgreSQL 17.11 primary and standby containers on a disposable internal Docker network using SCRAM. A writer connection rejected the read-only standby, and promotion was refused while the primary was running.
+- After primary shutdown and promotion, the same libpq writer connection string reached the new primary, preserved the acknowledged revocation, and accepted a new write. Formatting and all 62 locked Rust tests passed. Evidence: evidence/OPER-01/staging-pg-failover.json.
+- The intended deployment staging endpoint and access remain required for topology-specific failover and API pool reconnection checks. Other production gates remain open.
+
+#### 2026-11-04 — OPER-01 live API connection pool recovery
+- Terminated both PostgreSQL client backends in the disposable operations database. The same running API process immediately served the authenticated session over a replacement connection. Session revocation still returned 401 on subsequent access.
+- The full operations exercise passed against the rebuilt binary, along with formatting and 62 Rust tests. Evidence: evidence/OPER-01/pool-reconnect.json.
+- Deployment writer endpoint failover, production key custody, external audit storage, and independent review remain open.
+
+#### 2026-11-04 — OPER-01 Docker Compose API startup
+- Added a locked multi-stage Docker build, required runtime libraries, loopback-only host publishing, container health checks, and an entrypoint proxy that preserves the API's loopback bind.
+- Built and started the API with PostgreSQL 17. The existing `identity` database had pre-existing schema outside SQLx migration tracking, so Compose now uses a separate `identity_app` database without modifying the existing database. All 35 migrations applied.
+- `/health` returned 200, unauthenticated management access returned 401, and the container became healthy on `127.0.0.1:8080`. Evidence: evidence/OPER-01/docker-compose.json.
+- This proves local Docker startup only; email and Kerberos are unconfigured, and OPER-01 production gates remain open.
+
+#### 2026-11-04 — ADMIN-01 Swagger API documentation
+- Expanded the Swagger OpenAPI document with a local developer quick-start, authentication guidance, a fixture/login/OIDC workflow, and operation summaries for management, account/admin, OAuth/OIDC, SAML/federation, passkey, and SCIM APIs.
+- Compared registered routes with the OpenAPI paths: all API routes are documented; the 10 omitted routes are browser-rendered pages, static assets, or the Swagger redirect. The unsupported SCIM Groups route is explicitly labeled.
+- `cargo fmt --all -- --check` passed; the three targeted OpenAPI unit tests passed in the Rust Linux Docker builder. Rebuilt and verified `/swagger-ui/` (200) and `/openapi.json` (OpenAPI 3.0.3, 109 paths). Evidence: evidence/ADMIN-01/swagger-documentation.json.
+- Some cataloged request bodies intentionally use permissive schemas; operation descriptions carry the endpoint usage and protocol constraints. No protocol-conformance claim is made.
+- Follow-up accuracy fixes: passkey registration start and SAML logout are documented without request bodies; SAML logout uses the browser-session cookie; unsupported SCIM Groups documents its implemented 404 response. Re-ran formatting and all three OpenAPI tests, rebuilt Docker, and verified the live OpenAPI document and healthy service.
+
+#### 2026-11-05 — OPER-01 live API across PostgreSQL promotion
+- Kept one API process running while stopping its PostgreSQL primary, promoting a synchronous standby, and switching a stable loopback writer endpoint to the promoted node.
+- After the switch, an active session still returned 200, a previously revoked session returned 401, and a new login issued a usable session. Promotion was refused while the original primary was running.
+- Both Docker drill modes, the locked Rust build, formatting, and all 62 Rust tests passed. Evidence is in `evidence/OPER-01/staging-api-failover.json`.
+- The drill uses a single Docker host and manual fencing and routing. Deployment HA/PITR, production key custody and recovery, the external audit sink, and independent review remain open.
+
+#### 2026-11-05 — OAUTH-01 client authentication bug fixes
+- Reproduced rejection of valid mixed-case, form-encoded Basic credentials and fallback from a malformed Authorization header to body credentials. The parser now handles Basic casing and form encoding and rejects malformed or duplicate authorization and mixed authentication methods.
+- The OAuth and independent OIDC HTTP regressions passed against a disposable PostgreSQL database. The confidential test client uses both a space and a literal plus in its ID.
+- The first Clippy run found an eight-argument Swagger helper. Grouped its route arguments and corrected the documented operator Bearer example. Formatting, locked build, 66 Rust tests, strict Clippy, and route consistency checks passed. Evidence is in `evidence/OAUTH-01/auth-header-fix.json`.
+
+#### 2026-11-05 — security review and fixes
+- Disabled federation environment proxies after a local proxy test reproduced bypass of guarded DNS resolution. Direct outbound connectivity is now required for federation.
+- Authenticate confidential clients before consuming DPoP proof replay IDs in token, exchange, device, and CIBA grants. Advanced HTTP protocol checks passed against a disposable database.
+- Invalidated pending MFA challenges on password changes and administrative session termination, and rejected verification for disabled users. Focused live positive and negative cases passed.
+- Formatting, locked build, 67 Rust tests, strict Clippy, and OIDC route checks passed. Evidence is in `evidence/SEC-01/security-review-2026-11-05.json`.
+- At the initial review, authentication and session issuance could race credential changes or disable operations; the follow-up hardening and deterministic regression below close that finding.
+
+#### 2026-11-05 — MFA-01 / SEC-01 authentication-flow remediation
+- Added `auth_version` invalidation for password and account-enabled changes. Password authentication snapshots the version; serialized session issuance, MFA challenges, and WebAuthn ceremonies reject stale versions. Passkey enrollment now requires a recent `loa:2` session and binds the ceremony to that session.
+- Closed the delegated-role flow bypass by applying required-action/OTP gates to the session-authenticated assignment route across enabled tenant realms.
+- Fixed the MFA regression's session-listing setup to complete TOTP and use strong session tokens rather than MFA challenge tokens.
+- Verified on a disposable PostgreSQL 17.11 database with 36 migrations: `authz_regression.py`, `mfa_regression.py` (including deterministic password-rotation/session-issuance race), `mfa_browser.py` (real Chrome), and `security_regression.py` passed. `cargo fmt --all -- --check`, regression-script syntax checks, and `docker compose config --quiet` passed. See `evidence/SEC-01/security-flow-runtime.json`.
+- Environment note: an early test-container routing mistake sent three authorization regression attempts to local `identity_app`, leaving six generated `authz-*`/`authzx-*` test tenants there. The pending schema migration also applied to `identity_app`; subsequent regression passes used only a disposable database. No existing tenant was modified.
+- These are local regression results, not an independent security review, OIDF/SAML certification, or production-readiness evidence.
+
+- Follow-up passkey hardening rechecks and locks the bound session in the transaction that saves the credential. This serializes enrollment with session revocation and checks freshness again before the write. Formatting and the full Rust suite passed with loopback enabled. See `evidence/SEC-01/passkey-session-lock-retest.log`. The prior HTTP and browser results cover the original remediation.
+
+#### MFA-01 / SEC-01 session revocation and password reset races
+- Bound new browser step-up challenges to the originating session. Session issuance locks and retires that session and moves federation logout bindings in the same transaction. Migration 0037 invalidates pre-existing MFA challenges so users with pending challenges must restart sign-in.
+- The account password endpoint now checks the original authentication version and locks the active caller session before writing. Added HTTP cases for step-up with an active, missing, or retired source session and for a password change racing a reset.
+- Locked Rust build and 67 Rust tests passed. Logs are under `evidence/SEC-01/session-race-*.log`.
+- The disposable PostgreSQL HTTP run passed the MFA and security suites, including the synchronized password-change race. Strict Clippy passed after grouping the existing WebAuthn ceremony helper's identity arguments.
+
+#### SEC-01 password write lock ordering
+- Operator resets, required password updates, and email recovery now lock the account before writing credentials, matching the self-service path.
+- A live PostgreSQL race verified that the operator reset waits without holding the credential lock, then commits. Stale login and self-service requests returned 401, and the replacement password worked.
+- Locked build, 67 Rust tests, strict Clippy, and the live required-action and email recovery suite passed. Evidence is under `evidence/SEC-01/password-lock-order-*.log`.
+- The full MFA and security HTTP suites also passed against disposable PostgreSQL. See `evidence/SEC-01/password-lock-order-http.log`.
+
+#### 2026-11-05 — UI-01 (staged, still in progress)
+- Added the Next.js 16 / React 19 / Tailwind 4 frontend with same-origin API proxying; migrated the landing page, account/admin consoles, sign-in, signup, password recovery, email verification, MFA, passkeys, and access-denied screens.
+- TypeScript, production build, two frontend browser tests, Rust API tests, formatting, and OIDC route checks passed. A disposable API/database integration verified the login-config endpoint's success response, no-store header, and external-return-URL rejection.
+- `npm test` stopped at its SQLx migration assertion because its fixed port 8080 was already served by the running Docker Compose API; its full console integration suite did not run.
+- Consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout remain Rust-rendered. UI-01 remains incomplete; no protocol/session/CSRF checks were bypassed. Evidence: `evidence/UI-01/`.
+- Added a production Next.js Docker image, Compose service, and `scripts/run-identity-docker.sh`. The script starts PostgreSQL, Rust API, and frontend together; the frontend proxies privately to the API. Compose build, health checks, frontend HTTP 200, API HTTP 200, and proxied API HTTP 200 passed. The local browser origin is HTTP localhost; the Rust OIDC issuer remains configured as HTTPS-only. Docker evidence: `evidence/UI-01/docker-stack.json`.
+- Fixed the landing-page API documentation link: Next.js had normalized `/swagger-ui/` to `/swagger-ui` while Rust Swagger UI redirected back to the slash form, preventing the docs from loading. Disabled automatic trailing-slash normalization for this proxy app and linked directly to the canonical Swagger path. Added a browser regression that clicks the link and verifies rendered Swagger operations; all three frontend browser tests pass. Swagger HTML, assets, and OpenAPI JSON all return 200 through the running Docker frontend.
+- Added `/tenant-setup` as a guided operator-provisioning screen and linked it from the landing page. It explains the existing operator-authorized tenant/realm/user setup API, clearly distinguishes per-realm user signup from tenant creation, and does not request or store credentials. Added the route to the Next page allowlist and added a browser regression for the guidance and absence of an operator-token field. Tenant creation remains protected and not self-service.
+- Reframed the public landing page for a future identity SaaS product. Added responsive example plan cards, an owner signup preview, and a multi-section application dashboard preview covering apps, users, roles, organizations, authentication, connections, branding, security, logs, and settings. Plan names/features and sample metrics are explicitly illustrative; pricing is TBD. The signup form warns not to enter real details and navigates to the demo without transmitting values. No billing, owner provisioning, tenant creation, or application controls are falsely presented as live.
+- Verified the owner plan selection → signup → dashboard route, rejects mismatched password fields, confirms entered demo details are absent from the URL, and shows the preview-only warning. The six Playwright frontend browser tests, TypeScript check, Next production build, and Docker route checks pass. Screenshots were inspected at desktop and mobile widths; no horizontal overflow in the plans layout.
+
+#### 2026-11-05 — UI-01 consistent Next.js theme
+- Aligned the Next.js shared palette and typography with the existing charcoal, white, and warm gold login design. Replaced separate blue/navy styling across authentication, account/admin consoles, home, plans, owner signup, tenant setup, and dashboard preview.
+- Shared authentication pages now use the original two-column brand panel and plain white form area. Console headers use charcoal with gold navigation accents. Added visible mobile console navigation.
+- Docker production build, TypeScript validation, and six frontend browser tests passed. Visually inspected desktop authentication and administration pages. Eight pages passed desktop/mobile viewport and shared-token checks; console screenshots use mocked API data.
+
+#### 2026-11-05 — SAAS-01 (implemented_unverified)
+- Owner selected self-service tenant onboarding. Existing operator bearer stays private; the planned public flow requires verified email and rate limiting, with no email-verification bypass.
+- Self-service onboarding provisions the tenant, realm, root organization, owner, scoped grant, and plan-interest record transactionally. Disposable runtime regressions pass origin/input negatives, duplicate-pending signup, per-email throttling, verification gating, and authorized organization/user APIs. Selected plan remains informational; billing, entitlements, and client/application management are not represented as live.
+- `cargo fmt --all -- --check`, `cargo test -p identity-api --locked` (59 tests), and `cargo build -p identity-api --locked` passed with `PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig`. The dependency path is needed for Homebrew Kerberos on this host.
+- Next.js build and typecheck passed; Playwright passed all 8 tests using `WEB_TEST_PORT=3101`. Docker API and web images were rebuilt; API and web health checks passed, and the API container has `MAILTRAP_TOKEN` and `SMTP_FROM` configured without exposing either value.
+- Compose defaults `SMTP_FROM` to `hello@labonyadhara.com`. Mailtrap's domain is still unverified, so no external test email was sent and real delivery remains unverified. Evidence: `evidence/SAAS-01/`; detailed disposable API coverage is also in `evidence/FLOWS-01/integration-smoke.log`.
+- Follow-up fix: login from `127.0.0.1:3000` was rejected because only `http://localhost:3000` was allowed by the API origin check. Added an exact `BROWSER_ORIGINS` allowlist, configured the local loopback alias, and verified through the live Next.js proxy that both local origins pass the CSRF origin check while an untrusted origin and unsafe return URL remain rejected. The complete API suite (60 tests), all 8 web tests, and disposable onboarding flows pass; see `evidence/SAAS-01/browser-origin-regression.json`.
+
+#### 2026-11-05 — UI-01 landing page refinement
+- Replaced the pale landing hero with the shared charcoal pattern, a shorter headline, and gold primary action. Improved dashboard preview readability and simplified its mobile layout.
+- Refined feature cards, navigation wrapping, and the lower call to action while retaining the product-preview labeling.
+- TypeScript and Docker production build passed. Six existing frontend browser tests passed. Chrome checks at 1440, 390, and 320 pixels verified the rendered colors, navigation, keyboard focus, and absence of horizontal overflow. Screenshots are in evidence/UI-01/landing-refresh/.
+- Deployed the local Next.js web container on port 3000.
+
+#### 2026-11-06 — SAAS-01 local Stalwart verification delivery repair
+- Replaced the unverified Mailtrap path with a local Stalwart submission account over authenticated SMTPS. The API pins an explicitly configured private root through `SMTP_CA_CERT_PATH`; it does not disable certificate or hostname verification.
+- Found and fixed a relay trust-chain error after moving from a self-signed server certificate to an mkcert-issued certificate. Pinning the leaf certificate failed closed with HTTP 503. Pinning the local CA verified successfully from the API container.
+- A fresh disposable onboarding request through the Next.js proxy returned HTTP 202. Local Stalwart accepts the verification message. Evidence: `evidence/SAAS-01/stalwart-local-onboarding.json`.
+- The public email-verification task remains implemented but externally unverified: recipient inbox delivery is not asserted, and the local CA and relay are development-only.
+
+#### 2026-11-06 — UI-01 verification redirect repair
+- Fixed the Next.js `BrowserForm` redirect handling. A successful Rust API verification response is an HTTP 303; browser `fetch` hides its destination under `redirect: manual`, which incorrectly rendered a generic failure after the server had already verified the email. The client now follows the redirect, rejects a cross-origin final URL, and navigates the top-level page to the same-origin destination.
+- Confirmed the reported owner email is verified after the server-side 303. Typecheck, production build, rebuilt frontend health, and the verification-page route pass. Evidence: `evidence/UI-01/verification-redirect-fix.json`.
+
+#### 2026-11-06 — SAAS-01 onboarding verification resend
+- Added `POST /v1/public/onboarding/resend` and a “Resend verification link” control on the owner-signup completion screen. Resending deletes prior owner verification tokens and issues one fresh link without creating another tenant.
+- The endpoint requires an allowed Origin, shares the five-per-hour per-email abuse limit, and gives a generic HTTP 202 response for unknown addresses to avoid account enumeration. The backend and frontend production Docker builds passed. Evidence: `evidence/SAAS-01/onboarding-resend.json`.
+
+#### 2026-11-06 — SAAS-01 tenant-admin user and realm provisioning
+- The Next.js organization console now gives workspace owners an **Invite a user** form and an **Add a realm** form. Both use the existing same-origin browser-session console API rather than the global operator token.
+- Invited users are tenant-local, are members only of the selected organization, receive a password plus `VERIFY_EMAIL`, and cannot use the console until email verification completes. A synchronous mail failure compensates by deleting the new account instead of leaving an unreachable credentialed account.
+- Added `admin:realms:manage` to the self-service Workspace owner role (including a forward migration for existing workspace owners). New realms are restricted to the existing tenant, receive secure onboarding authentication defaults and an OIDC signing key; separate tenant creation remains operator-only.
+- Verification: Linux Docker release build, Next.js typecheck, and all 8 Playwright UI tests passed. A live local browser-session regression passed positive invite/realm creation plus missing-Origin (403), malformed email/name (400), and unprivileged same-tenant realm creation (403) negatives. Evidence: `evidence/SAAS-01/tenant-admin-provisioning.json`.
+- The host Rust test process is blocked by local macOS GSSAPI headers; Docker is the verified build environment. SAAS-01 remains `implemented_unverified` because public recipient delivery and production abuse/operations controls are not verified.
+- Corrected the separate `/tenant-setup` operator page: it now explicitly distinguishes isolated operator tenant provisioning from owner workspace signup and links owners to the self-service workflow. The same 8 Playwright browser checks pass after the wording and navigation change.
+- Investigation of a reported invitation link found its one-way token absent from the active token store, so it was no longer redeemable (already consumed, superseded, or from earlier local service state). Added an owner-only **Resend verification** action on unverified users. It requires the existing browser session, origin check, and `admin:users:manage` reach; it replaces old links, sends a fresh single-use link, and records an audit event. The live regression confirms missing Origin is 403 and an authorized resend is 204; browser suite remains 8/8. Evidence: `evidence/SAAS-01/tenant-admin-provisioning.json`.
+
+#### 2026-11-06 — SAAS-01 clickable email links
+- Verification and password-reset emails now send multipart/alternative messages with a clearly labeled clickable HTML anchor and the copyable URL in the plain-text part. Added escaping for HTML content and a MIME-generation unit test.
+- Extended the disposable Mailpit regression to assert that each received verification/reset link appears as an actual HTML `href`, not merely a URL in text. Also corrected a stale signing-key table name in the existing flow regression and ensured the Mailpit test does not inherit local Stalwart TLS settings.
+- `cargo fmt --all`, `cargo test -p identity-api --locked` (61 tests), and `cargo build -p identity-api --locked` passed. `python3 -m py_compile scripts/flows_regression.py` passed. Full disposable flow regression passed against Mailpit; Docker API was rebuilt and API/web/PostgreSQL health checks passed. No external email was sent.
+- Evidence: `evidence/SAAS-01/clickable-email-links.json` and `evidence/FLOWS-01/flows-runtime.json`.
+
+#### 2026-11-06 — SAAS-01 subscription buyer dashboard foundation (in progress)
+- Added `docs/SUBSCRIPTION-DASHBOARD-PLAN.md` and replaced the shallow workspace dashboard with a buyer-first information architecture: launch checklist, plan/MAU state, applications, users, organizations, and explicit planned sections for authentication, security, monitoring, and settings.
+- Added tenant-scoped subscription state and deduplicated monthly-activity records. Interactive sessions and valid refresh grants record one identity per UTC month. Plan requests are manual-review only; there is no payment collection, automatic upgrade, or entitlement claim.
+- Added browser-session workspace-owner APIs for summary, plan request, application list, and application registration. Application creation is realm/tenant-bound, audits the action, accepts only exact HTTPS redirects, and returns a confidential secret once.
+- Host Rust check, focused redirect-security unit test, Next typecheck, and focused Playwright dashboard test passed. Docker build/migration/runtime verification is pending because the local Docker daemon socket was unavailable. The full existing web suite also has a pre-existing local Swagger proxy-rendering failure. Evidence: `evidence/SAAS-01/subscription-dashboard-foundation.json`.
+
+#### 2026-11-06 — SAAS-01 buyer console shell and Home
+- Added searchable, collapsible navigation with direct section URLs, a keyboard skip link, and explicit roadmap states. Home separates selected and effective plans, groups launch guidance, and uses the realm application list for registration progress.
+- Direct links to Applications and Usage & billing show an owner-access requirement when the buyer API denies access. Application registration captures the form before awaiting the response so a successful request can reset it.
+- TypeScript and the Next.js webpack production build passed. Seven of eight Playwright tests passed, including both dashboard tests and viewport checks at 375, 768, 1024, and 1440 pixels. The existing Swagger UI proxy failure remains. Docker was unavailable, so live acceptance is pending and SAAS-01 is implemented_unverified. Evidence is in `evidence/SAAS-01/subscription-dashboard-shell.json`.
+
+#### 2026-11-06 — SAAS-01 tenant and environment lifecycle
+- The buyer switcher lists only enabled realms in the session tenant. Switching to a different tenant uses that tenant’s sign-in flow and a known realm ID.
+- Migration 0041 adds realm lifecycle state and revision. Owners with a tenant-root subtree promotion grant can record production review and rollback plans, promote, and roll back. Transitions compare the revision and atomically write actor-attributed audit events. Existing realms start in Development.
+- A disposable PostgreSQL 18 and live API passed tenant isolation, disabled-realm denial, origin enforcement, delegated grant denial, review validation, forged tenant rejection, concurrent promotion, stale replay, rollback, and audit immutability checks. All eight Playwright tests passed with the disposable API proxy available. SAAS-01 remains implemented_unverified for the broader acceptance scope. Evidence is in `evidence/SAAS-01/environment-lifecycle.json`.
+
+#### 2026-11-06 — SAAS-01 usage notices and application management
+- Added current subscription notices, an API documentation link, and effective-plan MAU usage with informational thresholds at 50%, 80%, and 100%.
+- Added audited redirect updates and one-time confidential secret rotation. Migration 0042 supplies revision checks for stale writes. Exact HTTPS validation rejects malformed hosts, userinfo, fragments, wildcards, and whitespace.
+- Live API checks verify cross-tenant and cross-realm denial, old credential rejection, new credential acceptance, and audit attribution. All eight browser tests and 63 Rust tests passed. The full plan is still open. Evidence is in `evidence/SAAS-01/application-management.json`.
+
+#### 2026-11-06 — SAAS-01 application lifecycle and Activity
+- Added confirmed disable and deletion, realm-local scope assignment, OIDC integration settings, and a public-client PKCE test with one-use browser state and grant cleanup. Deletion retains the client ID and historical references.
+- Added a tenant-root-authorized Activity view with an exact action filter, time windows, and metadata-only results. The broader identity operations phase remains open.
+- Live PostgreSQL/API verification covered application and scope isolation, grant revocation, retained identifiers, and cross-tenant audit denial. Browser coverage exercises test callback state rejection and replay with mocked protocol responses. A live HTTPS browser round trip remains pending.
+
+#### 2026-11-06 — SAAS-01 live HTTPS login and administration links
+- Verified public-client test login in Chrome with an ephemeral TLS certificate, a live Rust API, and disposable PostgreSQL. The fixture uses a secure browser session and a provisioned signing key. Real consent, code exchange with S256 PKCE, UserInfo, and token revocation passed.
+- Linked buyer user and organization pages to the existing organization-scoped administration console, which links back to the buyer dashboard. The rest of Identity operations and the later delivery phases remain open.
+- Docker Compose built the API and web images successfully. Local review steps are documented in the dashboard plan.
+
+#### 2026-11-06 — SAAS-01 organization lifecycle and team roles
+- Added scoped child creation, rename, move, and empty leaf deletion in the organization administration console. The API checks source and destination permissions, reuses the database hierarchy guard, and commits the mutation with the audit event.
+- Added Workspace directory viewer and Workspace user administrator presets. Owners can grant or revoke these through the existing scoped role controls. Browser delegation cannot grant or revoke the Workspace owner role. Role changes and their audit writes are atomic.
+- Live disposable checks covered nested changes, cycles, foreign tenants, permission denial, deletion confirmation, scoped role grant/revoke, and owner-role protection. Broader membership transfers, custom team policy, and later dashboard phases remain open.
+- Nine general browser tests, the separate HTTPS browser test, and 63 Rust tests passed. Both Docker images were rebuilt. Evidence is in `evidence/SAAS-01/organization-team-governance.json`.
+
+#### 2026-11-06 — SAAS-01 membership transfer
+- Added a scoped membership transfer action to the user administration panel and an atomic API operation that removes the source membership and activates the destination membership. Other memberships and role assignments remain, and the audit event records actor and both organizations.
+- The first disposable fixture lacked admin:users:manage at the destination. The service correctly returned 403. After correcting the fixture to match the Workspace owner grant, transfer and foreign-destination denial passed.
+- Formatting, Rust API build, and web typecheck passed. Evidence is in evidence/SAAS-01/membership-transfer.json. Custom team policy and the remaining delivery phases stay open.
+
+#### 2026-11-06 — SAAS-01 authentication policy controls
+- Added owner-authorized read and update APIs for the existing realm authentication policy and connected the Authentication page to server-enforced OTP, verified-email, terms, and password-reset settings. Updates are audited in the same transaction. Cross-tenant role IDs and unsupported policy values are rejected.
+- Live disposable API regression, Rust formatting/build, and web typecheck passed. Universal Login branding, provider connection configuration, custom domains, and a role selector for role-based OTP remain open. Evidence is in evidence/SAAS-01/authentication-policy.json.
+
+#### 2026-11-06 — SAAS-01 role-based MFA selection
+- Added a tenant-scoped role catalog API guarded by workspace authentication-policy permissions, and a keyboard-accessible role selector for the existing server-enforced OTP-by-role policy. The UI requires at least one valid role and lets owners remove stale role selections; server-side tenant checks remain authoritative.
+- Fixed cancellation handling in the Authentication and Branding settings so React development-mode effect cleanup does not surface an aborted read as a service failure.
+- Disposable runtime checks verified authorized role listing, denial for unauthorized and foreign-tenant sessions, exclusion of foreign roles, role-based policy persistence, invalid-role rejection, and actor-attributed audit. API build/tests/Clippy, Rust formatting, web typecheck/build, nine browser tests, and the separate live HTTPS browser test passed. Evidence: `evidence/SAAS-01/role-based-mfa-selector.json`.
+- SAAS-01 remains implemented and unverified as a whole; provider connections, custom domains, billing/entitlements, and broader owner-onboarding acceptance remain open.
+
+#### 2026-11-06 — SAAS-01 live dashboard API regression
+- Confirmed the signed-in `/dashboard?realm=...` console uses the same-origin proxy for real Rust API reads; the numeric sample card on the public homepage is a clearly labeled static design preview, not workspace data.
+- Added an end-to-end browser regression that uses an authenticated session against a disposable PostgreSQL-backed Rust API with no mocked API routes. It verifies live tenant summary values, branding, role-based authentication policy, and successful API responses through the Next.js proxy.
+- `npm run typecheck:web`, `npm run build:web`, and `PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web` passed: all nine general browser tests, the new live-dashboard browser test, and the live HTTPS application login test passed. Evidence: `evidence/SAAS-01/live-dashboard-api.json`.
+
+#### 2026-11-06 — SAAS-01 Security posture view
+- Replaced the Security menu's generic Planned state with a responsive posture view backed by the authorized realm authentication-policy and role APIs. It reports MFA, verified-email, terms, password-recovery, and recent-event status and links to the existing server-enforced sign-in policy editor.
+- Disclosed service-wide password-length, account-throttling, and session-lifetime defaults separately from tenant policy. Breached-password screening, per-IP/global rate limiting, adaptive attack signals, and configurable session/token lifetimes are explicitly shown as inactive; no nonfunctional controls were added.
+- Browser coverage verifies the unbadged menu item, actual role-policy rendering, explicit inactive protections, navigation, and a visible permission error. `npm run typecheck:web`, `npm run build:web`, and the disposable API/browser regression passed; the live dashboard has no API route mocks. Evidence: `evidence/SAAS-01/security-posture-view.json`.
+- SAAS-01 remains implemented and unverified as a whole; this page does not claim that advanced protections or production-readiness review are complete.
+
+#### 2026-11-07 — SAAS-01 enforced tenant security controls
+- Replaced the read-only Security posture with API-backed tenant policy controls for password minimum length, session lifetime, and account failed-login lockout. The Rust API validates policy ranges, checks the `admin:authentication:manage` permission, and audits mutations. Password creation/change paths enforce the byte minimum; login attempts use the configured lockout; database session issuance enforces lifetime and shorter settings clamp existing sessions.
+- The disposable PostgreSQL regression passed policy defaults, authorization and cross-tenant denial, invalid values, password rejection, session lifetime/clamping, lockout, and audit attribution. The browser suite and dedicated live dashboard and HTTPS login tests passed.
+- `cargo fmt --all -- --check`, `cargo test -p identity-api --locked` (64 tests plus reference IdP), Clippy with warnings denied, API build, `npm run typecheck:web`, `npm run build:web`, and `scripts/environment_regression.py --web` passed. The Kerberos pkg-config path was required for Rust commands. Evidence: `evidence/SAAS-01/security-policy-controls.json`.
+- SAAS-01 remains in progress: broader self-service SaaS criteria, billing/entitlements, deployment readiness, breached-password screening, per-IP/global rate limiting, bot challenges, adaptive anomaly detection, configurable OAuth access-token lifetime, and independent production review are not complete.
+
+#### 2026-11-07 — SAAS-01 realm sign-in branding
+- Added migration 0047 and owner-authorized realm branding reads/updates. Brand name, welcome copy, and primary color are persisted; invalid values, delegated access, and foreign tenants are rejected, and successful updates are audited.
+- Wired the settings editor and preview to the actual Next.js login configuration. Button text color is chosen for contrast. Per-app/organization precedence, custom assets, verified domains, and provider connections remain open.
+- Rust formatting/build, web typecheck, webpack production build, disposable API regressions, nine general Playwright cases, live dashboard API check, and live HTTPS test login passed. The default Turbopack build could not bind an internal port in the sandbox; `npx next build --webpack` passed. Evidence: `evidence/SAAS-01/realm-login-branding.json`.
+- The next incomplete features in delivery stage 4 are custom logo/assets, verified custom domains, and passwordless/social/enterprise connections.
+
+#### 2026-11-07 — SAAS-01 branding precedence
+- Added migration 0049 for application and tenant-organization branding overrides. Owner-only APIs list targets, read and save overrides, and clear them to restore inheritance. Updates and clears are audited; target lookup rejects foreign tenant and realm references.
+- Login config resolves organization branding first, then application, then realm default. The optional `organization_id` context only selects appearance and is tenant-validated; authorization and membership are unchanged.
+- The dashboard now edits and previews each scope and identifies whether the selected target overrides or inherits. Disposable API checks covered precedence, inherited fallback, isolation, validation, duplicate context rejection and audit attribution. Nine general Playwright tests, the live dashboard test, live HTTPS login, Rust build, typecheck and webpack production build passed. Evidence: `evidence/SAAS-01/branding-precedence.json`.
+
+#### 2026-11-07 — SAAS-01 buyer-managed OIDC connections
+- Added owner-only OIDC connection setup, guarded HTTPS discovery validation, application assignment, enable/disable, client-secret rotation/clear, and the Authentication dashboard controls. Secrets are AES-GCM encrypted with the existing server-held OIDC key and excluded from list responses and audit details. Broker login enforces that the requesting app is assigned; disabling the provider revokes its broker sessions.
+- Migration 0050 adds the buyer-managed marker, discovery validation time, encrypted secret storage, and tenant/realm/application assignment table. Existing operator-managed providers retain their env-based secret fallback.
+- A disposable local HTTPS OIDC discovery provider and PostgreSQL API regression passed owner/reader/foreign tenant checks, issuer validation, ciphertext storage and decrypt-on-broker-start, cross-realm application rejection, login assignment enforcement, disable/secret-clear guards, and audit attribution. The live dashboard/API and HTTPS app login browser checks also passed. Rust format/build and web typecheck passed.
+- `cargo test -p identity-api --locked federation_net::tests::remote_urls_reject_unsafe_targets` could not compile the pre-existing `libgssapi` dependency because the local Kerberos bindings omit `gss_localname`, `gss_store_cred`, and GSS IOV symbols. The full runtime/API/browser regression passed independently. Buyer-managed SAML and LDAP setup, verified custom domains/assets, billing and entitlements, and broader SAAS-01 acceptance remain open. Evidence: `evidence/SAAS-01/authentication-connections.json`.
+
+#### 2026-11-07 — SAAS-01 realm sign-in logo
+- Added migration 0051 for realm-scoped logo assets and a strict PNG upload flow. Uploads are limited to 1 MiB, 2048×2048, non-interlaced 8-bit RGBA PNG; chunk CRCs, zlib image data, dimensions, and per-row filter bytes are checked. SVG and other types are rejected.
+- Owners can upload and remove a logo from Branding. The sign-in preview and actual login page display the same-origin image. The public endpoint only serves a referenced logo for an enabled realm and responds with fixed `image/png`, `nosniff`, a restrictive CSP, and bounded caching. Upload and removal are audited; replacing an image prunes the previous unreferenced asset.
+- Disposable API regression covered unauthorized and foreign-tenant uploads, SVG, corrupt PNG CRC, excessive dimensions, successful storage, image headers and bytes, realm/app/org inheritance, audit, and access denial after removal. Dashboard upload, live preview, and live HTTPS sign-in image display passed. Rust fmt/build, web typecheck, and webpack production build passed.
+- Other asset types and verified custom domains, buyer-managed SAML/LDAP setup, billing/entitlements, and broader SAAS-01 acceptance remain open. Evidence: `evidence/SAAS-01/branding-logo-assets.json`.
+
+#### 2026-11-07 — SAAS-01 custom-domain ownership verification
+- Added owner-managed custom-domain records, globally unique hostnames, cryptographically random one-time challenge paths, guarded HTTPS verification, actor-attributed verification/deletion audit events, and dashboard controls showing challenge and verification state.
+- Hostname validation rejects IP literals, paths/ports, local/test suffixes, unsafe challenge responses, redirects, and TLS failures. The guarded networking client resolves and restricts outbound targets; exact response bodies are compared in constant time. The API proves HTTPS control only; ingress and certificate provisioning are not integrated, and the dashboard labels that limit.
+- Disposable PostgreSQL/TLS regression passed owner and tenant isolation, challenge mismatch, successful verification, uniqueness, deletion, and audit checks. `scripts/environment_regression.py --web` passed (all 9 general browser cases, live dashboard API case, and live HTTPS login case); Rust fmt/API build, web typecheck, and webpack production build passed. Evidence: `evidence/SAAS-01/custom-domain-verification.json`.
+- SAAS-01 remains in progress: custom-domain traffic routing, additional assets, buyer-managed SAML/LDAP, billing/entitlements, full Docker deployment acceptance, and broader onboarding acceptance remain open.
+
+#### 2026-11-07 — SAAS-01 buyer sign-in entry
+- Added a buyer sign-in page linked from Plans, owner signup, and the dashboard entry screen. A buyer enters the realm ID from their workspace sign-in/verification link; the app validates the UUID and sends them through the existing realm login flow back to `/dashboard?realm=...`.
+- The flow creates its own local dashboard return path and never accepts a caller-provided redirect or searches for accounts by email. Invalid IDs show an inline message; the login retains existing password/passkey and realm policy behavior.
+- `npm run typecheck`, `npx next build --webpack`, and the full disposable `scripts/environment_regression.py --web` suite passed, including the new browser case and the live dashboard and HTTPS test-login cases. Evidence: `evidence/SAAS-01/buyer-sign-in-entry.json`.
+
+#### 2026-11-07 — SAAS-01 email/password buyer login
+- Replaced the realm-ID buyer form with work email and password. Added a same-origin API handler that accepts only verified email accounts with `admin:subscription:read`, chooses the enabled primary realm, and sets the normal HttpOnly session cookie. The existing account lockout and TOTP challenge continue to apply.
+- A keyed email fingerprint table throttles failed account discovery attempts and prunes old records; responses for unknown, ambiguous, unverified, locked, and wrong-password accounts are generic. If one email has buyer access in multiple tenants, sign-in fails closed and a workspace-specific link is required.
+- Disposable PostgreSQL/API checks passed correct and incorrect credentials, CSRF origin, email-verification gate, session redirect, multiple-tenant ambiguity, and the keyed throttle. The browser suite, Rust formatting/build, web typecheck and webpack production build passed. Docker Compose images rebuilt, containers started healthy, `/buyer-login` and `/health` returned HTTP 200, and migration 0053 was present in `identity_app`. Evidence: `evidence/SAAS-01/buyer-email-password-login.json`.
+
+#### 2026-11-07 — SAAS-01 readable Activity sign-ins
+- Sign-in Activity now presents a readable “Signed in” event with actor, detected browser/device, client IP when provided by an explicitly trusted ingress header, and the event time. Other activity action names are humanized, and actor/resource UUIDs are hidden from the buyer dashboard.
+- Browser user-agent and client IP are stored in audit details at session creation. IP capture uses only the header named by `TRUSTED_CLIENT_IP_HEADER`, validates it as a single IP address, and ignores arbitrary `X-Forwarded-For`. The setting is empty by default in Docker Compose; older audit records show unavailable metadata.
+- Rust formatting/build, web typecheck/webpack build, disposable PostgreSQL/API and Playwright regressions passed. The integration fixture verified trusted-header selection despite a spoofed forwarding header, tenant and permission isolation, and metadata-only Activity. Docker images rebuilt; API and web containers are healthy and `/health` plus `/buyer-login` return HTTP 200. Evidence: `evidence/SAAS-01/activity-device-browser-ip.json`.
+
+#### 2026-11-07 — SAAS-01 public buyer journey
+- Updated the public home and plan pages to show the buyer sequence: request a tier, verify a workspace, create an OAuth application, complete authorization-code + PKCE, then manage applications/organizations/users/roles from the dashboard. Added the buyer-provided proposed USD tiers: Free $0, Essentials $35/month, Professional $240/month, Enterprise custom. Prices and MAU targets are marked draft until Paddle checkout and feature entitlements are enabled.
+- The pages explain that a one-time confidential client secret is used server-side, OAuth access tokens require user authentication, and plan selection does not mint tokens. The product owner selected Paddle; checkout and paid activation remain open pending Paddle catalog price IDs and credentials.
+- `npm run typecheck`, `npx next build --webpack`, and full Playwright suite passed (11 passed, 2 conditional cases skipped). Evidence: `evidence/SAAS-01/public-buyer-journey.json`.
+
+#### 2026-11-07 — SAAS-01 Paddle checkout foundation
+- Added a disabled-by-default Paddle integration. An authorized workspace owner can request an Essentials or Professional checkout; the API validates that the configured price is active and matches the proposed USD monthly amount before it creates a server-side transaction tied to that tenant and a random checkout record, then validates the returned HTTPS checkout URL. No browser return can activate a plan.
+- The public webhook verifies `Paddle-Signature` against the untouched request body, checks its five-second timestamp window, deduplicates provider event IDs, and requires the expected local checkout, exact Paddle transaction, configured price, and subscription ID before activation. Subscription update/cancellation events change active/suspended state using event timestamps. Migration 0055 stores checkout correlation, subscription IDs, and webhook idempotency.
+- Checkout is disabled by default in Compose and returns unavailable until explicitly enabled. Plan entitlements and usage limits are still not enforced, so keep it disabled. No Paddle credentials or price IDs were supplied; sandbox payment fulfillment has not been tested. Free and Enterprise stay manual-review requests.
+- `cargo fmt`, strict Clippy, the full 67-test identity-api suite, locked API build, frontend typecheck/webpack build, and Playwright (11 passed, 2 conditional skips) passed. The first sandboxed Rust run had one existing local-socket permission failure; rerunning with local test networking permission passed. Disposable runtime regression applied all 55 migrations across restart and accepted all four onboarding tier IDs. Docker services are healthy; migration 0055 is present; home, plans, and API health return 200. Evidence: `evidence/SAAS-01/paddle-billing-implementation.json`. Paddle sandbox fulfillment and database-backed webhook cases remain open.
+
+#### 2026-11-07 — SAAS-01 Activity table
+- Replaced Activity's stacked event cards with a semantic table showing Event, Actor, Browser, Device, IP address, and Time. Existing sign-in metadata fallback text and exact-action/time filters remain unchanged.
+- On narrow screens the table scrolls inside its own labeled, keyboard-focusable container. Browser regression checks the table name and headers plus readable sign-in device/browser/IP values.
+- Frontend typecheck and webpack build passed; Playwright passed (11 passed, 2 conditional live-service tests skipped). Rebuilt Docker services are healthy and the Activity route returns HTTP 200. Evidence: `evidence/SAAS-01/activity-table.json`.
+
+#### 2026-11-07 — SAAS-01 Activity overview counts
+- Added four live count cards at the top of Activity: Users, Applications, APIs, and Connections. The API count is explicitly defined in supporting text as enabled OAuth applications that can request tokens; this data model has no separate API resource registry. Connection counts include owner-managed external identity providers, including disabled configurations.
+- Added a read-only API endpoint gated by tenant-root `admin:audit:read`. Every count is bound to the authenticated caller's tenant. Disposable runtime checks verified exact counts, denied a user without audit permission, denied a foreign-tenant session, and confirmed a second tenant only sees its own counts.
+- `cargo fmt`, strict Clippy, 67 identity-api tests, web typecheck/build, Playwright (11 passed, 2 conditional skips), and `scripts/environment_regression.py --web` passed, including the live HTTPS login case. Docker services are healthy and Activity/API health routes return 200. Evidence: `evidence/SAAS-01/activity-overview-counts.json`.
+
+#### 2026-11-07 — SAAS-01 Activity analytics
+- Added tenant-root audit permission gated analytics for daily distinct successful sign-ins, D1/D7 signup-cohort retention, signups, and failed password authentication. Retention reports null until each cohort has a complete observation day. Metrics use UTC dates. Failed-attempt rows aggregate by tenant/date only and are incremented transactionally with account throttling; no username/IP/password history is added.
+- Migration 0056 records future user creation times with a trigger, leaving existing users NULL rather than fabricating historical signup dates. Dashboard renders four responsive SVG graphs with labeled series, SVG titles/descriptions, and expandable accessible data tables. API descriptions and browser/integration regressions cover authorization, tenant isolation, retention maturity, and chart rendering.
+- `cargo fmt --all -- --check`, `cargo check -p identity-api --locked`, strict Clippy, 67 identity-api tests plus one reference IdP test, `npm run typecheck`, `npx next build --webpack`, and `scripts/environment_regression.py --web` passed. That runtime suite verified 30-day chart data, exact password-failure increments, positive mature D1/D7 retention at 100%, immature retention as null, tenant isolation, audit permission, 11 general browser tests, live dashboard analytics, and live HTTPS test login. Docker images rebuilt with `./scripts/run-identity-docker.sh`; all four Compose services are healthy, home/dashboard/API health return HTTP 200, the analytics API denies an unauthenticated request with HTTP 401, and migration 0056 is applied. Evidence: `evidence/SAAS-01/activity-analytics.json`.
+- Historical signups and failed-login totals begin at migration 0056. Daily active users rely on retained `session.started` audit records. Buyer email-discovery failures are excluded because they cannot be reliably attributed to a tenant.
+
+#### 2026-11-07 — SAAS-01 Applications submenu
+- Applications navigation now expands to Application, APIs, SSO Integration, and Application Profile. Application handles registration/inventory; APIs shows enabled OAuth client token integration and docs; SSO Integration opens buyer-managed OIDC connections; Application Profile contains each app’s redirect, scopes, secret rotation, and lifecycle controls. Secret-rotation output remains visible on the profile route.
+- `npm run typecheck`, webpack production build, and `scripts/environment_regression.py --web` passed: 11 general browser tests, live dashboard, live HTTPS login, tenant API regression; two conditional general-run cases skipped. Docker was rebuilt; all four services are healthy and dashboard/API health return HTTP 200. Evidence: `evidence/SAAS-01/applications-submenu.json`.
+- The API panel accurately describes current behavior: API token clients are enabled OAuth applications because there is no separate resource-server registry; buyer-managed SSO setup currently supports OIDC.
+
+#### 2026-11-07 — UI-01 Material UI migration foundation
+- Added Material UI 9, Emotion, an App Router cache provider, and a shared CSS-variable theme with navy/blue trust colors, restrained gold accents, warm neutral surfaces, accessible focus styling, and reduced-motion support. Rebuilt the public buyer home, plan selection, buyer login, dashboard entry, and buyer dashboard navigation/shell with MUI components; synchronized remaining Tailwind colors while their dependent components are migrated.
+- `npm run typecheck`, `npx next build --webpack`, and `scripts/environment_regression.py --web` passed. The regression run passed 17 API/runtime checks, 11 general browser tests, the live dashboard browser test, and the live HTTPS PKCE test. Docker images rebuilt successfully; all four Compose services are healthy; `/`, `/dashboard`, `/health`, and `/api-backend/health` returned HTTP 200.
+- UI-01 remains in progress: authentication/account forms, organization console, analytics/content components still use Tailwind utilities, and consent, required-action, broker-first-login, device/CIBA, and RP-initiated logout remain Rust-rendered. Evidence: `evidence/UI-01/material-ui-migration.json`.
+
+#### 2026-11-07 — UI-01 buyer login spacing
+- Fixed the shared MUI browser form so caller `sx` values no longer discard its grid layout. The buyer login now keeps email and password fields full-width, aligned, and separated by 24px. Visual inspection confirmed the rendered layout after the Docker web image rebuild.
+- `npm run typecheck`, `npx next build --webpack`, and `docker compose up --detach --build --wait web` passed. Evidence: `evidence/UI-01/buyer-login-spacing.json`.
+
+#### 2026-11-07 — UI-01 buyer login default input borders
+- Removed the custom outlined-input border overrides and excluded MUI inputs from the global focus ring, restoring the single default MUI border. Fixed floating-label shrink for saved browser credentials so labels do not overlap the autofilled values.
+- `npm run typecheck`, `npx next build --webpack`, and the web-only Docker image build/restart passed. Visual browser inspection confirmed the border, labels, and field spacing. Evidence: `evidence/UI-01/buyer-login-default-borders.json`.
+
+#### 2026-11-07 — UI-01 dark analytics dashboard and Tailwind removal
+- Completed the frontend's Material UI styling migration: removed Tailwind packages, PostCSS configuration, utility imports/classes, and the temporary migration script; corrected malformed MUI `sx` keys and responsive media rules across TSX components. The buyer workspace now uses a scoped dark shell, navigation, cards, and charts aligned to the supplied analytics-dashboard reference while preserving API-backed totals, DAU/retention/signups/failed-logins charts, and the activity table.
+- `npm run typecheck:web`, `npx next build --webpack`, and `scripts/environment_regression.py --web` passed. Browser/runtime evidence includes 17 API checks, 11 general browser tests, the live dashboard, and live HTTPS PKCE login. `./scripts/run-identity-docker.sh` rebuilt and started the stack; all four Compose services are healthy and `/`, `/dashboard`, `/health`, and `/api-backend/health` return HTTP 200. Evidence: `evidence/UI-01/dark-dashboard-design.json`.
+- UI-01 remains implemented_unverified because OAuth consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout still use Rust-rendered screens.
+
+#### 2026-11-07 — UI-01 Material UI Drawer sidebar
+- Replaced the workspace sidebar shell with MUI `Drawer`: permanent at desktop/tablet widths and temporary with backdrop dismissal on narrow screens. Styled the portal surface and selected navigation state to match the supplied dark dashboard screenshot and added a compact workspace/environment header.
+- `npm run typecheck:web` passed. `docker compose up --detach --build --wait web` rebuilt the frontend and reported healthy. The signed-in dashboard at the user's current workspace rendered the permanent Drawer and navigation correctly. Evidence: `evidence/UI-01/mui-drawer-sidebar.json`.
+
+#### 2026-11-07 — SAAS-01 workspace-first buyer login and sidebar alignment
+- Buyer email/password sign-in now returns to `/workspaces`, which loads only enabled environments attached to the buyer’s authenticated tenant. Workspace cards link to that workspace dashboard and disclose no client secrets. The Applications sidebar group now reserves vertical space while expanded; this fixes overlap that had intercepted clicks on later navigation items.
+- `scripts/environment_regression.py --web` passed the tenant/security runtime checks and browser suite; all general browser tests passed (12), and both live dashboard and HTTPS PKCE tests passed in their dedicated runs. Web typecheck, Rust format/return-URL checks, Docker web production build/health, and `/workspaces` HTTP 200 passed. Visual inspection confirms the drawer rows align. Evidence: `evidence/SAAS-01/workspace-first-dashboard.json`. SAAS-01 remains in progress; billing credentials/entitlements and production acceptance are open.
+
+#### 2026-11-07 — SAAS-01 create another workspace entry
+- Added a creation tile to the signed-in workspace chooser. It directs authorized owners to the current tenant’s Organization Administration flow to create another realm/workspace. New realms start in Development; production promotion continues through the existing audited flow. The empty state links to plan selection for first-workspace onboarding.
+- `npm run typecheck:web`, `npm run build:web`, the focused Playwright workspace chooser tests (2 passed), and `docker compose build web && docker compose up --detach --no-deps --wait web` passed. Live browser inspection confirmed the tile and its tenant-local admin destination. Evidence: `evidence/SAAS-01/workspace-creation-entry.json`. SAAS-01 remains in progress for billing entitlements and broader security/release acceptance.
+
+#### 2026-11-07 — UI-01 grouped MUI dashboard drawer
+- Updated the buyer dashboard sidebar to use grouped navigation, consistent icons, an obvious active row, nested Applications links, and an anchored account settings footer inspired by the supplied Minimal UI reference. Kept the dashboard’s dark palette and responsive MUI Drawer. Removed the duplicate Account action from the app bar.
+- `npm run typecheck:web` and `WEB_TEST_PORT=3199 npx playwright test --reporter=line` passed (12 passed, 2 conditional live-service skips). Rebuilt the web Docker image; the web service is healthy and the active dashboard URL returns HTTP 200. Visual browser inspection confirms the live drawer layout. Evidence: `evidence/UI-01/grouped-navigation-drawer.json`. UI-01 remains implemented_unverified because consent, required actions, broker-first-login, device/CIBA, and RP logout screens remain outside the Next.js UI.
+
+#### 2026-11-07 — UI-01 standard MUI application form inputs
+- Replaced custom-rendered Application ID, Callback URL, and Logout URL inputs with default MUI outlined TextFields. The confidential-client control and submit action now use MUI Checkbox/FormControlLabel and Button.
+- `npm run typecheck:web`, focused Playwright owner-dashboard/form checks, optimized Docker web rebuild, and live browser visual inspection passed. Evidence: `evidence/UI-01/application-form-mui-inputs.json`. UI-01 remains implemented_unverified for the remaining browser authentication flows.
+
+#### 2026-11-07 — UI-01 common MUI form controls
+- Standardized visible text, URL, number, multiline, select, and checkbox fields across buyer dashboard, organization/account console, and browser authentication forms on Material UI controls, retaining existing labels, form names, validation, autocomplete, and handlers. Hidden transport inputs and the hidden file picker remain native browser plumbing.
+- `npm run typecheck:web`, focused owner-dashboard flow, and the full frontend Playwright suite passed (12 passed, 2 conditional live-service skips). `docker compose up --detach --build --wait web` completed successfully; containers are healthy and `/dashboard` returns HTTP 200. Evidence: `evidence/UI-01/common-mui-controls.json`. UI-01 remains implemented_unverified for browser authentication routes still rendered by Rust.
+
+#### 2026-11-07 — UI-01 default MUI buttons and protected dashboard shell
+- Removed custom MUI button theme styling and migrated frontend native button elements to standard MUI `Button` components with Material UI variants. The buyer dashboard now waits for a successful authorized workspace API response before rendering its app bar and sidebar; signed-out and forbidden sessions see only an access screen.
+- `npm run typecheck:web` and the frontend Playwright suite passed (12 passed, 2 conditional live-service skips), including a new assertion that signed-out users cannot see the workspace navigation. Rebuilt the web Docker image and confirmed it healthy; live browser inspection showed the signed-out access screen without a sidebar. Evidence: `evidence/UI-01/default-mui-buttons.json`. UI-01 remains implemented_unverified for remaining Rust-rendered authentication flows.
+
+#### 2026-11-07 — UI-01 desktop profile avatar and persistent sidebar
+- Removed the desktop Hide menu control, added a profile avatar link to account settings, and retained a compact navigation toggle for narrow screens. The desktop Drawer remains permanent and visible.
+- `npm run typecheck:web`, the focused owner-dashboard responsive browser test (1 passed), and `docker compose build web && docker compose up --detach --no-deps --wait web` passed. The refreshed browser session had expired, so live inspection showed the protected sign-in screen without a sidebar; the focused test verified the avatar route and desktop navigation. Evidence: `evidence/UI-01/profile-avatar-desktop-navigation.json`. UI-01 remains implemented_unverified while browser authentication flow migration remains open.
+
+#### 2026-11-07 — SAAS-01 workspace terminology and environment choices
+- Workspace creation offers Development, Testing, Staging, and Production; Development is the default and production creation requires the environment-promotion permission. Production promotion and rollback paths are audited. Customer-facing dashboard, setup, branding, and organization-console language now calls realms “workspaces”; internal routes and identifiers are unchanged.
+- `npm run typecheck:web`, `cargo fmt --all -- --check`, `python3 -m py_compile scripts/environment_regression.py`, the web Docker production build/health check, and three focused Playwright tests passed. The disposable API regression covering production authorization, tenant workspace listing, invalid choices, transitions, and audit events is implemented but was not run because the host Rust build is blocked by local libgssapi missing symbols. SAAS-01 remains in progress. Evidence: `evidence/SAAS-01/workspace-environment-choices.json`.
+
+#### 2026-11-07 — SAAS-01 focused workspace creation dialog
+- The workspace chooser’s “Create another workspace” card now opens a focused Material UI dialog with only name and environment fields. It loads the current tenant’s workspace-management scope, disables Production without promotion permission, submits through the existing organization-scoped endpoint, and refreshes the workspace list after success.
+- `npm run typecheck:web`, the focused Playwright modal and request-payload check, `docker compose build web`, and web container health passed. The browser test uses mocked same-origin API responses; backend authorization remains enforced by the existing endpoint. Evidence: `evidence/SAAS-01/workspace-creation-dialog.json`.
+
+#### 2026-11-07 — SAAS-01 project workspace environment hierarchy
+- Replaced the one-environment-per-workspace presentation with project workspaces containing separate Development, Stage, UAT, and Production realms. Migration 0058 creates tenant-scoped parent records, groups existing realms without losing data, and constrains each workspace to one of each environment. New workspaces get Development first; adding Production requires the existing permission and environment creation is audited. Added a workspace detail page, removed the old “Add a realm” console form and label-only environment transition, and corrected public pricing copy. The UI and architecture docs state that users, organizations, roles, and memberships remain tenant-wide today.
+- Rust formatting, Python syntax checks, web typecheck/build, 3 focused Playwright tests, API/web Docker builds, Compose health, `/workspaces` HTTP 200, API `/health` HTTP 200, and database migration/backfill checks passed. Updated backend tenant/authorization regression is authored but unrun against the latest API binary. Evidence: `evidence/SAAS-01/workspace-environment-hierarchy.json`.
+
+#### 2026-11-07 — SAAS-01 email verification success flow
+- Successful email verification now shows an explicit confirmation page before sign-in. Owner onboarding links to buyer sign-in; OAuth users and invited users keep their validated local return destination. Added the page to the Next.js proxy allowlist after the first browser test caught a 404.
+- Rust format check, four recovery unit tests in the Debian build environment, web typecheck, and two focused Playwright tests passed. API/web production Docker builds succeeded; the API and web containers are healthy, API health returns `ok`, and `/email-verified` returns HTTP 200. The full disposable flows integration suite was not run. Evidence: `evidence/SAAS-01/email-verification-success.json`.
+
+- 2026-11-07: Refined homepage toward the current Auth0 visual reference with a dark utility/header pair, centered violet-gradient hero, lighter typography, white actions, generous spacing, and a separate console preview section. Page-scoped styling preserves the dashboard theme. Typecheck, Docker production build, local web refresh, and desktop browser visual inspection passed. Mobile visual inspection and full regression suite were not run. Evidence: `evidence/UI-01/auth0-landing-refinement.json`.
+
+- 2026-11-07: Changed the landing-page visual palette to emerald/forest green with mint accents and pale green surfaces. Page-scoped MUI colors, hero, header, preview and code accents updated. Typecheck and Docker production build passed; local web container refreshed. Evidence: `evidence/UI-01/green-landing-palette.json`.
+
+- 2026-11-07: Centralized the emerald/mint palette in `web/design-tokens.json` and the root MUI theme; migrated frontend page, console, dashboard, authentication, workspace and chart colors to shared semantic tokens. Removed homepage palette overrides and dashboard forced-dark control styles. Generated matching native Rust fallback CSS from the same source; retained buyer branding. Typecheck and frontend regressions passed (15 passed, 2 conditional live-service skips). API/web image builds passed; final image refresh recorded in evidence. See `evidence/UI-01/shared-green-theme.json` and `docs/SHARED-UI-THEME.md`. UI-01 overall migration gate is unchanged.

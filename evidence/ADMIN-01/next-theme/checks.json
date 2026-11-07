@@ -1,0 +1,194 @@
+[
+  {
+    "page": "login",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "recovery",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "account",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "admin",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "home",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "plans",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "dashboard",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "owner",
+    "viewport": "desktop",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "login",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "recovery",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "account",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "admin",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "home",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "plans",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "dashboard",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  },
+  {
+    "page": "owner",
+    "viewport": "mobile",
+    "tokens": [
+      "#171717",
+      "#171717",
+      "#a16207",
+      "#f6f5f2"
+    ],
+    "http": 200,
+    "horizontal_overflow": false
+  }
+]

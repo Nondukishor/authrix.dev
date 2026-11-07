@@ -1,0 +1,1 @@
+PASS: confidential-only introspection, client isolation, revoked/expired inactive, signing-key rotation with JWKS overlap, kid rollover and retired-key withdrawal

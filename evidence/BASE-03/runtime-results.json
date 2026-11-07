@@ -1,0 +1,14 @@
+[
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 1,
+    "exit_code": 0,
+    "migrations": 23
+  },
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
+    "exit_code": 0,
+    "migrations": 23
+  }
+]

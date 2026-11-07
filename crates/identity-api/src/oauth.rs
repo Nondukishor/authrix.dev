@@ -1,0 +1,957 @@
+//! OAuth 2.0 public-client authorization-code + PKCE (S256) prototype.
+//! This is not a production-certified authorization server.
+use super::*;
+use axum::{
+    extract::{Form, Path},
+    http::header::AUTHORIZATION,
+    response::{IntoResponse, Redirect},
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+pub(super) fn opaque() -> String {
+    format!(
+        "{}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    )
+}
+pub(super) fn digest(v: &str) -> Vec<u8> {
+    Sha256::digest(v.as_bytes()).to_vec()
+}
+fn valid_challenge(v: &str) -> bool {
+    v.len() == 43
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+fn valid_verifier(v: &str) -> bool {
+    (43..=128).contains(&v.len())
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'~')
+}
+pub(super) fn scope_ok(v: &str) -> bool {
+    v.len() <= 256
+        && !v.is_empty()
+        && v.split_ascii_whitespace().all(|s| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes().all(|c| {
+                    c.is_ascii_alphanumeric() || c == b'_' || c == b':' || c == b'-' || c == b'.'
+                })
+        })
+}
+fn oauth_error(code: &'static str) -> ApiError {
+    (StatusCode::BAD_REQUEST, code.into())
+}
+fn b64url(input: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for c in input.chunks(3) {
+        let a = c[0];
+        let b = *c.get(1).unwrap_or(&0);
+        let d = *c.get(2).unwrap_or(&0);
+        out.push(ABC[(a >> 2) as usize] as char);
+        out.push(ABC[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        if c.len() > 1 {
+            out.push(ABC[(((b & 15) << 2) | (d >> 6)) as usize] as char);
+        }
+        if c.len() > 2 {
+            out.push(ABC[(d & 63) as usize] as char);
+        }
+    }
+    out
+}
+fn verify_pkce(verifier: &str, challenge: &str) -> bool {
+    if !valid_verifier(verifier) {
+        return false;
+    }
+    let expected = b64url(&Sha256::digest(verifier.as_bytes()));
+    bool::from(expected.as_bytes().ct_eq(challenge.as_bytes()))
+}
+fn redirect_allowed(registered: &Value, uri: &str) -> bool {
+    registered
+        .as_array()
+        .is_some_and(|uris| uris.iter().any(|u| u.as_str() == Some(uri)))
+}
+fn redirect_response(uri: &str, code: &str, state: Option<&str>) -> Result<Redirect, ApiError> {
+    // The stored URI has already been exact-matched. Preserve its query string.
+    let separator = if uri.contains('?') { '&' } else { '?' };
+    let mut target = format!("{uri}{separator}code={code}");
+    if let Some(s) = state {
+        target.push_str("&state=");
+        target.push_str(&urlencoding::encode(s));
+    }
+    Ok(Redirect::to(&target))
+}
+#[derive(Deserialize, serde::Serialize, Clone)]
+pub(super) struct Authorize {
+    client_id: String,
+    redirect_uri: String,
+    response_type: String,
+    code_challenge: String,
+    code_challenge_method: String,
+    scope: Option<String>,
+    state: Option<String>,
+    nonce: Option<String>,
+    acr_values: Option<String>,
+    max_age: Option<u64>,
+    dpop_jkt: Option<String>,
+}
+
+/// Validate the same request at PAR submission and again at authorization.
+fn validate_authorize(q: &Authorize) -> Result<(), ApiError> {
+    if q.dpop_jkt.as_deref().is_some_and(|v| !valid_challenge(v)) {
+        return Err(oauth_error("invalid_request"));
+    }
+    if !assurance::valid_acr_request(q.acr_values.as_deref())
+        || q.max_age.is_some_and(|v| v > 86400 * 30)
+    {
+        return Err(oauth_error("invalid_request"));
+    }
+    if q.response_type != "code"
+        || q.code_challenge_method != "S256"
+        || !valid_challenge(&q.code_challenge)
+        || q.state
+            .as_deref()
+            .is_none_or(|x| x.len() < 16 || x.len() > 1024)
+    {
+        return Err(oauth_error("invalid_request"));
+    }
+    let scope = q.scope.clone().unwrap_or_else(|| "openid".into());
+    if q.nonce
+        .as_deref()
+        .is_some_and(|n| n.is_empty() || n.len() > 256 || !n.is_ascii())
+    {
+        return Err(oauth_error("invalid_request"));
+    }
+    if !scope_ok(&scope) {
+        return Err(oauth_error("invalid_scope"));
+    }
+    Ok(())
+}
+
+type Parameters = std::collections::HashMap<String, String>;
+const PAR_PREFIX: &str = "urn:ietf:params:oauth:request_uri:";
+
+fn parameters(raw: &str) -> Result<Parameters, ApiError> {
+    if raw.len() > 8192 {
+        return Err(oauth_error("invalid_request"));
+    }
+    let pairs: Vec<(String, String)> =
+        serde_urlencoded::from_str(raw).map_err(|_| oauth_error("invalid_request"))?;
+    let mut out = Parameters::new();
+    for (k, v) in pairs {
+        if out.insert(k, v).is_some() {
+            return Err(oauth_error("invalid_request"));
+        }
+    }
+    Ok(out)
+}
+
+fn decode_authorize(p: &Parameters) -> Result<Authorize, ApiError> {
+    // Re-encode rather than deserialize JSON: max_age is a form-encoded integer.
+    let encoded = serde_urlencoded::to_string(p).map_err(|_| oauth_error("invalid_request"))?;
+    let q = serde_urlencoded::from_str(&encoded).map_err(|_| oauth_error("invalid_request"))?;
+    validate_authorize(&q)?;
+    Ok(q)
+}
+
+/// Never fetch request_uri URLs. Only this server's unexpired PAR references resolve.
+pub(super) async fn resolve_authorize(
+    s: &AppState,
+    realm: Uuid,
+    raw: &str,
+) -> Result<(Authorize, Option<Vec<u8>>), ApiError> {
+    let p = parameters(raw)?;
+    if p.contains_key("request") {
+        return Err(oauth_error("request_not_supported"));
+    }
+    let Some(uri) = p.get("request_uri") else {
+        return Ok((decode_authorize(&p)?, None));
+    };
+    if p.len() != 2 || !p.contains_key("client_id") {
+        return Err(oauth_error("invalid_request"));
+    }
+    if !uri
+        .strip_prefix(PAR_PREFIX)
+        .is_some_and(|v| v.len() == 96 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(oauth_error("invalid_request_uri"));
+    }
+    let hash = digest(uri);
+    let row = sqlx::query("SELECT p.parameters FROM oauth_pushed_requests p JOIN oauth_clients c ON c.id=p.client_pk AND c.realm_id=p.realm_id JOIN realms r ON r.id=p.realm_id WHERE p.request_hash=$1 AND p.realm_id=$2 AND c.client_id=$3 AND c.enabled AND r.enabled AND p.consumed_at IS NULL AND p.expires_at>now()")
+        .bind(&hash).bind(realm).bind(&p["client_id"]).fetch_optional(&s.pool).await.map_err(db_error)?
+        .ok_or(oauth_error("invalid_request_uri"))?;
+    let q: Authorize = serde_json::from_value(row.try_get("parameters").map_err(db_error)?)
+        .map_err(|_| oauth_error("invalid_request_uri"))?;
+    validate_authorize(&q)?;
+    Ok((q, Some(hash)))
+}
+
+/// Resolve the protected parameters for the existing consent page without exposing
+/// them in a browser redirect or accepting browser overrides.
+pub(super) async fn consent_parameters(
+    s: &AppState,
+    realm: Uuid,
+    uri: &str,
+    session: &[u8],
+) -> Result<(String, String), ApiError> {
+    let (q, par) = resolve_authorize(s, realm, uri.split_once('?').map_or("", |(_, q)| q)).await?;
+    if let Some(hash) = par {
+        let bound: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM oauth_pushed_requests WHERE request_hash=$1 AND session_hash=$2)")
+            .bind(hash).bind(session).fetch_one(&s.pool).await.map_err(db_error)?;
+        if !bound {
+            return Err(oauth_error("invalid_request_uri"));
+        }
+    }
+    Ok((q.client_id, q.scope.unwrap_or_else(|| "openid".into())))
+}
+
+pub(super) async fn deny_pushed_request(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    uri: &str,
+    session: &[u8],
+) -> Result<(), ApiError> {
+    let p = parameters(uri.split_once('?').map_or("", |(_, q)| q))?;
+    if let Some(reference) = p.get("request_uri") {
+        sqlx::query("UPDATE oauth_pushed_requests SET consumed_at=now() WHERE request_hash=$1 AND session_hash=$2 AND consumed_at IS NULL")
+            .bind(digest(reference)).bind(session).execute(&mut **tx).await.map_err(db_error)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn pushed_authorization(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(pairs): Form<Vec<(String, String)>>,
+) -> Result<impl IntoResponse, ApiError> {
+    let raw = serde_urlencoded::to_string(pairs).map_err(|_| oauth_error("invalid_request"))?;
+    let mut p = parameters(&raw)?;
+    if p.contains_key("request") || p.contains_key("request_uri") {
+        return Err(oauth_error("invalid_request"));
+    }
+    let secret = p.remove("client_secret");
+    let q = decode_authorize(&p)?;
+    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.redirect_uris FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+        .bind(realm).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    verify_client(
+        &row,
+        client_auth_secret(&headers, &q.client_id, secret.as_deref())?.as_deref(),
+    )?;
+    if !redirect_allowed(
+        &row.try_get("redirect_uris").map_err(db_error)?,
+        &q.redirect_uri,
+    ) {
+        return Err(oauth_error("invalid_redirect_uri"));
+    }
+    let client: Uuid = row.try_get("id").map_err(db_error)?;
+    client_scopes::validate_requested(
+        &s.pool,
+        realm,
+        client,
+        q.scope.as_deref().unwrap_or("openid"),
+    )
+    .await?;
+    let uri = format!("{PAR_PREFIX}{}", opaque());
+    sqlx::query("INSERT INTO oauth_pushed_requests(request_hash,realm_id,client_pk,parameters) VALUES($1,$2,$3,$4)")
+        .bind(digest(&uri)).bind(realm).bind(client).bind(serde_json::to_value(q).map_err(|_|oauth_error("server_error"))?)
+        .execute(&s.pool).await.map_err(db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"request_uri":uri,"expires_in":300})),
+    ))
+}
+
+pub(super) async fn authorize(
+    Path(realm_id): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
+) -> Result<impl IntoResponse, ApiError> {
+    let raw = raw.unwrap_or_default();
+    let (q, par) = resolve_authorize(&s, realm_id, &raw).await?;
+    let scope = q.scope.as_deref().unwrap_or("openid");
+    let request_uri = format!("/realms/{realm_id}/protocol/openid-connect/auth?{raw}");
+    let browser_auth = browser::browser_identity(&s, &headers).await;
+    let (tenant, user, session_hash, auth_time) = match browser_auth {
+        Ok(info) => info,
+        Err(_) => {
+            if headers.get(AUTHORIZATION).is_some() {
+                let (tenant, user, hash) = session_identity(&s, &headers).await?;
+                let row=sqlx::query("SELECT floor(extract(epoch from created_at))::bigint AS auth_time FROM user_sessions WHERE token_hash=$1").bind(&hash).fetch_one(&s.pool).await.map_err(db_error)?;
+                (
+                    tenant,
+                    user,
+                    hash,
+                    row.try_get("auth_time").map_err(db_error)?,
+                )
+            } else {
+                return Ok(Redirect::to(&format!(
+                    "/browser/login?return_to={}",
+                    urlencoding::encode(&request_uri)
+                )));
+            }
+        }
+    };
+    // Assurance is loaded from the server-side session, never from a browser parameter.
+    let session_row=sqlx::query("SELECT amr,acr FROM user_sessions WHERE token_hash=$1 AND tenant_id=$2 AND user_id=$3 AND expires_at>now()")
+      .bind(&session_hash).bind(tenant).bind(user).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("login_required"))?;
+    let amr: Vec<String> = serde_json::from_value(session_row.try_get("amr").map_err(db_error)?)
+        .map_err(|_| oauth_error("login_required"))?;
+    let acr: String = session_row.try_get("acr").map_err(db_error)?;
+    let context = assurance::Assurance {
+        amr: amr.clone(),
+        acr: acr.clone(),
+    };
+    if let Some(required) = q.acr_values.as_deref()
+        && !context.meets(required)
+    {
+        if headers.get(AUTHORIZATION).is_none() && required == "urn:identity:loa:2" {
+            return Ok(Redirect::to(&format!(
+                "/browser/step-up?return_to={}",
+                urlencoding::encode(&request_uri)
+            )));
+        }
+        return Err(oauth_error("interaction_required"));
+    }
+    if let Some(max_age) = q.max_age {
+        let current = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| oauth_error("server_error"))?
+            .as_secs();
+        if current.saturating_sub(auth_time.max(0) as u64) > max_age {
+            return Err(oauth_error("login_required"));
+        }
+    }
+    let row=sqlx::query("SELECT c.id,c.redirect_uris FROM oauth_clients c JOIN realms r ON c.realm_id=r.id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND r.tenant_id=$3")
+      .bind(realm_id).bind(&q.client_id).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    let uris: Value = row.try_get("redirect_uris").map_err(db_error)?;
+    if !redirect_allowed(&uris, &q.redirect_uri) {
+        return Err(oauth_error("invalid_redirect_uri"));
+    }
+    let client_pk: Uuid = row.try_get("id").map_err(db_error)?;
+    let prepared =
+        client_scopes::prepare(&s.pool, realm_id, client_pk, tenant, user, scope).await?;
+    let interactive = headers.get(AUTHORIZATION).is_none();
+    match flows::gate(&s.pool, realm_id, tenant, user, &acr).await? {
+        flows::Gate::Open => {}
+        _ if !interactive => return Err(oauth_error("interaction_required")),
+        flows::Gate::StepUp => return Ok(Redirect::to(&flows::step_up_url(&request_uri))),
+        flows::Gate::Actions(_) => return Ok(flows::actions_redirect(&request_uri)),
+    }
+    if let Some(hash) = &par {
+        let bound = sqlx::query("UPDATE oauth_pushed_requests SET session_hash=$2 WHERE request_hash=$1 AND consumed_at IS NULL AND expires_at>now() AND (session_hash IS NULL OR session_hash=$2)")
+            .bind(hash).bind(&session_hash).execute(&s.pool).await.map_err(db_error)?;
+        if bound.rows_affected() != 1 {
+            return Err(oauth_error("invalid_request_uri"));
+        }
+    }
+    if !prepared.consented {
+        return Ok(Redirect::to(&format!(
+            "/browser/consent?return_to={}",
+            urlencoding::encode(&request_uri)
+        )));
+    }
+    let code = opaque();
+    let client: Uuid = row.try_get("id").map_err(db_error)?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    if let Some(hash) = par {
+        let used = sqlx::query("UPDATE oauth_pushed_requests SET consumed_at=now() WHERE request_hash=$1 AND session_hash=$2 AND consumed_at IS NULL AND expires_at>now()")
+            .bind(hash).bind(&session_hash).execute(&mut *tx).await.map_err(db_error)?;
+        if used.rows_affected() != 1 {
+            return Err(oauth_error("invalid_request_uri"));
+        }
+    }
+    sqlx::query("INSERT INTO oauth_codes(code_hash,realm_id,client_pk,user_id,tenant_id,redirect_uri,code_challenge,scope,nonce,auth_time,amr,acr,session_hash,dpop_jkt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
+      .bind(digest(&code)).bind(realm_id).bind(client).bind(user).bind(tenant).bind(&q.redirect_uri).bind(&q.code_challenge).bind(&prepared.scope).bind(q.nonce).bind(auth_time).bind(serde_json::json!(amr)).bind(&acr).bind(&session_hash).bind(q.dpop_jkt)
+      .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    redirect_response(&q.redirect_uri, &code, q.state.as_deref())
+}
+#[derive(Deserialize)]
+pub(super) struct TokenRequest {
+    grant_type: String,
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    code: Option<String>,
+    redirect_uri: Option<String>,
+    code_verifier: Option<String>,
+    refresh_token: Option<String>,
+    device_code: Option<String>,
+    auth_req_id: Option<String>,
+    pub scope: Option<String>,
+    pub audience: Option<String>,
+    pub subject_token: Option<String>,
+    pub subject_token_type: Option<String>,
+    pub requested_token_type: Option<String>,
+    pub actor_token: Option<String>,
+    pub actor_token_type: Option<String>,
+    pub requested_subject: Option<String>,
+    pub resource: Option<String>,
+}
+#[derive(Serialize)]
+pub(super) struct TokenResponse {
+    pub access_token: String,
+    pub token_type: &'static str,
+    pub expires_in: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issued_token_type: Option<&'static str>,
+    pub scope: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) id_token: Option<String>,
+}
+pub(super) struct TokenGrant<'a> {
+    pub realm: Uuid,
+    pub client: Uuid,
+    pub tenant: Uuid,
+    pub user: Uuid,
+    pub scope: String,
+    pub family: Uuid,
+    pub session_hash: &'a [u8],
+    pub dpop_jkt: Option<&'a str>,
+}
+pub(super) async fn issue(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    grant: TokenGrant<'_>,
+) -> Result<TokenResponse, ApiError> {
+    let TokenGrant {
+        realm,
+        client,
+        tenant,
+        user,
+        scope,
+        family,
+        session_hash,
+        dpop_jkt,
+    } = grant;
+    let access = opaque();
+    let refresh = opaque();
+    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt) VALUES ($1,$2,$3,$4,$5,$6,'access',$7,now()+interval '15 minutes',$9,$10),($8,$2,$3,$4,$5,$6,'refresh',$7,now()+interval '7 days',$9,$10)")
+  .bind(digest(&access)).bind(family).bind(realm).bind(client).bind(tenant).bind(user).bind(&scope).bind(digest(&refresh)).bind(session_hash).bind(dpop_jkt).execute(&mut **tx).await.map_err(db_error)?;
+    audit_user(
+        tx,
+        tenant,
+        user,
+        "token.issued",
+        user,
+        serde_json::json!({ "realm_id": realm, "client_pk": client, "scope": scope.clone() }),
+    )
+    .await?;
+    Ok(TokenResponse {
+        access_token: access,
+        token_type: if dpop_jkt.is_some() { "DPoP" } else { "Bearer" },
+        expires_in: 900,
+        refresh_token: Some(refresh),
+        issued_token_type: None,
+        scope,
+        id_token: None,
+    })
+}
+pub(super) async fn token(
+    Path(realm_id): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<TokenRequest>,
+) -> Result<Json<TokenResponse>, ApiError> {
+    if q.grant_type == "urn:ietf:params:oauth:grant-type:token-exchange" {
+        return exchange::token(&s, realm_id, &headers, &q).await;
+    }
+    if matches!(
+        q.grant_type.as_str(),
+        "urn:ietf:params:oauth:grant-type:device_code" | "urn:openid:params:grant-type:ciba"
+    ) {
+        return device::token(
+            &s,
+            realm_id,
+            &headers,
+            &q.client_id,
+            q.client_secret.as_deref(),
+            if q.grant_type == "urn:openid:params:grant-type:ciba" {
+                q.auth_req_id.as_deref()
+            } else {
+                q.device_code.as_deref()
+            },
+            q.grant_type == "urn:openid:params:grant-type:ciba",
+        )
+        .await;
+    }
+    let client=sqlx::query("SELECT c.id,r.tenant_id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+  .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    verify_client(
+        &client,
+        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
+    )?;
+    let proof = dpop::check(&s, realm_id, &headers, "POST", "token", None).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
+    let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;
+    let response = match q.grant_type.as_str() {
+        "authorization_code" => {
+            let code = q
+                .code
+                .as_deref()
+                .filter(|s| s.len() == 96)
+                .ok_or(oauth_error("invalid_grant"))?;
+            let redirect = q
+                .redirect_uri
+                .as_deref()
+                .ok_or(oauth_error("invalid_grant"))?;
+            let verifier = q
+                .code_verifier
+                .as_deref()
+                .ok_or(oauth_error("invalid_grant"))?;
+            let row=sqlx::query("SELECT a.dpop_jkt,a.user_id,a.code_challenge,a.scope,a.nonce,a.auth_time,a.amr,a.acr,a.session_hash FROM oauth_codes a JOIN users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id AND u.enabled WHERE a.code_hash=$1 AND a.realm_id=$2 AND a.client_pk=$3 AND a.tenant_id=$4 AND a.redirect_uri=$5 AND a.consumed_at IS NULL AND a.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=a.session_hash AND ss.tenant_id=a.tenant_id AND ss.user_id=a.user_id AND ss.expires_at>now()) FOR UPDATE OF a")
+     .bind(digest(code)).bind(realm_id).bind(client_pk).bind(tenant).bind(redirect).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
+            dpop::require(
+                row.try_get::<Option<String>, _>("dpop_jkt")
+                    .map_err(db_error)?
+                    .as_deref(),
+                proof.as_deref(),
+            )?;
+            let challenge: String = row.try_get("code_challenge").map_err(db_error)?;
+            if !verify_pkce(verifier, &challenge) {
+                return Err(oauth_error("invalid_grant"));
+            }
+            let code_user: Uuid = row.try_get("user_id").map_err(db_error)?;
+            let code_acr: String = row.try_get("acr").map_err(db_error)?;
+            if flows::gate(&s.pool, realm_id, tenant, code_user, &code_acr).await?
+                != flows::Gate::Open
+            {
+                return Err(oauth_error("invalid_grant"));
+            }
+            sqlx::query("UPDATE oauth_codes SET consumed_at=now() WHERE code_hash=$1")
+                .bind(digest(code))
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            let user_id: Uuid = row.try_get("user_id").map_err(db_error)?;
+            let granted_scope: String = row.try_get("scope").map_err(db_error)?;
+            let nonce: Option<String> = row.try_get("nonce").map_err(db_error)?;
+            let auth_time: i64 = row.try_get("auth_time").map_err(db_error)?;
+            let amr: Vec<String> = serde_json::from_value(row.try_get("amr").map_err(db_error)?)
+                .map_err(|_| oauth_error("invalid_grant"))?;
+            let acr: String = row.try_get("acr").map_err(db_error)?;
+            let session_hash: Vec<u8> = row.try_get("session_hash").map_err(db_error)?;
+            let mut response = issue(
+                &mut tx,
+                TokenGrant {
+                    realm: realm_id,
+                    client: client_pk,
+                    tenant,
+                    user: user_id,
+                    scope: granted_scope.clone(),
+                    family: Uuid::new_v4(),
+                    session_hash: &session_hash,
+                    dpop_jkt: proof.as_deref(),
+                },
+            )
+            .await?;
+            if granted_scope
+                .split_ascii_whitespace()
+                .any(|x| x == "openid")
+            {
+                let extra = super::client_scopes::claims(
+                    &s.pool,
+                    realm_id,
+                    client_pk,
+                    tenant,
+                    user_id,
+                    &granted_scope,
+                    true,
+                )
+                .await?;
+                response.id_token = Some(
+                    super::oidc::id_token(
+                        &s.pool,
+                        &s.oidc,
+                        realm_id,
+                        super::oidc::IdentityClaims {
+                            user: user_id,
+                            client: &q.client_id,
+                            nonce: nonce.as_deref(),
+                            auth_time: auth_time as u64,
+                            amr: &amr,
+                            acr: &acr,
+                            session_hash: &session_hash,
+                        },
+                        &extra,
+                    )
+                    .await?,
+                );
+            }
+            response
+        }
+        "refresh_token" => {
+            let refresh = q
+                .refresh_token
+                .as_deref()
+                .filter(|x| x.len() == 96)
+                .ok_or(oauth_error("invalid_grant"))?;
+            let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.session_hash,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now()) FOR UPDATE OF t")
+      .bind(digest(refresh)).bind(realm_id).bind(client_pk).bind(tenant).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
+            dpop::require(
+                row.try_get::<Option<String>, _>("dpop_jkt")
+                    .map_err(db_error)?
+                    .as_deref(),
+                proof.as_deref(),
+            )?;
+            let family: Uuid = row.try_get("family_id").map_err(db_error)?;
+            let consumed: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
+                row.try_get("consumed_at").map_err(db_error)?;
+            let revoked: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
+                row.try_get("revoked_at").map_err(db_error)?;
+            if consumed.is_some() {
+                sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
+                tx.commit().await.map_err(db_error)?;
+                return Err(oauth_error("invalid_grant"));
+            }
+            if revoked.is_some() {
+                return Err(oauth_error("invalid_grant"));
+            }
+            let session_acr: String = row.try_get("session_acr").map_err(db_error)?;
+            let refresh_user: Uuid = row.try_get("user_id").map_err(db_error)?;
+            if flows::gate(&s.pool, realm_id, tenant, refresh_user, &session_acr).await?
+                != flows::Gate::Open
+            {
+                return Err(oauth_error("invalid_grant"));
+            }
+            // MAU is an identity/month measure, not a raw token request count.
+            // The unique key makes rotation retries harmless.
+            sqlx::query("INSERT INTO tenant_monthly_active_users(tenant_id,user_id,month_start) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'UTC')::date) ON CONFLICT (tenant_id,user_id,month_start) DO NOTHING")
+                .bind(tenant)
+                .bind(refresh_user)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            sqlx::query(
+                "UPDATE oauth_tokens SET consumed_at=now(),revoked_at=now() WHERE token_hash=$1",
+            )
+            .bind(digest(refresh))
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            // Revoke prior access tokens in this family upon rotation.
+            sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND kind='access' AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
+            issue(
+                &mut tx,
+                TokenGrant {
+                    realm: realm_id,
+                    client: client_pk,
+                    tenant,
+                    user: row.try_get("user_id").map_err(db_error)?,
+                    scope: row.try_get("scope").map_err(db_error)?,
+                    family,
+                    dpop_jkt: proof.as_deref(),
+                    session_hash: &row
+                        .try_get::<Vec<u8>, _>("session_hash")
+                        .map_err(db_error)?,
+                },
+            )
+            .await?
+        }
+        _ => return Err(oauth_error("unsupported_grant_type")),
+    };
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(response))
+}
+#[derive(Deserialize)]
+pub(super) struct RevokeRequest {
+    client_id: String,
+    client_secret: Option<String>,
+    token: String,
+}
+pub(super) async fn revoke(
+    Path(realm_id): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<RevokeRequest>,
+) -> Result<StatusCode, ApiError> {
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+  .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    verify_client(
+        &client,
+        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
+    )?;
+    let pk: Uuid = client.try_get("id").map_err(db_error)?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row=sqlx::query("SELECT family_id,kind FROM oauth_tokens WHERE token_hash=$1 AND client_pk=$2 AND realm_id=$3 FOR UPDATE")
+  .bind(digest(&q.token)).bind(pk).bind(realm_id).fetch_optional(&mut *tx).await.map_err(db_error)?;
+    if let Some(row) = row {
+        let family: Uuid = row.try_get("family_id").map_err(db_error)?;
+        let kind: String = row.try_get("kind").map_err(db_error)?;
+        if kind == "refresh" {
+            sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
+        } else {
+            sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE token_hash=$1")
+                .bind(digest(&q.token))
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        }
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::OK)
+}
+pub(super) fn client_auth_secret(
+    headers: &HeaderMap,
+    claimed_id: &str,
+    body_secret: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    use base64::Engine;
+    let invalid_client = || (StatusCode::UNAUTHORIZED, "invalid_client".into());
+    let mut authorization = headers.get_all(AUTHORIZATION).iter();
+    if let Some(header) = authorization.next() {
+        if authorization.next().is_some() || body_secret.is_some() {
+            return Err(oauth_error("invalid_request"));
+        }
+        let (_, encoded) = header
+            .to_str()
+            .ok()
+            .and_then(|value| value.split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Basic"))
+            .ok_or_else(invalid_client)?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded.trim_start_matches(' '))
+            .map_err(|_| invalid_client())?;
+        let pair = std::str::from_utf8(&decoded).map_err(|_| invalid_client())?;
+        let (id, secret) = pair.split_once(':').ok_or_else(invalid_client)?;
+        let id = id.replace('+', " ");
+        let secret = secret.replace('+', " ");
+        let id = urlencoding::decode(&id).map_err(|_| invalid_client())?;
+        let secret = urlencoding::decode(&secret).map_err(|_| invalid_client())?;
+        if id != claimed_id {
+            return Err(invalid_client());
+        }
+        return Ok(Some(secret.into_owned()));
+    }
+    Ok(body_secret.map(str::to_string))
+}
+pub(super) fn verify_client(
+    row: &sqlx::postgres::PgRow,
+    secret: Option<&str>,
+) -> Result<(), ApiError> {
+    let kind: String = row.try_get("client_type").map_err(db_error)?;
+    if kind == "public" {
+        if secret.is_some() {
+            return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+        }
+        return Ok(());
+    }
+    let saved: Option<String> = row.try_get("secret_hash").map_err(db_error)?;
+    let Some(saved) = saved else {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    };
+    let Some(secret) = secret.filter(|v| v.len() >= 32 && v.len() <= 4096) else {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    };
+    let parsed = PasswordHash::new(&saved).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "client secret error".into(),
+        )
+    })?;
+    if Argon2::default()
+        .verify_password(secret.as_bytes(), &parsed)
+        .is_err()
+    {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub(super) struct IntrospectRequest {
+    token: String,
+    client_id: String,
+    client_secret: Option<String>,
+    token_type_hint: Option<String>,
+}
+pub(super) async fn introspect(
+    Path(realm_id): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<IntrospectRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+  .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    // Introspection requires a confidential caller even if public clients can use the token endpoint.
+    let kind: String = client.try_get("client_type").map_err(db_error)?;
+    if kind != "confidential" {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    }
+    verify_client(
+        &client,
+        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
+    )?;
+    if q.token.len() > 4096 {
+        return Ok(Json(serde_json::json!({"active":false})));
+    }
+    let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
+    // Restricted to tokens issued to the authenticating client to avoid cross-client information leaks.
+    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.scope,t.kind,t.created_at,t.expires_at,t.client_pk FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now())")
+  .bind(digest(&q.token)).bind(realm_id).bind(client_pk).fetch_optional(&s.pool).await.map_err(db_error)?;
+    if let Some(row) = row {
+        let kind: String = row.try_get("kind").map_err(db_error)?;
+        if q.token_type_hint
+            .as_deref()
+            .is_some_and(|hint| hint != "access_token" && hint != "refresh_token")
+        { /* hints are advisory */
+        }
+        let created: sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc> =
+            row.try_get("created_at").map_err(db_error)?;
+        let expires: sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc> =
+            row.try_get("expires_at").map_err(db_error)?;
+        let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+        let scope: String = row.try_get("scope").map_err(db_error)?;
+        let jkt: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
+        let mut body = serde_json::json!({"active":true,"client_id":q.client_id,"sub":user.to_string(),"scope":scope,"token_type":"Bearer","iat":created.timestamp(),"exp":expires.timestamp(),"iss":s.oidc.issuer(realm_id),"token_kind":kind});
+        if let Some(jkt) = jkt {
+            body["cnf"] = serde_json::json!({"jkt":jkt});
+            body["token_type"] = serde_json::json!("DPoP");
+        }
+        return Ok(Json(body));
+    }
+    Ok(Json(serde_json::json!({"active":false})))
+}
+
+/// Apply OAuth wire-format errors and prevent caching credentials at protocol endpoints.
+pub(super) async fn protocol_response(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let protocol = request.uri().path().contains("/protocol/openid-connect/");
+    let userinfo = request.uri().path().ends_with("/userinfo");
+    let dpop_scheme = request
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("DPoP "));
+    let mut response = next.run(request).await;
+    if !protocol {
+        return response;
+    }
+    if response.status().is_client_error() || response.status().is_server_error() {
+        let (mut parts, body) = response.into_parts();
+        let bytes = axum::body::to_bytes(body, 8192).await.unwrap_or_default();
+        let message = std::str::from_utf8(&bytes).unwrap_or("");
+        let code = match message {
+            "invalid_request"
+            | "invalid_scope"
+            | "invalid_client"
+            | "invalid_grant"
+            | "unsupported_grant_type"
+            | "invalid_token"
+            | "insufficient_scope"
+            | "login_required"
+            | "interaction_required"
+            | "invalid_redirect_uri"
+            | "invalid_request_uri"
+            | "request_not_supported"
+            | "unauthorized_client"
+            | "authorization_pending"
+            | "slow_down"
+            | "access_denied"
+            | "expired_token"
+            | "invalid_dpop_proof"
+            | "unknown_user_id"
+            | "invalid_binding_message"
+            | "invalid_target" => message,
+            _ if parts.status.is_server_error() => "server_error",
+            _ => "invalid_request",
+        };
+        let payload = serde_json::json!({"error": code}).to_string();
+        parts.headers.remove(header::CONTENT_LENGTH);
+        parts.headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        if parts.status == StatusCode::UNAUTHORIZED {
+            parts.headers.insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(if userinfo && dpop_scheme {
+                    "DPoP"
+                } else if userinfo {
+                    "Bearer"
+                } else {
+                    "Basic realm=\"oauth\""
+                }),
+            );
+        }
+        response = axum::response::Response::from_parts(parts, axum::body::Body::from(payload));
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn basic_credentials_respect_http_scheme_and_oauth_form_encoding() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let mut headers = HeaderMap::new();
+        let encoded = STANDARD.encode("client+name:secret%2Bvalue+here");
+        headers.insert(AUTHORIZATION, format!("bAsIc   {encoded}").parse().unwrap());
+        assert_eq!(
+            client_auth_secret(&headers, "client name", None)
+                .unwrap()
+                .as_deref(),
+            Some("secret+value here")
+        );
+        assert!(client_auth_secret(&headers, "different client", None).is_err());
+        assert!(client_auth_secret(&headers, "client name", Some("body")).is_err());
+        headers.append(AUTHORIZATION, "Basic Zm9vOmJhcg==".parse().unwrap());
+        assert!(client_auth_secret(&headers, "client name", None).is_err());
+    }
+
+    #[test]
+    fn malformed_basic_cannot_fall_back_to_body_credentials() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_bytes(b"Basic \xff").unwrap(),
+        );
+        assert!(client_auth_secret(&headers, "client", Some("body")).is_err());
+    }
+
+    #[test]
+    fn authorization_parameter_boundaries() {
+        assert!(parameters("client_id=a&client_id=b").is_err());
+        assert!(parameters("client_id=a&%63lient_id=b").is_err());
+        assert!(parameters(&"a".repeat(8193)).is_err());
+        let p = parameters("scope=openid+profile&state=a%2Bb").unwrap();
+        assert_eq!(p["scope"], "openid profile");
+        assert_eq!(p["state"], "a+b");
+    }
+    #[test]
+    fn pkce_rfc7636_vector() {
+        let v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert!(verify_pkce(
+            v,
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        ));
+        assert!(!verify_pkce(
+            "wrong",
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        ));
+    }
+    #[test]
+    fn redirects_are_exact() {
+        let allowed = serde_json::json!(["https://app.example/callback"]);
+        assert!(redirect_allowed(&allowed, "https://app.example/callback"));
+        assert!(!redirect_allowed(
+            &allowed,
+            "https://app.example/callback/evil"
+        ));
+    }
+}

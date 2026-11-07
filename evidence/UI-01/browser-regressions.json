@@ -1,0 +1,33 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-05",
+  "checks": [
+    {
+      "command": "npm run test:web",
+      "exit_code": 0,
+      "passed": 6,
+      "summary": "All six Playwright checks passed: account/admin, API docs navigation, operator setup, owner plan selection and dashboard preview, mismatched-password negative case, non-persistence, and narrow mobile pricing layout."
+    },
+    {
+      "command": "npm run build:web && npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "Next.js production build and TypeScript check passed with the plans, owner signup preview, and dashboard routes."
+    },
+    {
+      "command": "Isolated local API integration for GET /browser/login-config",
+      "exit_code": 0,
+      "environment": "Disposable PostgreSQL 17.11 database and local identity-api process",
+      "cases": [
+        "Enabled realm returns tenant ID and boolean signup/reset configuration with Cache-Control: no-store.",
+        "External return_to URL is rejected with HTTP 400."
+      ]
+    },
+    {
+      "command": "npm test",
+      "exit_code": 1,
+      "status": "blocked",
+      "summary": "The runtime regression queried _sqlx_migrations in its disposable database before the API had migrated it. The harness probes fixed port 8080, which was already served by the running Docker Compose identity API; the full console integration suite did not run."
+    }
+  ],
+  "scope_limit": "Consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout remain Rust-rendered. UI-01 is not complete."
+}

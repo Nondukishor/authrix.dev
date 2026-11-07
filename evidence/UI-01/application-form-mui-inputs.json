@@ -1,0 +1,23 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-07",
+  "change": "Replaced custom-styled native text inputs in the buyer application-registration form with standard MUI TextField controls using the default outlined variant and labels. Replaced the native checkbox and custom submit element with MUI Checkbox/FormControlLabel and Button.",
+  "verification": [
+    {
+      "command": "npm run typecheck:web",
+      "result": "Passed."
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --grep \"owner dashboard reads scoped organization\" --reporter=line",
+      "result": "Passed: application section displays the three labeled fields and each is a standard MUI outlined input with exactly one outline; existing dashboard navigation flow also passed."
+    },
+    {
+      "command": "docker compose build web && docker compose up --detach --no-deps --wait web",
+      "result": "Passed: optimized Next.js image built, web container reported healthy."
+    },
+    {
+      "method": "Live browser visual inspection",
+      "result": "Rebuilt /dashboard?realm=e3ecd1d8-a3d2-4ca3-8b84-51574ee62fcf&section=applications shows default MUI outlined Application ID, Callback URL, and Logout URL fields, standard MUI checkbox, and contained button."
+    }
+  ]
+}

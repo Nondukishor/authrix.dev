@@ -1,0 +1,36 @@
+{
+  "task": "SAML-01",
+  "date": "2026-10-27",
+  "environment": {
+    "os": "macOS (darwin 27.0.0, arm64)",
+    "rust": "1.99.1",
+    "python": "3.14.6 (project .venv, pinned scripts/requirements-protocol-tests.txt)",
+    "xmlsec1": "1.3.13 (openssl), /opt/homebrew/bin/xmlsec1",
+    "docker": "29.9.2",
+    "idp": "quay.io/keycloak/keycloak:26.4.2, disposable, TLS on 127.0.0.1:8443 with per-run test CA",
+    "database": "disposable PostgreSQL database per run (docker compose)"
+  },
+  "commands": [
+    {"command": "cargo fmt --all -- --check", "exit_code": 0, "log": "regression/fmt.log"},
+    {"command": "cargo clippy --locked --workspace --all-targets -- -D warnings", "exit_code": 0, "log": "regression/clippy.log"},
+    {"command": "cargo test --locked --workspace", "exit_code": 0, "summary": "39 passed (29 api incl. 9 SAML, 10 domain)", "log": "regression/test.log"},
+    {"command": "python3 scripts/check_oidc_routes.py", "exit_code": 0, "log": "regression/routes.log"},
+    {"command": "python3 scripts/database_regression.py", "exit_code": 0, "summary": "fresh and upgrade migrations through 0022", "log": "regression/db.log"},
+    {"command": "python3 scripts/runtime_regression.py --saml", "exit_code": 0, "summary": "malicious signed fixtures and Keycloak signed + encrypted interop; see saml-runtime.json", "log": "regression/rt--saml.log"},
+    {"command": "python3 scripts/runtime_regression.py [--smoke] --oauth --oidc --tokens --mfa --security --authz --fed --ldap", "exit_code": 0, "summary": "all prior runtime suites green with migration 0022", "log": "regression/rt*.log"},
+    {"command": "docker ps -a (identity-fed-*/identity-ldap-*)", "exit_code": 0, "summary": "no leftover test containers"}
+  ],
+  "defects_found_and_fixed": [
+    "Comment truncation: Issuer/Audience/NameID read only the first text node, so 'victim<!---->.attacker' could be read as 'victim'. They must now be plain text (strict_text).",
+    "Login CSRF: RelayState was not bound to the initiating browser. Migration 0022 adds browser_binding; start sets HttpOnly path-scoped identity_saml_binding; ACS requires a matching hash.",
+    "SAML identities could not be linked: the link endpoint accepted OIDC providers only. It now uses the SAML IdP entity ID as the issuer for SAML providers.",
+    "Keycloak encrypted assertions failed with KEY-NOT-FOUND: EncryptedKey carries no KeyInfo. Decryption only uses --lax-key-search; the only loaded key is the SP decryption key, and a wrong key still fails.",
+    "Decrypted assertions were always rejected: xmlsec1 leaves the plaintext Assertion inside EncryptedAssertion. It is now lifted only from an exact shape (unit test decrypted_assertion_is_lifted_only_from_exact_shape), then the normal signature checks run."
+  ],
+  "limits": [
+    "Only Keycloak 26.4.2 interop is tested; parameterized canonicalization (InclusiveNamespaces) is still rejected.",
+    "SAML SLO (SAML-02) and SP key rollover (SAML-03) are not part of this task.",
+    "Local evidence only; no SAML conformance certification or production-readiness claim.",
+    "No git repository is configured, so no commit was made."
+  ]
+}

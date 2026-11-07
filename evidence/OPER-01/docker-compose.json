@@ -1,0 +1,61 @@
+{
+  "date": "2026-11-04",
+  "environment": {
+    "platform": "macOS with Docker Desktop",
+    "docker": "29.9.2",
+    "docker_compose": "5.6.1",
+    "rust_image": "rust:1.99.1-bookworm",
+    "postgres_image": "postgres:17-alpine"
+  },
+  "commands": [
+    {
+      "command": "docker compose config --quiet && bash -n scripts/docker-entrypoint.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose build identity-saas",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose up -d identity-saas",
+      "exit_code": 0
+    },
+    {
+      "command": "curl --fail http://127.0.0.1:8080/health",
+      "exit_code": 0,
+      "output": "ok"
+    },
+    {
+      "command": "POST /v1/tenants without Authorization",
+      "exit_code": 0,
+      "http_status": 401
+    },
+    {
+      "command": "SELECT count(*) FROM _sqlx_migrations WHERE success (identity_app)",
+      "exit_code": 0,
+      "output": 35
+    }
+  ],
+  "checks": [
+    {
+      "check": "identity-saas container state",
+      "result": "running and healthy"
+    },
+    {
+      "check": "published API port",
+      "result": "127.0.0.1:8080 only"
+    },
+    {
+      "check": "existing PostgreSQL database",
+      "result": "identity database preserved; API uses separate identity_app database"
+    },
+    {
+      "check": "configuration secrecy",
+      "result": ".env excluded from Docker build context; secret values omitted from evidence"
+    }
+  ],
+  "limits": [
+    "This verifies local Docker startup and basic access control, not the full OPER-01 acceptance gates.",
+    "Email delivery and Kerberos remain unconfigured in this local run."
+  ]
+}

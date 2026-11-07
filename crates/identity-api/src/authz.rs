@@ -1,0 +1,401 @@
+//! Groups, composite roles, effective access and delegated role administration.
+//! Every decision is computed by the `effective_permissions` SQL function (migration 0019).
+use super::*;
+use axum::extract::Query;
+
+fn valid_scope(scope: &str) -> bool {
+    scope == "local" || scope == "subtree"
+}
+fn denied() -> ApiError {
+    (StatusCode::FORBIDDEN, "assignment not permitted".into())
+}
+
+#[derive(Deserialize)]
+pub(super) struct CreateGroup {
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+}
+#[derive(Serialize)]
+pub(super) struct Group {
+    id: Uuid,
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+}
+pub(super) async fn create_group(
+    State(s): State<Shared>,
+    Json(req): Json<CreateGroup>,
+) -> Result<(StatusCode, Json<Group>), ApiError> {
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err(invalid("invalid group name"));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO groups(id,tenant_id,parent_id,name) VALUES($1,$2,$3,$4)")
+        .bind(id)
+        .bind(req.tenant_id)
+        .bind(req.parent_id)
+        .bind(name)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit(&s.pool, req.tenant_id, "group.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Group {
+            id,
+            tenant_id: req.tenant_id,
+            parent_id: req.parent_id,
+            name: name.into(),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct MoveGroup {
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+}
+pub(super) async fn move_group(
+    Path(id): Path<Uuid>,
+    State(s): State<Shared>,
+    Json(req): Json<MoveGroup>,
+) -> Result<StatusCode, ApiError> {
+    // The group hierarchy trigger rejects cycles and cross-tenant parents.
+    let done = sqlx::query("UPDATE groups SET parent_id=$1 WHERE id=$2 AND tenant_id=$3")
+        .bind(req.parent_id)
+        .bind(id)
+        .bind(req.tenant_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    if done.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "group not found".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub(super) struct GroupMember {
+    tenant_id: Uuid,
+    group_id: Uuid,
+    user_id: Uuid,
+}
+pub(super) async fn add_group_member(
+    State(s): State<Shared>,
+    Json(req): Json<GroupMember>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("INSERT INTO group_members(tenant_id,group_id,user_id) VALUES($1,$2,$3)")
+        .bind(req.tenant_id)
+        .bind(req.group_id)
+        .bind(req.user_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    Ok(StatusCode::CREATED)
+}
+pub(super) async fn remove_group_member(
+    State(s): State<Shared>,
+    Json(req): Json<GroupMember>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("DELETE FROM group_members WHERE tenant_id=$1 AND group_id=$2 AND user_id=$3")
+        .bind(req.tenant_id)
+        .bind(req.group_id)
+        .bind(req.user_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub(super) struct GroupRoleAssignment {
+    tenant_id: Uuid,
+    group_id: Uuid,
+    role_id: Uuid,
+    organization_id: Uuid,
+    scope: String,
+}
+pub(super) async fn assign_group_role(
+    State(s): State<Shared>,
+    Json(req): Json<GroupRoleAssignment>,
+) -> Result<StatusCode, ApiError> {
+    if !valid_scope(&req.scope) {
+        return Err(invalid("invalid scope"));
+    }
+    // Composite tenant foreign keys reject a group, role or organization from another tenant.
+    sqlx::query("INSERT INTO group_role_assignments(tenant_id,group_id,role_id,organization_id,scope) VALUES($1,$2,$3,$4,$5)")
+        .bind(req.tenant_id).bind(req.group_id).bind(req.role_id).bind(req.organization_id).bind(&req.scope)
+        .execute(&s.pool).await.map_err(db_error)?;
+    Ok(StatusCode::CREATED)
+}
+
+#[derive(Deserialize)]
+pub(super) struct RoleComposite {
+    tenant_id: Uuid,
+    role_id: Uuid,
+    child_role_id: Uuid,
+}
+pub(super) async fn add_role_composite(
+    State(s): State<Shared>,
+    Json(req): Json<RoleComposite>,
+) -> Result<StatusCode, ApiError> {
+    // The composite trigger rejects self-reference and any edge that would create a cycle.
+    sqlx::query("INSERT INTO role_composites(tenant_id,role_id,child_role_id) VALUES($1,$2,$3)")
+        .bind(req.tenant_id)
+        .bind(req.role_id)
+        .bind(req.child_role_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    Ok(StatusCode::CREATED)
+}
+
+#[derive(Serialize)]
+pub(super) struct EffectivePermission {
+    pub(super) permission: String,
+    pub(super) subtree: bool,
+}
+pub(super) async fn effective(
+    pool: &PgPool,
+    tenant: Uuid,
+    user: Uuid,
+    org: Uuid,
+) -> Result<Vec<EffectivePermission>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT permission,subtree FROM effective_permissions($1,$2,$3) ORDER BY permission",
+    )
+    .bind(tenant)
+    .bind(user)
+    .bind(org)
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(EffectivePermission {
+                permission: r.try_get("permission").map_err(db_error)?,
+                subtree: r.try_get("subtree").map_err(db_error)?,
+            })
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+pub(super) struct EffectiveQuery {
+    organization_id: Uuid,
+}
+#[derive(Serialize)]
+pub(super) struct EffectiveAccess {
+    permissions: Vec<EffectivePermission>,
+}
+pub(super) async fn effective_access(
+    Path((tenant, user)): Path<(Uuid, Uuid)>,
+    State(s): State<Shared>,
+    Query(q): Query<EffectiveQuery>,
+) -> Result<Json<EffectiveAccess>, ApiError> {
+    Ok(Json(EffectiveAccess {
+        permissions: effective(&s.pool, tenant, user, q.organization_id).await?,
+    }))
+}
+
+pub(super) async fn allowed(
+    pool: &PgPool,
+    tenant: Uuid,
+    user: Uuid,
+    org: Uuid,
+    permission: &str,
+) -> Result<bool, ApiError> {
+    let row = sqlx::query(
+        "SELECT EXISTS(SELECT 1 FROM effective_permissions($1,$2,$3) WHERE permission=$4) AS allowed",
+    )
+    .bind(tenant)
+    .bind(user)
+    .bind(org)
+    .bind(permission)
+    .fetch_one(pool)
+    .await
+    .map_err(db_error)?;
+    row.try_get("allowed").map_err(db_error)
+}
+
+/// Permission a user needs to delegate role assignments within their organizational reach.
+pub(super) const DELEGATE_PERMISSION: &str = "admin:roles:assign";
+
+#[derive(Deserialize)]
+pub(super) struct DelegatedAssignment {
+    pub(super) user_id: Uuid,
+    pub(super) role_id: Uuid,
+    pub(super) organization_id: Uuid,
+    pub(super) scope: String,
+}
+/// Whether `caller` may grant or revoke `role` at `org` with the given scope: they must hold
+/// `admin:roles:assign` there, every permission the role carries (composites expanded), and
+/// subtree reach for a subtree-scoped assignment.
+pub(super) async fn may_delegate(
+    pool: &PgPool,
+    tenant: Uuid,
+    caller: Uuid,
+    role: Uuid,
+    org: Uuid,
+    subtree: bool,
+) -> Result<bool, ApiError> {
+    let held = effective(pool, tenant, caller, org).await?;
+    let holds = |permission: &str| {
+        held.iter()
+            .any(|p| p.permission == permission && (!subtree || p.subtree))
+    };
+    if !holds(DELEGATE_PERMISSION) {
+        return Ok(false);
+    }
+    let role_exists =
+        sqlx::query("SELECT 1 FROM roles WHERE tenant_id=$1 AND id=$2 AND name<>'Workspace owner'")
+            .bind(tenant)
+            .bind(role)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)?
+            .is_some();
+    if !role_exists {
+        return Ok(false);
+    }
+    let granted = sqlx::query("SELECT permission FROM role_permissions_expanded($1,$2)")
+        .bind(tenant)
+        .bind(role)
+        .fetch_all(pool)
+        .await
+        .map_err(db_error)?;
+    for row in &granted {
+        let permission: String = row.try_get("permission").map_err(db_error)?;
+        if !holds(&permission) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+/// Shared by the bearer API and the admin console.
+pub(super) async fn delegate(
+    pool: &PgPool,
+    tenant: Uuid,
+    caller: Uuid,
+    req: &DelegatedAssignment,
+) -> Result<Uuid, ApiError> {
+    if !valid_scope(&req.scope) {
+        return Err(invalid("invalid scope"));
+    }
+    let subtree = req.scope == "subtree";
+    if !may_delegate(
+        pool,
+        tenant,
+        caller,
+        req.role_id,
+        req.organization_id,
+        subtree,
+    )
+    .await?
+    {
+        return Err(denied());
+    }
+    // Same requirements as administrative assignment: tenant match, enabled user, active membership.
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    let id = Uuid::new_v4();
+    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
+        .bind(id).bind(tenant).bind(req.role_id).bind(req.user_id).bind(req.organization_id).bind(&req.scope)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    if done.rows_affected() == 0 {
+        return Err(denied());
+    }
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details) VALUES($1,'user',$2,'role.delegated_assignment',$3,$4)")
+        .bind(tenant).bind(caller).bind(req.user_id)
+        .bind(serde_json::json!({"assignment_id": id, "role_id": req.role_id, "organization_id": req.organization_id, "scope": req.scope}))
+        .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(id)
+}
+/// Revocation mirrors granting: only someone who could create the assignment may remove it.
+pub(super) async fn delegated_revoke(
+    pool: &PgPool,
+    tenant: Uuid,
+    caller: Uuid,
+    assignment: Uuid,
+) -> Result<(), ApiError> {
+    let row = sqlx::query("SELECT role_id,user_id,organization_id,scope FROM role_assignments WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant).bind(assignment).fetch_optional(pool).await.map_err(db_error)?
+        .ok_or((StatusCode::NOT_FOUND, "assignment not found".into()))?;
+    let scope: String = row.try_get("scope").map_err(db_error)?;
+    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    if !may_delegate(
+        pool,
+        tenant,
+        caller,
+        row.try_get("role_id").map_err(db_error)?,
+        row.try_get("organization_id").map_err(db_error)?,
+        scope == "subtree",
+    )
+    .await?
+    {
+        return Err(denied());
+    }
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    let result = sqlx::query("DELETE FROM role_assignments WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant)
+        .bind(assignment)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    if result.rows_affected() != 1 {
+        return Err((StatusCode::NOT_FOUND, "assignment not found".into()));
+    }
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details) VALUES($1,'user',$2,'role.delegated_revocation',$3,$4)")
+        .bind(tenant).bind(caller).bind(user).bind(serde_json::json!({"assignment_id": assignment}))
+        .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(())
+}
+/// A signed-in user assigns a role within their own reach.
+pub(super) async fn delegated_assign(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<DelegatedAssignment>,
+) -> Result<StatusCode, ApiError> {
+    let (tenant, caller, session_hash) = session_identity(&s, &headers).await?;
+    let row = sqlx::query("SELECT acr FROM user_sessions WHERE token_hash=$1")
+        .bind(&session_hash)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid session".into()))?;
+    let acr: String = row.try_get("acr").map_err(db_error)?;
+    let realms = sqlx::query("SELECT id FROM realms WHERE tenant_id=$1 AND enabled ORDER BY id")
+        .bind(tenant)
+        .fetch_all(&s.pool)
+        .await
+        .map_err(db_error)?;
+    if realms.is_empty()
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM user_required_actions WHERE tenant_id=$1 AND user_id=$2 AND completed_at IS NULL)",
+        )
+        .bind(tenant)
+        .bind(caller)
+        .fetch_one(&s.pool)
+        .await
+        .map_err(db_error)?
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "authentication flow must be completed before delegated administration".into(),
+        ));
+    }
+    for row in realms {
+        let realm: Uuid = row.try_get("id").map_err(db_error)?;
+        if flows::gate(&s.pool, realm, tenant, caller, &acr).await? != flows::Gate::Open {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "authentication flow must be completed before delegated administration".into(),
+            ));
+        }
+    }
+    delegate(&s.pool, tenant, caller, &req).await?;
+    Ok(StatusCode::CREATED)
+}

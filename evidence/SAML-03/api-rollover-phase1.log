@@ -1,0 +1,2 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+SAML SP keys: 2 published signing certificate(s), 2 decryption key(s), encryption certificate published

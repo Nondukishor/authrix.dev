@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-07",
+  "scope": "Improve Material UI buyer login field spacing and alignment",
+  "root_cause": "BrowserForm replaced its default display:grid layout whenever a caller passed sx props. The buyer login passed margin and gap, but gap has no effect on a block form.",
+  "fix": "Merge caller sx styles after the shared grid, width, and spacing defaults; increase the buyer login field gap to 24px and stretch fields consistently.",
+  "checks": [
+    {
+      "command": "cd web && npm run typecheck && npx next build --webpack",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose up --detach --build --wait web",
+      "exit_code": 0
+    },
+    {
+      "check": "Visual inspection of http://localhost:3000/buyer-login after container rebuild",
+      "result": "Email and password fields render as aligned full-width rows with visible vertical separation; submit button and helper text retain consistent alignment."
+    }
+  ]
+}

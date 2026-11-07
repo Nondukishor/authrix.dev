@@ -1,0 +1,336 @@
+//! First broker login: an external identity that passed every protocol check but has no link.
+//! The user either proves ownership of an existing local account (password, plus TOTP when
+//! enrolled) or, when the provider allows it, creates a new account. Nothing is ever linked by
+//! matching email or username, and upstream email claims are stored unverified.
+use crate::flows::{clean_name, page, random_token, valid_email, valid_token};
+use crate::*;
+use axum::{
+    extract::Form,
+    http::{HeaderValue, header::SET_COOKIE},
+    response::{Html, IntoResponse, Redirect, Response},
+};
+use serde_json::Value;
+
+const COOKIE: &str = "identity_first_login";
+const MAX_ATTEMPTS: i32 = 5;
+
+pub(crate) struct Unlinked<'a> {
+    pub realm: Uuid,
+    pub provider: Uuid,
+    pub tenant: Uuid,
+    pub protocol: &'static str,
+    pub issuer: &'a str,
+    pub subject: &'a str,
+    pub username: Option<&'a str>,
+    pub email: Option<&'a str>,
+    pub first_name: Option<&'a str>,
+    pub last_name: Option<&'a str>,
+    /// Protocol session data replayed into the broker session table after linking.
+    pub session_data: Value,
+    pub return_to: &'a str,
+}
+fn hint(v: Option<&str>, max: usize) -> Option<String> {
+    v.map(str::trim)
+        .filter(|v| !v.is_empty() && v.chars().count() <= max && !v.chars().any(char::is_control))
+        .map(str::to_owned)
+}
+fn cookie(value: &str, max_age: u32) -> Result<HeaderValue, ApiError> {
+    let secure = if browser::secure_cookie() {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{COOKIE}={value}; Path=/browser/first-broker-login; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    ))
+    .map_err(|_| invalid("invalid cookie"))
+}
+/// Stores the verified external identity and returns the redirect into the first-login page.
+pub(crate) async fn begin(
+    s: &AppState,
+    u: Unlinked<'_>,
+) -> Result<(Redirect, HeaderValue), ApiError> {
+    let token = random_token();
+    sqlx::query("INSERT INTO federation_first_logins(token_hash,realm_id,provider_id,tenant_id,protocol,issuer,external_sub,username_hint,email_hint,first_name_hint,last_name_hint,session_data,return_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
+        .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(u.realm).bind(u.provider).bind(u.tenant)
+        .bind(u.protocol).bind(u.issuer).bind(u.subject)
+        .bind(hint(u.username, 200)).bind(hint(u.email, 254).filter(|e| valid_email(e)))
+        .bind(hint(u.first_name, 100)).bind(hint(u.last_name, 100))
+        .bind(&u.session_data).bind(u.return_to)
+        .execute(&s.pool).await.map_err(db_error)?;
+    Ok((
+        Redirect::to("/browser/first-broker-login"),
+        cookie(&token, 600)?,
+    ))
+}
+
+const PENDING: &str = "SELECT f.token_hash,f.realm_id,f.provider_id,f.tenant_id,f.protocol,f.issuer,f.external_sub,f.username_hint,f.email_hint,f.first_name_hint,f.last_name_hint,f.session_data,f.return_to,f.attempts,p.display_name,COALESCE(p.configuration->>'first_login_flow','link_only')='create_or_link' AS allow_create FROM federation_first_logins f JOIN external_identity_providers p ON p.id=f.provider_id AND p.realm_id=f.realm_id AND p.enabled WHERE f.token_hash=$1 AND f.expires_at>now()";
+
+fn pending_token(headers: &HeaderMap) -> Result<Vec<u8>, ApiError> {
+    browser::cookie_value(headers, COOKIE)
+        .filter(|v| valid_token(v))
+        .map(|v| Sha256::digest(v.as_bytes()).to_vec())
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "no external sign-in in progress; start again".into(),
+        ))
+}
+fn text(r: &sqlx::postgres::PgRow, name: &str) -> Result<String, ApiError> {
+    Ok(browser::esc(
+        &r.try_get::<Option<String>, _>(name)
+            .map_err(db_error)?
+            .unwrap_or_default(),
+    ))
+}
+pub(crate) async fn page_get(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Html<String>, ApiError> {
+    let r = sqlx::query(PENDING)
+        .bind(pending_token(&headers)?)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "external sign-in expired; start again".into(),
+        ))?;
+    let display = browser::esc(&r.try_get::<String, _>("display_name").map_err(db_error)?);
+    let username = text(&r, "username_hint")?;
+    let mut body = format!(
+        "<p>You signed in with {display}, but this identity is not connected to an account here yet.</p><h2>I already have an account</h2><p>Sign in to that account to connect it. Accounts are never connected automatically.</p><form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='link'><label>Username <input name='username' required maxlength='200' value='{username}' autocomplete='username'></label><label>Password <input type='password' name='password' required autocomplete='current-password'></label><label>Authenticator code (if you use one) <input name='code' inputmode='numeric' maxlength='6' autocomplete='one-time-code'></label><button type='submit'>Connect account</button></form>"
+    );
+    if r.try_get::<bool, _>("allow_create").map_err(db_error)? {
+        body.push_str(&format!(
+            "<h2>Create a new account</h2><form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='create'><label>Username <input name='username' required maxlength='200' value='{username}'></label><label>Email <input type='email' name='email' maxlength='254' value='{}'></label><label>First name <input name='first_name' maxlength='100' value='{}'></label><label>Last name <input name='last_name' maxlength='100' value='{}'></label><button type='submit'>Create account</button></form>",
+            text(&r, "email_hint")?,
+            text(&r, "first_name_hint")?,
+            text(&r, "last_name_hint")?
+        ));
+    }
+    body.push_str("<form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='cancel'><button type='submit'>Cancel</button></form>");
+    Ok(page("Finish signing in", &body))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Decision {
+    op: String,
+    username: Option<String>,
+    password: Option<String>,
+    code: Option<String>,
+    email: Option<String>,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+async fn finish(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hash: &[u8],
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM federation_first_logins WHERE token_hash=$1")
+        .bind(hash)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+async fn failed(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    hash: &[u8],
+    error: ApiError,
+) -> Result<Response, ApiError> {
+    sqlx::query("UPDATE federation_first_logins SET attempts=attempts+1 WHERE token_hash=$1")
+        .bind(hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Err(error)
+}
+pub(crate) async fn page_post(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(d): Form<Decision>,
+) -> Result<Response, ApiError> {
+    if !browser::origin_ok(&headers) {
+        return Err((StatusCode::FORBIDDEN, "invalid request origin".into()));
+    }
+    let hash = pending_token(&headers)?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let r = sqlx::query(&format!("{PENDING} FOR UPDATE OF f"))
+        .bind(&hash)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "external sign-in expired; start again".into(),
+        ))?;
+    let realm: Uuid = r.try_get("realm_id").map_err(db_error)?;
+    let provider: Uuid = r.try_get("provider_id").map_err(db_error)?;
+    let tenant: Uuid = r.try_get("tenant_id").map_err(db_error)?;
+    let return_to: String = r.try_get("return_to").map_err(db_error)?;
+    let attempts: i32 = r.try_get("attempts").map_err(db_error)?;
+    if attempts >= MAX_ATTEMPTS {
+        finish(&mut tx, &hash).await?;
+        tx.commit().await.map_err(db_error)?;
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many attempts; start again".into(),
+        ));
+    }
+    let (user, event, auth_version) = match d.op.as_str() {
+        "cancel" => {
+            finish(&mut tx, &hash).await?;
+            tx.commit().await.map_err(db_error)?;
+            let mut response = Redirect::to(&format!(
+                "/browser/login?return_to={}",
+                urlencoding::encode(&return_to)
+            ))
+            .into_response();
+            response.headers_mut().insert(SET_COOKIE, cookie("", 0)?);
+            return Ok(response);
+        }
+        "link" => {
+            let identity = match password_identity(
+                &s,
+                tenant,
+                d.username.as_deref().unwrap_or_default().trim(),
+                d.password.as_deref().unwrap_or_default(),
+            )
+            .await
+            {
+                Ok(user) => user,
+                Err(e) => return failed(tx, &hash, e).await,
+            };
+            let user = identity.user;
+            let auth_version = identity.auth_version;
+            let totp = sqlx::query("SELECT seed_encrypted,last_counter FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled FOR UPDATE")
+                .bind(tenant).bind(user).fetch_optional(&mut *tx).await.map_err(db_error)?;
+            if let Some(t) = totp {
+                let seed = mfa::unseal(
+                    &t.try_get::<Vec<u8>, _>("seed_encrypted")
+                        .map_err(db_error)?,
+                )?;
+                let Some(counter) = mfa::matching_counter(
+                    &seed,
+                    d.code.as_deref().unwrap_or_default(),
+                    t.try_get("last_counter").map_err(db_error)?,
+                ) else {
+                    return failed(
+                        tx,
+                        &hash,
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            "invalid authenticator code".into(),
+                        ),
+                    )
+                    .await;
+                };
+                sqlx::query(
+                    "UPDATE user_totp SET last_counter=$3 WHERE tenant_id=$1 AND user_id=$2",
+                )
+                .bind(tenant)
+                .bind(user)
+                .bind(counter)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            }
+            let taken = sqlx::query("SELECT 1 FROM external_identity_links WHERE provider_id=$1 AND tenant_id=$2 AND user_id=$3")
+                .bind(provider).bind(tenant).bind(user).fetch_optional(&mut *tx).await.map_err(db_error)?;
+            if taken.is_some() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "this account is already connected to another identity from this provider"
+                        .into(),
+                ));
+            }
+            (user, "federation.first_login.linked", auth_version)
+        }
+        "create" => {
+            if !r.try_get::<bool, _>("allow_create").map_err(db_error)? {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "this provider does not allow creating accounts".into(),
+                ));
+            }
+            let username = d.username.as_deref().unwrap_or_default().trim();
+            if username.is_empty()
+                || username.chars().count() > 200
+                || username
+                    .chars()
+                    .any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(invalid("invalid username"));
+            }
+            let email = d.email.as_deref().map(str::trim).filter(|e| !e.is_empty());
+            if email.is_some_and(|e| !valid_email(e)) {
+                return Err(invalid("invalid email address"));
+            }
+            let user = Uuid::new_v4();
+            sqlx::query("INSERT INTO users(id,tenant_id,username,email,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6)")
+                .bind(user).bind(tenant).bind(username).bind(email)
+                .bind(clean_name(d.first_name.as_deref())?).bind(clean_name(d.last_name.as_deref())?)
+                .execute(&mut *tx).await.map_err(|e| match db_error(e) {
+                    (StatusCode::CONFLICT, _) => (
+                        StatusCode::CONFLICT,
+                        "an account with this username or email already exists; sign in to connect it instead".into(),
+                    ),
+                    other => other,
+                })?;
+            (user, "federation.first_login.created", 1)
+        }
+        _ => return Err(invalid("invalid choice")),
+    };
+    let issuer: String = r.try_get("issuer").map_err(db_error)?;
+    let subject: String = r.try_get("external_sub").map_err(db_error)?;
+    sqlx::query("INSERT INTO external_identity_links(realm_id,provider_id,issuer,external_sub,tenant_id,user_id) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(realm).bind(provider).bind(&issuer).bind(&subject).bind(tenant).bind(user)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    finish(&mut tx, &hash).await?;
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details) VALUES($1,'user',$2,$3,$2,$4)")
+        .bind(tenant).bind(user).bind(event).bind(serde_json::json!({ "provider_id": provider }))
+        .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+
+    let session = issue_session(
+        &s,
+        tenant,
+        user,
+        &assurance::Assurance {
+            amr: vec!["federated".into()],
+            acr: "urn:identity:loa:1".into(),
+        },
+        auth_version,
+    )
+    .await?;
+    let session_hash = Sha256::digest(session.as_bytes()).to_vec();
+    let data: Value = r.try_get("session_data").map_err(db_error)?;
+    match r.try_get::<String, _>("protocol").map_err(db_error)?.as_str() {
+        "oidc" => sqlx::query("INSERT INTO federation_oidc_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,id_token,upstream_sid) VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(&session_hash).bind(realm).bind(provider).bind(tenant).bind(user)
+            .bind(data["id_token"].as_str()).bind(data["sid"].as_str())
+            .execute(&s.pool).await.map_err(db_error)?,
+        _ => sqlx::query("INSERT INTO federation_saml_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,name_id,name_id_format,session_index) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
+            .bind(&session_hash).bind(realm).bind(provider).bind(tenant).bind(user)
+            .bind(&subject).bind(data["name_id_format"].as_str()).bind(data["session_index"].as_str())
+            .execute(&s.pool).await.map_err(db_error)?,
+    };
+    let secure = if browser::secure_cookie() {
+        "; Secure"
+    } else {
+        ""
+    };
+    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
+    let mut response = Redirect::to(&return_to).into_response();
+    let h = response.headers_mut();
+    h.insert(
+        SET_COOKIE,
+        HeaderValue::from_str(&format!(
+            "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+        ))
+        .map_err(|_| invalid("invalid cookie"))?,
+    );
+    h.append(SET_COOKIE, cookie("", 0)?);
+    Ok(response)
+}

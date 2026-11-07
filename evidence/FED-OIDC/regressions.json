@@ -1,0 +1,44 @@
+[
+  {
+    "command": "cargo fmt --all -- --check",
+    "exit_code": 0
+  },
+  {
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "exit_code": 0
+  },
+  {
+    "command": "cargo test --workspace --locked",
+    "exit_code": 0,
+    "summary": "26 passed (16 api incl. federation_net SSRF classification, URL policy and DNS-resolution filtering, provider issuer policy; 10 domain)"
+  },
+  {
+    "command": "python3 scripts/check_oidc_routes.py",
+    "exit_code": 0
+  },
+  {
+    "command": "python3 scripts/database_regression.py",
+    "exit_code": 0,
+    "summary": "fixture updated for the new browser_binding column so the realm/provider foreign key is still what rejects the wrong-realm row"
+  },
+  {
+    "command": "python3 scripts/runtime_regression.py --fed",
+    "exit_code": 0,
+    "summary": "malicious TLS mock provider (code flow, PKCE, nonce, login-CSRF binding, replay, expiry, iss/aud/azp/exp/iat/sub/signature/HS256/none/kid, no email auto-link, discovery issuer, SSRF loopback/mapped/metadata/private/http/redirect, size cap, broker logout) and real Keycloak 26.4.2 interop (login through Keycloak form, unlinked user refused, RP-initiated logout ends upstream SSO). See environment.json."
+  },
+  {
+    "command": "python3 scripts/runtime_regression.py --smoke|--oauth|--oidc|--tokens|--security|--authz|--mfa",
+    "exit_code": 0,
+    "summary": "all prior suites green with migration 0020"
+  },
+  {
+    "command": "defect found by the suite",
+    "exit_code": 0,
+    "summary": "upstream ID tokens without iat were accepted (jsonwebtoken does not enforce iat as a required claim); now rejected, plus future iat"
+  },
+  {
+    "command": "mutation check of the browser-binding predicate",
+    "exit_code": null,
+    "summary": "not run: blocked by the session's command auto-review; covered instead by the negative tests 'callback without binding cookie' and 'callback with another browser's binding'"
+  }
+]

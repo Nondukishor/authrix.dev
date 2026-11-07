@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/oauth_regression.py", line 100, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/oauth_regression.py", line 65, in main
+    expect(call('POST','/browser/consent',{'csrf':csrf,'decision':'approve'},browser,True),303,'approve consent')
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/oauth_regression.py", line 35, in expect
+    assert response[0]==status,f'{label}: expected {status}, got {response[0]}'
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError: approve consent: expected 303, got 500

@@ -1,0 +1,1 @@
+PASS: cross-realm code/userinfo/introspection/rotation isolation, cross-tenant authorize denial, admin/user plane separation, deny-by-default admin guard, forged-session rejection, cross-tenant admin data boundaries and no-store protocol responses

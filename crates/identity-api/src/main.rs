@@ -1,0 +1,1473 @@
+//! ADMINISTRATIVE FOUNDATION ONLY. Not an OAuth/OIDC or Keycloak-compatible server.
+//! Mandatory loopback bind, secure random admin bearer secret, and PostgreSQL.
+mod assurance;
+mod authz;
+mod browser;
+mod buyer;
+mod ciba;
+mod client_scopes;
+mod console;
+mod console_admin;
+mod device;
+mod dpop;
+mod exchange;
+mod federation_admin;
+mod federation_kerberos;
+mod federation_ldap;
+mod federation_net;
+mod federation_oidc;
+mod federation_saml;
+mod federation_saml_slo;
+mod first_broker_login;
+mod flows;
+mod kms;
+mod login_security;
+mod mfa;
+mod oauth;
+mod oidc;
+mod onboarding;
+mod openapi;
+mod operations;
+mod paddle;
+mod recovery;
+mod required_actions;
+mod rp_logout;
+mod saml_keys;
+mod scim;
+mod security_policy;
+mod sessions;
+mod webauthn;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
+    middleware::{self, Next},
+    response::Response,
+    routing::{get, post},
+};
+use password_hash::{SaltString, rand_core::OsRng};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use std::{collections::HashSet, env, sync::Arc};
+use subtle::ConstantTimeEq;
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+    admin_token_hash: [u8; 32],
+    oidc: oidc::OidcConfig,
+}
+type Shared = Arc<AppState>;
+type ApiError = (StatusCode, String);
+
+fn invalid(message: &'static str) -> ApiError {
+    (StatusCode::BAD_REQUEST, message.into())
+}
+fn db_error(e: sqlx::Error) -> ApiError {
+    // Never leak SQL or connection details to remote callers.
+    if let sqlx::Error::Database(ref err) = e {
+        return match err.code().as_deref() {
+            Some("23503") => (
+                StatusCode::NOT_FOUND,
+                "referenced resource not found".into(),
+            ),
+            Some("23505") => (StatusCode::CONFLICT, "duplicate resource".into()),
+            Some("23514") => invalid("invalid resource relationship"),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, "database error".into()),
+        };
+    }
+    eprintln!("database operation failed: {e}");
+    (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
+}
+
+async fn guard(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    request: axum::extract::Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .filter(|s| !s.is_empty() && s.len() <= 4096)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    if !bool::from(hash.ct_eq(&state.admin_token_hash)) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(next.run(request).await)
+}
+
+#[derive(Deserialize)]
+struct CreateTenant {
+    slug: String,
+}
+#[derive(Serialize)]
+struct Tenant {
+    id: Uuid,
+    slug: String,
+}
+async fn create_tenant(
+    State(s): State<Shared>,
+    Json(req): Json<CreateTenant>,
+) -> Result<(StatusCode, Json<Tenant>), ApiError> {
+    let slug = req.slug.trim();
+    if slug.len() < 2
+        || slug.len() > 100
+        || !slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err(invalid("invalid tenant slug"));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO tenants(id,slug) VALUES($1,$2)")
+        .bind(id)
+        .bind(slug)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit(&s.pool, id, "tenant.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Tenant {
+            id,
+            slug: slug.into(),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct CreateOrg {
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+}
+#[derive(Serialize)]
+struct Organization {
+    id: Uuid,
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+}
+async fn create_org(
+    State(s): State<Shared>,
+    Json(req): Json<CreateOrg>,
+) -> Result<(StatusCode, Json<Organization>), ApiError> {
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err(invalid("invalid organization name"));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO organizations(id,tenant_id,parent_id,name) VALUES($1,$2,$3,$4)")
+        .bind(id)
+        .bind(req.tenant_id)
+        .bind(req.parent_id)
+        .bind(name)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit(&s.pool, req.tenant_id, "organization.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Organization {
+            id,
+            tenant_id: req.tenant_id,
+            parent_id: req.parent_id,
+            name: name.into(),
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct MoveOrg {
+    tenant_id: Uuid,
+    parent_id: Option<Uuid>,
+}
+async fn move_org(
+    Path(id): Path<Uuid>,
+    State(s): State<Shared>,
+    Json(req): Json<MoveOrg>,
+) -> Result<StatusCode, ApiError> {
+    // DB trigger rejects all cycles and cross-tenant moves; row locks serialize competing changes.
+    let done = sqlx::query("UPDATE organizations SET parent_id=$1 WHERE id=$2 AND tenant_id=$3")
+        .bind(req.parent_id)
+        .bind(id)
+        .bind(req.tenant_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    if done.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "organization not found".into()));
+    }
+    audit(&s.pool, req.tenant_id, "organization.moved", id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct CreateUser {
+    tenant_id: Uuid,
+    username: String,
+}
+#[derive(Serialize)]
+struct User {
+    id: Uuid,
+    tenant_id: Uuid,
+    username: String,
+    enabled: bool,
+}
+async fn create_user(
+    State(s): State<Shared>,
+    Json(req): Json<CreateUser>,
+) -> Result<(StatusCode, Json<User>), ApiError> {
+    let name = req.username.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err(invalid("invalid username"));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id,tenant_id,username) VALUES($1,$2,$3)")
+        .bind(id)
+        .bind(req.tenant_id)
+        .bind(name)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit(&s.pool, req.tenant_id, "user.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(User {
+            id,
+            tenant_id: req.tenant_id,
+            username: name.into(),
+            enabled: true,
+        }),
+    ))
+}
+#[derive(Deserialize)]
+struct Membership {
+    tenant_id: Uuid,
+    user_id: Uuid,
+    organization_id: Uuid,
+}
+async fn add_member(
+    State(s): State<Shared>,
+    Json(req): Json<Membership>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("INSERT INTO memberships(tenant_id,user_id,organization_id) VALUES($1,$2,$3)")
+        .bind(req.tenant_id)
+        .bind(req.user_id)
+        .bind(req.organization_id)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit(&s.pool, req.tenant_id, "membership.created", req.user_id).await?;
+    Ok(StatusCode::CREATED)
+}
+#[derive(Deserialize)]
+struct CreateRole {
+    tenant_id: Uuid,
+    name: String,
+    permissions: HashSet<String>,
+}
+#[derive(Serialize)]
+struct Role {
+    id: Uuid,
+    tenant_id: Uuid,
+    name: String,
+    permissions: HashSet<String>,
+}
+async fn create_role(
+    State(s): State<Shared>,
+    Json(req): Json<CreateRole>,
+) -> Result<(StatusCode, Json<Role>), ApiError> {
+    if req.name.trim().is_empty()
+        || req.name.len() > 200
+        || req.permissions.len() > 1000
+        || req
+            .permissions
+            .iter()
+            .any(|p| p.is_empty() || p.len() > 200)
+    {
+        return Err(invalid("invalid role"));
+    }
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,$3)")
+        .bind(id)
+        .bind(req.tenant_id)
+        .bind(&req.name)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    for p in &req.permissions {
+        sqlx::query("INSERT INTO role_permissions(tenant_id,role_id,permission) VALUES($1,$2,$3)")
+            .bind(req.tenant_id)
+            .bind(id)
+            .bind(p)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    audit(&s.pool, req.tenant_id, "role.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Role {
+            id,
+            tenant_id: req.tenant_id,
+            name: req.name,
+            permissions: req.permissions,
+        }),
+    ))
+}
+#[derive(Deserialize)]
+struct AssignRole {
+    tenant_id: Uuid,
+    user_id: Uuid,
+    role_id: Uuid,
+    organization_id: Uuid,
+    scope: String,
+}
+async fn assign_role(
+    State(s): State<Shared>,
+    Json(req): Json<AssignRole>,
+) -> Result<StatusCode, ApiError> {
+    if req.scope != "local" && req.scope != "subtree" {
+        return Err(invalid("invalid scope"));
+    }
+    // Existence, tenancy, active membership and enabled user all checked in one statement.
+    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
+    .bind(Uuid::new_v4()).bind(req.tenant_id).bind(req.role_id).bind(req.user_id).bind(req.organization_id).bind(req.scope)
+    .execute(&s.pool).await.map_err(db_error)?;
+    if done.rows_affected() == 0 {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "assignment requirements not met".into(),
+        ));
+    }
+    audit(&s.pool, req.tenant_id, "role.assigned", req.user_id).await?;
+    Ok(StatusCode::CREATED)
+}
+#[derive(Deserialize)]
+struct CheckAccess {
+    tenant_id: Uuid,
+    user_id: Uuid,
+    organization_id: Uuid,
+    permission: String,
+}
+#[derive(Serialize)]
+struct AccessResult {
+    allowed: bool,
+}
+async fn check(
+    State(s): State<Shared>,
+    Json(req): Json<CheckAccess>,
+) -> Result<Json<AccessResult>, ApiError> {
+    // Direct, group-derived and composite grants are resolved by the shared engine.
+    Ok(Json(AccessResult {
+        allowed: authz::allowed(
+            &s.pool,
+            req.tenant_id,
+            req.user_id,
+            req.organization_id,
+            &req.permission,
+        )
+        .await?,
+    }))
+}
+
+// Initial realm and client registry. No OAuth endpoints or issued OAuth tokens exist.
+#[derive(Deserialize)]
+struct CreateRealm {
+    tenant_id: Uuid,
+    name: String,
+}
+#[derive(Serialize)]
+struct Realm {
+    id: Uuid,
+    tenant_id: Uuid,
+    name: String,
+    enabled: bool,
+}
+async fn create_realm(
+    State(s): State<Shared>,
+    Json(req): Json<CreateRealm>,
+) -> Result<(StatusCode, Json<Realm>), ApiError> {
+    let name = req.name.trim();
+    if name.len() < 2
+        || name.len() > 100
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(invalid("invalid realm name"));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO realms(id,tenant_id,name) VALUES($1,$2,$3)")
+        .bind(id)
+        .bind(req.tenant_id)
+        .bind(name)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    oidc::ensure_key(&s.pool, &s.oidc, id).await?;
+    audit(&s.pool, req.tenant_id, "realm.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Realm {
+            id,
+            tenant_id: req.tenant_id,
+            name: name.into(),
+            enabled: true,
+        }),
+    ))
+}
+#[derive(Deserialize)]
+struct RegisterClient {
+    realm_id: Uuid,
+    client_id: String,
+    redirect_uris: Vec<String>,
+    #[serde(default)]
+    post_logout_redirect_uris: Vec<String>,
+    confidential: Option<bool>,
+    #[serde(default)]
+    device_authorization_enabled: bool,
+    #[serde(default)]
+    ciba_enabled: bool,
+}
+#[derive(Serialize)]
+struct Client {
+    id: Uuid,
+    realm_id: Uuid,
+    client_id: String,
+    redirect_uris: Vec<String>,
+    #[serde(default)]
+    post_logout_redirect_uris: Vec<String>,
+    device_authorization_enabled: bool,
+    #[serde(default)]
+    ciba_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_secret: Option<String>,
+}
+async fn register_client(
+    State(s): State<Shared>,
+    Json(req): Json<RegisterClient>,
+) -> Result<(StatusCode, Json<Client>), ApiError> {
+    if req.client_id.len() < 2
+        || req.client_id.len() > 160
+        || req.post_logout_redirect_uris.len() > 20
+        || req.post_logout_redirect_uris.iter().any(|u| {
+            u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
+        })
+        || req.redirect_uris.is_empty()
+        || req.redirect_uris.len() > 20
+        || req.redirect_uris.iter().any(|u| {
+            u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
+        })
+    {
+        return Err(invalid(
+            "invalid client or redirect URI (HTTPS exact URIs only)",
+        ));
+    }
+    if req.ciba_enabled && !req.confidential.unwrap_or(false) {
+        return Err(invalid("CIBA requires a confidential client"));
+    }
+    let id = Uuid::new_v4();
+    let secret = if req.confidential.unwrap_or(false) {
+        Some(format!(
+            "{}{}{}",
+            Uuid::new_v4().simple(),
+            Uuid::new_v4().simple(),
+            Uuid::new_v4().simple()
+        ))
+    } else {
+        None
+    };
+    let hashed = if let Some(ref secret) = secret {
+        Some(
+            Argon2::default()
+                .hash_password(secret.as_bytes(), &SaltString::generate(&mut OsRng))
+                .map_err(|_| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "secret hashing failed".into(),
+                    )
+                })?
+                .to_string(),
+        )
+    } else {
+        None
+    };
+    let kind = if secret.is_some() {
+        "confidential"
+    } else {
+        "public"
+    };
+    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
+        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).fetch_optional(&s.pool).await.map_err(db_error)?;
+    if row.is_none() {
+        return Err((StatusCode::NOT_FOUND, "realm not found".into()));
+    }
+    let tenant: Uuid = sqlx::query("SELECT tenant_id FROM realms WHERE id=$1")
+        .bind(req.realm_id)
+        .fetch_one(&s.pool)
+        .await
+        .map_err(db_error)?
+        .try_get("tenant_id")
+        .map_err(db_error)?;
+    audit(&s.pool, tenant, "client.created", id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(Client {
+            id,
+            realm_id: req.realm_id,
+            client_id: req.client_id,
+            redirect_uris: req.redirect_uris,
+            post_logout_redirect_uris: req.post_logout_redirect_uris,
+            device_authorization_enabled: req.device_authorization_enabled,
+            ciba_enabled: req.ciba_enabled,
+            client_secret: secret,
+        }),
+    ))
+}
+async fn audit(pool: &PgPool, tenant: Uuid, action: &str, resource: Uuid) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id) VALUES($1,'operator',$2,$3)")
+        .bind(tenant)
+        .bind(action)
+        .bind(resource)
+        .execute(pool)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+/// Records a completed user action. Callers must not put tokens, passwords, or hashes in `details`.
+pub(crate) async fn audit_user(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    user: Uuid,
+    action: &str,
+    resource: Uuid,
+    details: serde_json::Value,
+) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details) VALUES($1,'user',$2,$3,$4,$5)")
+        .bind(tenant).bind(user).bind(action).bind(resource).bind(details)
+        .execute(&mut **tx).await.map_err(db_error)?;
+    Ok(())
+}
+// Credential registration is privileged; never return password hashes through APIs.
+#[derive(Deserialize)]
+struct SetPassword {
+    tenant_id: Uuid,
+    user_id: Uuid,
+    password: String,
+}
+async fn set_password(
+    State(s): State<Shared>,
+    Json(req): Json<SetPassword>,
+) -> Result<StatusCode, ApiError> {
+    if req.password.len() < 12 || req.password.len() > 1024 {
+        return Err(invalid("password must be 12-1024 bytes"));
+    }
+    if sqlx::query("SELECT 1 FROM ldap_identity_links WHERE tenant_id=$1 AND user_id=$2")
+        .bind(req.tenant_id)
+        .bind(req.user_id)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .is_some()
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            "directory passwords are managed by the LDAP provider".into(),
+        ));
+    }
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default()
+        .hash_password(req.password.as_bytes(), &salt)
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "password hashing failed".into(),
+            )
+        })?
+        .to_string();
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let result=sqlx::query("INSERT INTO user_credentials(tenant_id,user_id,password_hash) SELECT $1,u.id,$3 FROM users u WHERE u.id=$2 AND u.tenant_id=$1 AND u.enabled FOR UPDATE OF u ON CONFLICT(tenant_id,user_id) DO UPDATE SET password_hash=EXCLUDED.password_hash,updated_at=now() RETURNING user_id")
+        .bind(req.tenant_id).bind(req.user_id).bind(hash).fetch_optional(&mut *tx).await.map_err(db_error)?;
+    if result.is_none() {
+        return Err((StatusCode::NOT_FOUND, "user not found".into()));
+    }
+    for statement in [
+        "DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM mfa_pending WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='reset_password'",
+    ] {
+        sqlx::query(statement)
+            .bind(req.tenant_id)
+            .bind(req.user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    sqlx::query(
+        "INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id) VALUES($1,'operator','credential.rotated',$2)",
+    )
+    .bind(req.tenant_id)
+    .bind(req.user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn issue_session(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    assurance: &assurance::Assurance,
+    expected_auth_version: i64,
+) -> Result<String, ApiError> {
+    issue_session_with_source(s, tenant, user, assurance, expected_auth_version, None).await
+}
+
+async fn issue_browser_session(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    assurance: &assurance::Assurance,
+    expected_auth_version: i64,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    let details = browser::session_activity_details(headers, &assurance.acr);
+    issue_session_with_source_and_details(
+        s,
+        tenant,
+        user,
+        assurance,
+        expected_auth_version,
+        None,
+        details,
+    )
+    .await
+}
+
+async fn issue_browser_session_with_source(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    assurance: &assurance::Assurance,
+    expected_auth_version: i64,
+    source: Option<&[u8]>,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    let details = browser::session_activity_details(headers, &assurance.acr);
+    issue_session_with_source_and_details(
+        s,
+        tenant,
+        user,
+        assurance,
+        expected_auth_version,
+        source,
+        details,
+    )
+    .await
+}
+
+async fn issue_session_with_source(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    assurance: &assurance::Assurance,
+    expected_auth_version: i64,
+    source: Option<&[u8]>,
+) -> Result<String, ApiError> {
+    issue_session_with_source_and_details(
+        s,
+        tenant,
+        user,
+        assurance,
+        expected_auth_version,
+        source,
+        serde_json::json!({"acr": assurance.acr}),
+    )
+    .await
+}
+
+async fn issue_session_with_source_and_details(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    assurance: &assurance::Assurance,
+    expected_auth_version: i64,
+    source: Option<&[u8]>,
+    details: serde_json::Value,
+) -> Result<String, ApiError> {
+    let token = format!(
+        "{}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row = sqlx::query(
+        "SELECT auth_version FROM users WHERE tenant_id=$1 AND id=$2 AND enabled FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .ok_or((
+        StatusCode::UNAUTHORIZED,
+        "authentication state changed".into(),
+    ))?;
+    let auth_version: i64 = row.try_get("auth_version").map_err(db_error)?;
+    if auth_version != expected_auth_version {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "authentication state changed; sign in again".into(),
+        ));
+    }
+    sqlx::query("INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES($1,$2,$3,now()+interval '1 hour',$4,$5)")
+      .bind(tenant).bind(user).bind(Sha256::digest(token.as_bytes()).to_vec()).bind(serde_json::to_value(&assurance.amr).map_err(|_|invalid("invalid assurance"))?).bind(&assurance.acr).execute(&mut *tx).await.map_err(db_error)?;
+    if let Some(source) = source {
+        mfa::retire_stepped_up(&mut tx, tenant, user, source, &token).await?;
+    }
+    audit_user(&mut tx, tenant, user, "session.started", user, details).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(token)
+}
+#[derive(Deserialize)]
+struct Login {
+    tenant_id: Uuid,
+    username: String,
+    password: String,
+}
+#[derive(Serialize)]
+struct LoginResult {
+    access_token: String,
+    token_type: &'static str,
+    expires_in: u64,
+}
+struct AuthenticatedIdentity {
+    user: Uuid,
+    auth_version: i64,
+}
+async fn current_auth_version(pool: &PgPool, tenant: Uuid, user: Uuid) -> Result<i64, ApiError> {
+    let row =
+        sqlx::query("SELECT auth_version FROM users WHERE tenant_id=$1 AND id=$2 AND enabled")
+            .bind(tenant)
+            .bind(user)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)?
+            .ok_or((StatusCode::UNAUTHORIZED, "user is disabled".into()))?;
+    row.try_get("auth_version").map_err(db_error)
+}
+async fn password_identity(
+    s: &AppState,
+    tenant: Uuid,
+    username: &str,
+    password: &str,
+) -> Result<AuthenticatedIdentity, ApiError> {
+    if username.is_empty() || username.len() > 200 || password.is_empty() || password.len() > 1024 {
+        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+    }
+    login_security::check_throttle(s, tenant, username).await?;
+    match federation_ldap::authenticate(s, tenant, username, password).await {
+        Ok(Some(user)) => {
+            login_security::successful(s, tenant, username).await?;
+            return Ok(AuthenticatedIdentity {
+                user,
+                auth_version: current_auth_version(&s.pool, tenant, user).await?,
+            });
+        }
+        Ok(None) => {}
+        Err(error) => {
+            login_security::failed(s, tenant, username).await?;
+            return Err(error);
+        }
+    }
+    let row=sqlx::query("SELECT u.id,u.auth_version,c.password_hash FROM users u JOIN user_credentials c ON c.tenant_id=u.tenant_id AND c.user_id=u.id WHERE u.tenant_id=$1 AND u.username=$2 AND u.enabled")
+        .bind(tenant).bind(username).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let Some(row) = row else {
+        login_security::failed(s, tenant, username).await?;
+        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+    };
+    let hash: String = row.try_get("password_hash").map_err(db_error)?;
+    let parsed = PasswordHash::new(&hash).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid stored credential".into(),
+        )
+    })?;
+    if Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_err()
+    {
+        login_security::failed(s, tenant, username).await?;
+        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+    }
+    login_security::successful(s, tenant, username).await?;
+    Ok(AuthenticatedIdentity {
+        user: row.try_get("id").map_err(db_error)?,
+        auth_version: row.try_get("auth_version").map_err(db_error)?,
+    })
+}
+async fn login(
+    State(s): State<Shared>,
+    Json(req): Json<Login>,
+) -> Result<Json<LoginResult>, ApiError> {
+    if req.username.len() > 200 || req.password.len() > 1024 || req.username.is_empty() {
+        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+    }
+    let identity = password_identity(&s, req.tenant_id, &req.username, &req.password).await?;
+    let user = identity.user;
+    let enabled = sqlx::query(mfa::has_totp_query())
+        .bind(req.tenant_id)
+        .bind(user)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .is_some();
+    if enabled {
+        let challenge = mfa::pending(&s, req.tenant_id, user, None, identity.auth_version).await?;
+        return Ok(Json(LoginResult {
+            access_token: challenge,
+            token_type: "MFAChallenge",
+            expires_in: 300,
+        }));
+    }
+    let token = issue_session(
+        &s,
+        req.tenant_id,
+        user,
+        &assurance::Assurance::password(),
+        identity.auth_version,
+    )
+    .await?;
+    let expires_in = security_policy::session_lifetime_seconds(&s.pool, req.tenant_id).await?;
+    Ok(Json(LoginResult {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in: expires_in as u64,
+    }))
+}
+async fn session_identity(
+    s: &AppState,
+    headers: &HeaderMap,
+) -> Result<(Uuid, Uuid, Vec<u8>), ApiError> {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .filter(|t| t.len() == 96)
+        .ok_or((StatusCode::UNAUTHORIZED, "missing session".into()))?;
+    let hash: Vec<u8> = Sha256::digest(token.as_bytes()).to_vec();
+    let row=sqlx::query("SELECT ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
+        .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid session".into()))?;
+    Ok((
+        row.try_get("tenant_id").map_err(db_error)?,
+        row.try_get("user_id").map_err(db_error)?,
+        hash,
+    ))
+}
+#[derive(Serialize)]
+struct WhoAmI {
+    tenant_id: Uuid,
+    user_id: Uuid,
+}
+async fn me(State(s): State<Shared>, headers: HeaderMap) -> Result<Json<WhoAmI>, ApiError> {
+    let (tenant_id, user_id, _) = session_identity(&s, &headers).await?;
+    Ok(Json(WhoAmI { tenant_id, user_id }))
+}
+async fn logout(State(s): State<Shared>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    let (_, _, hash) = session_identity(&s, &headers).await?;
+    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
+        .bind(hash)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+async fn swagger_ui() -> axum::response::Redirect {
+    axum::response::Redirect::temporary("/swagger-ui/")
+}
+#[tokio::main]
+async fn main() {
+    let url = env::var("DATABASE_URL").expect("DATABASE_URL must be configured");
+    let secret = env::var("ADMIN_API_TOKEN").expect("ADMIN_API_TOKEN must be configured");
+    assert!(
+        secret.len() >= 32 && secret.len() <= 4096,
+        "ADMIN_API_TOKEN requires 32-4096 bytes"
+    );
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("PostgreSQL connection failed");
+    sqlx::migrate!("../../migrations")
+        .run(&pool)
+        .await
+        .expect("migrations failed");
+    operations::purge(&pool)
+        .await
+        .expect("expired protocol record retention failed");
+    let roots = kms::load().await.expect("valid root-key backend required");
+    let oidc = oidc::OidcConfig::from_env(roots.as_ref().map(|r| r.oidc))
+        .expect("valid OIDC configuration required");
+    if let Some(roots) = roots {
+        mfa::set_key(roots.mfa).expect("MFA key initialized once");
+        if let Some(cipher) = sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT seed_encrypted FROM user_totp WHERE enabled LIMIT 1",
+        )
+        .fetch_optional(&pool)
+        .await
+        .expect("load MFA key probe")
+        {
+            mfa::unseal(&cipher).expect("valid existing MFA envelope key required");
+        }
+    }
+    // Provision active signing keys for realms already in the database on startup.
+    let realm_rows = sqlx::query("SELECT id FROM realms WHERE enabled")
+        .fetch_all(&pool)
+        .await
+        .expect("load realms failed");
+    for realm_row in realm_rows {
+        let id: Uuid = realm_row.try_get("id").expect("realm id");
+        oidc::ensure_key(&pool, &oidc, id)
+            .await
+            .expect("signing-key initialization failed");
+    }
+    let state = Arc::new(AppState {
+        pool,
+        admin_token_hash: Sha256::digest(secret.as_bytes()).into(),
+        oidc,
+    });
+    let protected = Router::new()
+        .route("/v1/tenants", post(create_tenant))
+        .route("/v1/identity-providers", post(federation_admin::create))
+        .route("/v1/identity-links", post(federation_oidc::link))
+        .route("/v1/kerberos-links", post(federation_kerberos::link))
+        .route(
+            "/v1/realms/{realm_id}/identity-providers/{alias}/ldap/sync",
+            post(federation_ldap::sync),
+        )
+        .route(
+            "/v1/realms/{realm_id}/identity-providers",
+            get(federation_admin::list),
+        )
+        .route(
+            "/v1/realms/{realm_id}/identity-providers/{alias}",
+            axum::routing::delete(federation_admin::remove).patch(federation_admin::set_enabled),
+        )
+        .route("/v1/ops/metrics", get(operations::metrics))
+        .route("/v1/ops/retention", post(operations::retain))
+        .route("/v1/required-actions", post(required_actions::assign))
+        .route(
+            "/v1/realms/{realm_id}/exchange-permissions",
+            post(exchange::allow),
+        )
+        .route(
+            "/v1/realms/{realm_id}/exchange-permissions/{source}/{target}",
+            axum::routing::delete(exchange::disallow),
+        )
+        .route(
+            "/v1/tenants/{tenant_id}/users/{user_id}/required-actions",
+            get(required_actions::list),
+        )
+        .route(
+            "/v1/tenants/{tenant_id}/users/{user_id}/profile",
+            axum::routing::put(flows::put_profile),
+        )
+        .route(
+            "/v1/realms/{realm_id}/authentication-policy",
+            get(flows::get_policy).put(flows::put_policy),
+        )
+        .route("/v1/realms", post(create_realm))
+        .route("/v1/clients", post(register_client))
+        .route(
+            "/v1/realms/{realm_id}/client-scopes",
+            post(client_scopes::create_scope),
+        )
+        .route(
+            "/v1/realms/{realm_id}/client-scopes/{scope_id}/mappers",
+            post(client_scopes::create_mapper),
+        )
+        .route(
+            "/v1/realms/{realm_id}/client-scopes/{scope_id}/policies",
+            post(client_scopes::create_policy),
+        )
+        .route(
+            "/v1/realms/{realm_id}/clients/{client_id}/scopes",
+            post(client_scopes::assign_scope),
+        )
+        .route(
+            "/v1/realms/{realm_id}/clients/{client_id}/role-mappings",
+            post(client_scopes::map_role),
+        )
+        .route(
+            "/realms/{realm_id}/scim/v2/ServiceProviderConfig",
+            get(scim::service_provider_config),
+        )
+        .route(
+            "/realms/{realm_id}/scim/v2/ResourceTypes",
+            get(scim::resource_types),
+        )
+        .route("/realms/{realm_id}/scim/v2/Schemas", get(scim::schemas))
+        .route(
+            "/realms/{realm_id}/scim/v2/Users",
+            get(scim::list_users).post(scim::create_user),
+        )
+        .route(
+            "/realms/{realm_id}/scim/v2/Users/{user_id}",
+            get(scim::get_user)
+                .put(scim::replace_user)
+                .patch(scim::patch_user)
+                .delete(scim::delete_user),
+        )
+        .route("/realms/{realm_id}/scim/v2/Bulk", post(scim::bulk))
+        .route(
+            "/realms/{realm_id}/scim/v2/Groups",
+            get(scim::groups_unsupported),
+        )
+        .route(
+            "/v1/realms/{realm_id}/signing-keys/rotate",
+            post(oidc::rotate),
+        )
+        .route("/v1/credentials/password", post(set_password))
+        .route("/v1/organizations", post(create_org))
+        .route("/v1/organizations/{id}/move", post(move_org))
+        .route("/v1/users", post(create_user))
+        .route("/v1/memberships", post(add_member))
+        .route("/v1/roles", post(create_role))
+        .route("/v1/role-assignments", post(assign_role))
+        .route("/v1/authorization/check", post(check))
+        .route("/v1/groups", post(authz::create_group))
+        .route("/v1/groups/{id}/move", post(authz::move_group))
+        .route(
+            "/v1/group-members",
+            post(authz::add_group_member).delete(authz::remove_group_member),
+        )
+        .route("/v1/group-role-assignments", post(authz::assign_group_role))
+        .route("/v1/role-composites", post(authz::add_role_composite))
+        .route(
+            "/v1/tenants/{tenant_id}/users/{user_id}/effective-permissions",
+            get(authz::effective_access),
+        )
+        .route_layer(middleware::from_fn_with_state(state.clone(), guard));
+    let console_api = Router::new()
+        .route("/buyer-api/workspaces", get(buyer::workspaces))
+        .route(
+            "/realms/{realm_id}/buyer-api/workspaces",
+            post(buyer::create_workspace),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/workspaces/{workspace_id}/environments",
+            post(buyer::create_environment),
+        )
+        .route("/realms/{realm_id}/account-api", get(console::account))
+        .route(
+            "/realms/{realm_id}/account-api/profile",
+            axum::routing::put(console::update_profile),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/password",
+            post(console::change_password),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/totp",
+            post(console::start_totp),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/sessions",
+            get(console::list_sessions),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/sessions/{id}",
+            axum::routing::delete(console::end_session),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/linked-accounts/{alias}",
+            axum::routing::delete(console::unlink),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/passkeys/{id}",
+            axum::routing::delete(console::remove_passkey),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/scopes",
+            get(console_admin::scopes),
+        )
+        .route("/realms/{realm_id}/buyer-api/summary", get(buyer::summary))
+        .route(
+            "/realms/{realm_id}/buyer-api/authentication-policy",
+            get(buyer::authentication_policy).put(buyer::update_authentication_policy),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authentication-roles",
+            get(buyer::authentication_roles),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/security-policy",
+            get(buyer::get_security_policy).put(buyer::update_security_policy),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding",
+            get(buyer::login_branding)
+                .put(buyer::update_login_branding)
+                .delete(buyer::clear_realm_logo),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/logo",
+            axum::routing::put(buyer::upload_realm_logo),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/domains",
+            get(buyer::list_custom_domains).post(buyer::create_custom_domain),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/domains/{domain_id}/verify",
+            post(buyer::verify_custom_domain),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/domains/{domain_id}",
+            axum::routing::delete(buyer::delete_custom_domain),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/scopes",
+            get(buyer::branding_scopes),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/{scope}/{target}",
+            get(buyer::branding_override)
+                .put(buyer::save_branding_override)
+                .delete(buyer::delete_branding_override),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/connections",
+            get(buyer::list_connections).post(buyer::create_connection),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/connections/{provider_id}/validate",
+            post(buyer::validate_connection),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/connections/{provider_id}/secret",
+            axum::routing::put(buyer::set_connection_secret).delete(buyer::clear_connection_secret),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/connections/{provider_id}/applications",
+            axum::routing::put(buyer::set_connection_applications),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/connections/{provider_id}",
+            axum::routing::patch(buyer::set_connection_enabled),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/activity",
+            get(buyer::activity),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/activity-summary",
+            get(buyer::activity_summary),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/activity-analytics",
+            get(buyer::activity_analytics),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/environments",
+            get(buyer::environments),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/plan",
+            post(buyer::request_plan),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/checkout",
+            post(paddle::create_checkout),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/applications",
+            get(buyer::applications).post(buyer::create_application),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/applications/{application_id}",
+            axum::routing::patch(buyer::edit_application),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/application-scopes",
+            get(buyer::application_scope_catalog),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/applications/{application_id}/scopes",
+            axum::routing::put(buyer::set_application_scopes),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/applications/{application_id}/lifecycle",
+            post(buyer::application_lifecycle),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/applications/{application_id}/rotate-secret",
+            post(buyer::rotate_application_secret),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/transfer",
+            post(console_admin::transfer_membership),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/lifecycle",
+            post(console_admin::organization_lifecycle),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/organizations",
+            get(console_admin::organizations),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users",
+            get(console_admin::users).post(console_admin::create_user),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}",
+            get(console_admin::user),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/enabled",
+            axum::routing::put(console_admin::set_enabled),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/required-actions",
+            post(console_admin::require_action),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/verification",
+            post(console_admin::resend_verification),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/sessions",
+            axum::routing::delete(console_admin::end_sessions),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/roles",
+            get(console_admin::roles),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/role-assignments",
+            post(console_admin::grant),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/role-assignments/{id}",
+            axum::routing::delete(console_admin::revoke),
+        )
+        .route_layer(middleware::from_fn(console::api_headers));
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/v1/webhooks/paddle", post(paddle::webhook))
+        .route("/v1/public/onboarding", post(onboarding::signup))
+        .route("/v1/public/onboarding/resend", post(onboarding::resend))
+        .route("/swagger", get(swagger_ui))
+        .merge(
+            utoipa_swagger_ui::SwaggerUi::new("/swagger-ui")
+                .external_url_unchecked("/openapi.json", openapi::document()),
+        )
+        .route("/v1/login", post(login))
+        .route("/v1/login/negotiate", post(federation_kerberos::login))
+        .route("/v1/me", get(me))
+        .route("/v1/logout", post(logout))
+        .route("/v1/sessions", get(sessions::list))
+        .route("/v1/sessions/{id}", axum::routing::delete(sessions::revoke))
+        .route("/v1/sessions/revoke-all", post(sessions::logout_all))
+        .route(
+            "/v1/delegated/role-assignments",
+            post(authz::delegated_assign),
+        )
+        .route("/browser/logout", post(sessions::browser_logout))
+        .route(
+            "/realms/{realm_id}/broker/{alias}/login",
+            get(federation_oidc::start),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/saml/login",
+            get(federation_saml::start),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/saml/metadata",
+            get(federation_saml::metadata),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/saml/acs",
+            post(federation_saml::acs),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/saml/logout",
+            post(federation_saml_slo::logout_start),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/saml/slo",
+            get(federation_saml_slo::slo_redirect).post(federation_saml_slo::slo_post),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/endpoint",
+            get(federation_oidc::callback),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/logout",
+            post(federation_oidc::logout_start),
+        )
+        .route(
+            "/realms/{realm_id}/broker/{alias}/logout/callback",
+            get(federation_oidc::logout_callback),
+        )
+        .route("/browser/step-up", get(browser::step_up))
+        .route(
+            "/realms/{realm_id}/broker/{alias}/kerberos",
+            get(federation_kerberos::browser),
+        )
+        .route("/realms/{realm_id}/console/{kind}", get(console::page))
+        .route("/console/console.js", get(console::script))
+        .route("/console/console.css", get(console::stylesheet))
+        .route(
+            "/v1/passkeys/register/start",
+            post(webauthn::registration_start),
+        )
+        .route(
+            "/v1/passkeys/register/finish",
+            post(webauthn::registration_finish),
+        )
+        .route(
+            "/v1/passkeys/login/start",
+            post(webauthn::authentication_start),
+        )
+        .route(
+            "/v1/passkeys/login/finish",
+            post(webauthn::authentication_finish),
+        )
+        .route(
+            "/browser/passkeys/login/finish",
+            post(webauthn::browser_login_finish),
+        )
+        .route("/browser/passkeys", get(browser::passkey_manage))
+        .route("/browser/login.css", get(browser::login_stylesheet))
+        .route("/browser/passkey.js", get(browser::passkey_script))
+        .route("/v1/mfa/totp/setup", post(mfa::totp_setup))
+        .route("/v1/mfa/totp/confirm", post(mfa::totp_confirm))
+        .route("/v1/mfa/totp/verify-login", post(mfa::login_mfa))
+        .route("/browser/mfa", get(mfa::mfa_page).post(mfa::browser_mfa))
+        .route(
+            "/browser/signup",
+            get(browser::signup_page).post(browser::signup_post),
+        )
+        .route(
+            "/browser/login",
+            get(browser::login_page).post(browser::login_post),
+        )
+        .route("/browser/buyer-login", post(browser::buyer_login_post))
+        .route("/browser/login-config", get(browser::login_config))
+        .route(
+            "/browser/login-assets/{asset_id}",
+            get(buyer::serve_realm_logo),
+        )
+        .route(
+            "/browser/consent",
+            get(browser::consent_page).post(browser::consent_post),
+        )
+        .route("/realms/{realm_id}/ciba", get(ciba::inbox))
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/ext/ciba/auth",
+            post(ciba::start),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/logout",
+            get(rp_logout::page).post(rp_logout::decision),
+        )
+        .route("/browser/denied", get(browser::denied))
+        .route(
+            "/realms/{realm_id}/device",
+            get(device::page).post(device::decision),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/auth/device",
+            post(device::start),
+        )
+        .route(
+            "/browser/required-actions",
+            get(flows::actions_page).post(flows::actions_post),
+        )
+        .route(
+            "/browser/reset-password",
+            get(recovery::reset_page).post(recovery::reset_request),
+        )
+        .route(
+            "/browser/reset-password/confirm",
+            get(recovery::reset_confirm_page).post(recovery::reset_confirm),
+        )
+        .route(
+            "/browser/verify-email",
+            get(recovery::verify_page).post(recovery::verify_confirm),
+        )
+        .route(
+            "/browser/first-broker-login",
+            get(first_broker_login::page_get).post(first_broker_login::page_post),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/auth",
+            get(oauth::authorize),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/token",
+            post(oauth::token),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/ext/par/request",
+            post(oauth::pushed_authorization),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/revoke",
+            post(oauth::revoke),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/token/introspect",
+            post(oauth::introspect),
+        )
+        .route(
+            "/realms/{realm_id}/.well-known/openid-configuration",
+            get(oidc::discovery),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/certs",
+            get(oidc::jwks),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/openid-connect/userinfo",
+            get(oidc::userinfo).post(oidc::userinfo),
+        )
+        .merge(protected)
+        .merge(console_api)
+        .layer(middleware::from_fn(oauth::protocol_response))
+        .layer(middleware::from_fn(operations::observe))
+        .with_state(state);
+    federation_saml::log_xmlsec1_runtime();
+    saml_keys::log_config();
+    recovery::log_config();
+    federation_kerberos::log_config();
+    let addr: std::net::SocketAddr = std::env::var("LISTEN_ADDR")
+        .unwrap_or_else(|_| "127.0.0.1:8080".into())
+        .parse()
+        .expect("LISTEN_ADDR must be host:port");
+    // Exposure is the reverse proxy's job; the API itself only listens on loopback.
+    assert!(
+        addr.ip().is_loopback(),
+        "LISTEN_ADDR must be a loopback address"
+    );
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .expect("loopback bind failed");
+    axum::serve(listener, app).await.expect("server failed");
+}

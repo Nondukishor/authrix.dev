@@ -1,0 +1,13 @@
+SCIM-01 mutation check, 2026-10-29
+
+Mutation: in crates/identity-api/src/scim.rs `end_access`, the session delete was
+changed to `DELETE FROM user_sessions WHERE false AND tenant_id=$1 AND user_id=$2`.
+Disabling the user still happened, so login and `/v1/me` returned 401, but the
+session row stayed.
+
+Command: .venv/bin/python scripts/runtime_regression.py --scim
+Result: exit 1, as expected. The assertion "session row remained" failed after
+`/v1/me` had already returned 401. A disabled account is not a substitute for
+deleting the session. Raw lines: mutation-raw.txt.
+
+The original source was restored before the regression gate.

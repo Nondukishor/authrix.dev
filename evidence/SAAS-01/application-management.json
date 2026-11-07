@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-06",
+  "environment": "macOS arm64, disposable PostgreSQL 18 and loopback identity API, Next.js and Chrome",
+  "checks": {
+    "cargo fmt --all -- --check": "Passed",
+    "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked": "Passed",
+    "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked": "63 tests passed with loopback access",
+    "cd web && npm run typecheck && npm run build -- --webpack": "Passed",
+    "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web": "Passed fresh migrations through 0042, live environment and application tests, and all eight Playwright tests"
+  },
+  "live_cases": [
+    "Redirect edit and stale revision denial",
+    "Userinfo callback rejection and tenant and realm isolation",
+    "Explicit confirmation and application permission checks",
+    "Rotation response is no-store and listing omits the secret",
+    "Old credential rejected and rotated credential accepted by the token endpoint",
+    "Application audit rows identify actor and revision"
+  ],
+  "browser_cases": [
+    "Manual-review notification and deep link to usage",
+    "Usage threshold messages at 50, 80 and 100 percent",
+    "Application management controls populated from buyer API data"
+  ]
+}

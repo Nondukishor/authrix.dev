@@ -1,0 +1,10 @@
+OPER-01 retention mutation, 2026-11-02
+
+Mutation: `RETENTION_MARGIN` in crates/identity-api/src/operations.rs was changed
+from 60 seconds to 0 seconds. Rows only 30 seconds past `expires_at` were then
+deleted.
+
+Command: cargo build --locked --bins --target-dir target && .venv/bin/python scripts/kms_regression.py
+Result: exit 1, as expected. OpenBao unwrap, signing, TOTP restart and the
+operator check still passed. The assertion that the 30-second-old replay row
+remains failed. The original margin was restored before the confirming run.

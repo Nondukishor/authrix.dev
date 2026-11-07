@@ -1,0 +1,183 @@
+# OAuth extensions (EXT-01)
+
+EXT-01 implements the six constrained profiles below. Verification is recorded in
+`evidence/EXT-01/`. There is no extension conformance or Keycloak parity claim.
+The owner explicitly approved the restricted CIBA and exchange policies on 2026-10-30.
+
+## Pushed authorization requests
+
+The server implements a constrained [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126.html)
+profile at `POST /realms/{realm}/protocol/openid-connect/ext/par/request`.
+Discovery publishes the endpoint. Submit the existing authorization-code parameters,
+including S256 PKCE and state. Confidential clients authenticate with
+`client_secret_basic` or `client_secret_post`; public clients must not send a secret.
+The response is HTTP 201 with `request_uri` and `expires_in: 300`.
+
+Continue at the authorization endpoint with only `client_id` and `request_uri`.
+The server stores a hash of the reference and the protected parameters in PostgreSQL.
+It does not fetch external request URIs. Browser parameters cannot override the
+stored request. Duplicate form/query parameters are rejected. Client, realm,
+registered redirect, user, required actions, consent and assurance are rechecked.
+The browser sees the opaque reference throughout login/consent, rather than an
+expanded authorization request. The reference binds to the authenticated session
+once authentication/required actions are satisfied. It is atomically consumed with
+code issuance, or invalidated when consent is denied. A second browser session
+cannot resume that consent. Normal authorization requests remain supported.
+
+JAR (`request`) and arbitrary remote `request_uri` are unsupported. Basic client
+authentication currently requires `client_id` in the form as on the existing token
+endpoint. No dynamic redirect registration or per-client mandatory-PAR flag exists.
+Expiry is absolute, so a login taking longer than five minutes must restart PAR.
+
+## Device authorization
+
+The [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html) profile is disabled by
+default on every client. An operator opts in when registering a client using
+`device_authorization_enabled: true`. Existing HTTPS redirect registration is still
+required, although this grant never redirects tokens to it.
+
+`POST /realms/{realm}/protocol/openid-connect/auth/device` takes `client_id` and
+optional `scope`. Confidential clients must authenticate as above. The response
+contains `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`,
+`expires_in: 600` and `interval: 5`. Only digests of the codes are stored. The device
+code is high-entropy; the human code has 48 random bits, shown in three groups.
+
+The user opens `/realms/{realm}/device` in a browser, signs in, enters the code,
+checks the displayed client/code/scopes, and explicitly approves or denies. Opening
+a complete URI never approves on GET. Required actions and MFA policy run before
+the confirmation. Approval requires an Origin match and a single-use CSRF form
+bound to the device, browser session and displayed scope. A scope configuration
+change requires a fresh confirmation. Lookup attempts are limited to 10 per minute
+per authenticated session and realm, in PostgreSQL. No global/IP limit exists yet.
+
+Poll the normal token endpoint using
+`grant_type=urn:ietf:params:oauth:grant-type:device_code`, `client_id` and
+`device_code`, with client authentication when applicable. Pending requests return
+`authorization_pending`; too-frequent polls return `slow_down` and increase the
+persisted interval by five seconds (bounded by the ten-minute request lifetime).
+Denied requests return `access_denied`; expired requests return `expired_token`.
+Redemption is atomic and single-use. The approving session must still be live and
+the user, realm and client enabled. Required actions and scope policy are rechecked.
+Tokens use the existing session-bound access/refresh lifecycle; the signed ID token
+contains the approving session's subject, auth_time, AMR and ACR. Revoking that
+session also invalidates its tokens. Only the existing openid-containing scope
+profile is supported. This is not a general OAuth resource-server deployment.
+
+Devices must display the human code and use HTTPS outside disposable loopback
+testing. The browser warns users to approve only their own device; a phishing
+attacker's valid code remains a social-engineering risk. Expired request, form and
+rate-limit rows need an operational retention/cleanup policy (OPER-01).
+
+## DPoP
+
+The [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html) profile accepts ES256 with
+an embedded public EC P-256 JWK only. A proof must have `typ: dpop+jwt`, a unique
+16–128 character `jti`, exact `htm`/configured-issuer `htu`, and `iat` within sixty
+seconds. Private JWK components, unsupported critical headers, remote key URLs,
+malformed signatures and duplicate DPoP headers reject. The public-key thumbprint
+uses the RFC 7638 canonical EC members. Replay state is shared in PostgreSQL.
+
+A token request carrying a valid proof yields `token_type: DPoP`, binding both access
+and refresh tokens to that key. An authorization request (including PAR) may also
+include `dpop_jkt` to bind the code before redemption. Refresh requires the same key.
+UserInfo accepts bound tokens only with the `DPoP` authorization scheme and a fresh
+matching proof whose `ath` hashes the access token; GET and POST methods are checked.
+Introspection publishes `cnf.jkt`. A bound token cannot fall back to Bearer. The
+configured issuer fixes the external URL, independently of Host/forwarded headers.
+No server nonce or additional algorithms are supported. Other resource servers
+must implement their own proof validation; this API's resource is UserInfo.
+
+## CIBA
+
+The [CIBA Core 1.0](https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html)
+profile is **poll only** and opt-in via `ciba_enabled: true` on a confidential client.
+`POST .../ext/ciba/auth` authenticates the client and accepts `scope`,
+`login_hint=sub:<user UUID>`, a 1–32 character ASCII alphanumeric/space/hyphen
+`binding_message`, and optional `requested_expiry` (1–600 seconds, default 300).
+`acr_values`, if present, must be `urn:identity:loa:2`. Signed requests, token hints,
+push/ping, user codes and notification tokens are unsupported and rejected rather
+than trusted. Discovery describes poll mode and no user-code support.
+
+The authentication channel is this service's browser inbox, `/realms/{realm}/ciba`.
+The user opens their own inbox on the authentication device, compares the client
+and binding message with the consumption device, then approves or denies. The
+inbox and confirmation are restricted to that user and realm. Approval requires
+password plus TOTP in the server-owned session, current required-action policy,
+Origin and a single-use CSRF form. Passkey, Kerberos and broker sessions cannot be
+relabeled as password sessions to meet this policy. Users without TOTP must enroll
+before they can approve. There is no SMS, email or external push integration.
+
+The client polls the token endpoint with `grant_type=urn:openid:params:grant-type:ciba`,
+`auth_req_id`, and client authentication. This uses the device grant's shared,
+transactional pending/backoff/denial/expiry/single-use engine, with a distinct request
+kind, intended-user foreign keys and an additional password+TOTP check at redemption.
+It cannot be redeemed as a device grant. Returned ID tokens preserve subject,
+auth_time, AMR and ACR. Revoking the approving session prevents pending redemption
+and invalidates issued tokens. This inbox channel is a deliberate local profile,
+not evidence of interoperability with an external CIBA authentication system.
+
+## Token exchange
+
+The [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693.html) profile requires an operator
+allowlist: `POST /v1/realms/{realm}/exchange-permissions` takes `source_client` and
+`target_client` UUIDs. Both must be distinct confidential clients in that realm.
+DELETE the same path with `/{source}/{target}` to revoke the permission and its
+issued children. No client can authorize itself for exchange.
+
+At the token endpoint use `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`,
+`subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:access_token`,
+`audience=<target client_id>` and optional narrower `scope`. Only this server's live,
+original access token issued to the authenticating source client can be exchanged.
+The user/session, realm/client, required actions and DPoP key (when bound) must still
+be valid. External tokens, actor tokens, requested subjects, resource lists and
+other token types reject. The result is a target-client access token, without a
+refresh or ID token; `issued_token_type` identifies it. Scopes intersect the source
+grant/request and target scope policy; target defaults cannot widen the grant.
+Expiry never exceeds the source or fifteen minutes. The original user and session
+remain authoritative. Introspection is restricted to the target audience.
+
+One source token may produce one child per allowed target; replay and concurrent
+second redemption reject. Children cannot be exchanged again. Source revocation or
+refresh rotation revokes children in PostgreSQL, parent expiry caps their life,
+and permission removal revokes children. Disabling a source client makes its
+children inactive. No impersonation, cross-realm/tenant delegation or chains exist.
+This deliberately narrower profile implements the owner's approved policy.
+
+## RP-initiated logout
+
+The [RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)
+profile publishes `end_session_endpoint` at `.../logout`. Register exact HTTPS
+`post_logout_redirect_uris` separately from login redirect URIs. GET takes `client_id`,
+`id_token_hint`, optional `post_logout_redirect_uri` and `state`. The hint must verify
+under a trusted local RS256 realm key, match issuer/audience/subject, and contain
+this exact browser session's `sid`. New ID tokens include a derived, non-secret
+session identifier. Expired hints are accepted only for a still-live matching browser
+session and a signing time within a day. Older tokens without `sid` do not qualify.
+
+GET only displays confirmation. POST needs a session-bound single-use CSRF form and
+matching Origin. Approval ends the browser session and its access/refresh families,
+clears the cookie and echoes state to the registered redirect. Declining preserves
+the session. Redirect configuration is checked again at POST. No Authorization
+bearer or unauthenticated hint can end someone else's session. The confirmation
+blocks framing/caching and sends only the origin as referrer. Front/back-channel
+OIDC logout fanout and upstream-initiated logout remain unsupported; existing SAML
+SLO and broker RP logout are separately documented. There is no general logout parity
+claim or guarantee that every upstream provider's session ends.
+
+## Reproduce
+
+On macOS the existing Kerberos build also needs the MIT library configuration in
+`docs/KERBEROS.md`. With Docker PostgreSQL running and the development `.env` set:
+
+```sh
+export PATH="/opt/homebrew/opt/pkgconf/bin:/opt/homebrew/opt/krb5/bin:$PATH"
+export PKG_CONFIG_PATH="/opt/homebrew/opt/krb5/lib/pkgconfig"
+cargo build --locked --bins
+.venv/bin/python scripts/runtime_regression.py --ext
+```
+
+The harness creates/drops a disposable database and runs HTTP tests plus real
+Google Chrome code entry and approval. It never targets customer identities.
+Evidence is under `evidence/EXT-01/`. The suite uses PyJWT/cryptography as an
+independent proof/token signer and verifier, and actual Google Chrome for device
+approval. Check TASK_STATUS.json for the final task gate; no skipped test is a pass.

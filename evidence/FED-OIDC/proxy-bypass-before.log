@@ -1,0 +1,28 @@
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.80s
+     Running unittests src/main.rs (target/debug/deps/identity_api-4e7520c2e0694c4a)
+
+running 1 test
+
+running 1 test
+test federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.00s
+
+test federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy ... FAILED
+
+failures:
+
+---- federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy stdout ----
+
+thread 'federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy' (842979) panicked at crates/identity-api/src/federation_net.rs:267:9:
+federation request reached the environment proxy
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p identity-api --bin identity-api`

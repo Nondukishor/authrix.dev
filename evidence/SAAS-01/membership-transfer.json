@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-06",
+  "environment": "macOS arm64, disposable PostgreSQL 18 and local identity API",
+  "checks": {
+    "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py": "Passed all API checks, including membership transfer and foreign destination denial",
+    "cargo fmt --all -- --check": "Passed",
+    "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked": "Passed",
+    "cd web && npm run typecheck": "Passed"
+  },
+  "membership_transfer": "The active source membership is removed and the destination membership is activated in one transaction. Other memberships and role assignments are retained. Audit records the actor, source, destination and user.",
+  "test_fixture_correction": "The initial live test fixture omitted admin:users:manage at the destination, so the API correctly denied transfer. Adding that owner permission made the authorized case pass. The separate foreign destination request remains denied."
+}

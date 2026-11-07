@@ -1,0 +1,20 @@
+PASS: fixtures: xmlsec1-signed assertion accepted for the linked NameID
+PASS: fixtures: response replay, cross-transaction replay, assertion-ID replay
+PASS: fixtures: RelayState bound to initiating browser
+PASS: fixtures: tamper, untrusted/embedded keys, comment-truncation account takeover
+PASS: fixtures: XML signature wrapping variants rejected
+PASS: fixtures: optional Response-level signature verified against pinned keys (untrusted or tampered rejected)
+PASS: fixtures: audience/destination/recipient/InResponseTo/issuer/time-window/status, no auto-link
+PASS: fixtures: DTD/XXE, encoding, size cap, CBC/mixed/keyless encrypted assertions
+PASS: slo fixtures: IdP-initiated Redirect LogoutRequest ends only the matching NameID + SessionIndex; signed LogoutResponse echoes RelayState; replay refused
+PASS: slo fixtures: unsigned, untrusted, tampered, wrong destination/issuer, stale/future/expired, comment and mixed-binding LogoutRequests rejected
+PASS: slo fixtures: POST LogoutRequest with enveloped signature; wrapping/tamper/untrusted rejected; no SessionIndex ends all of that subject; NameID format respected
+PASS: slo fixtures: SP-initiated LogoutRequest with NameID/Format/SessionIndex, session ended first; Redirect and POST LogoutResponses correlated, signed and single-use
+PASS: reference: signed AuthnRequest accepted; signed assertion via HTTP-POST yields session
+PASS: reference: unlinked SAML subject gets first-broker-login, no session or auto-link
+PASS: reference: AES-256-GCM/RSA-OAEP encrypted, signed assertion decrypted and verified
+PASS: reference: Response-level and assertion signatures both verified
+PASS: reference: SP-initiated SLO with SessionIndex; front-channel POST LogoutRequest ends only the matching session; signed Redirect LogoutResponse completes
+PASS: rollover: assertions to the retiring decryption key still decrypt; metadata publishes the next signing and only the active encryption certificate
+PASS: rollover: promoted signing key works once the IdP imports metadata; removed decryption key is no longer accepted
+PASS: rollover: mismatched key/certificate configuration fails closed and is reported at startup

@@ -1,0 +1,43 @@
+[
+  {
+    "command": "cargo fmt --all -- --check",
+    "exit_code": 0
+  },
+  {
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "exit_code": 0
+  },
+  {
+    "command": "cargo test --workspace --locked authorization",
+    "exit_code": 0,
+    "summary": "6 passed: group cycles/cross-tenant parents, composite expansion/cycles, nested group N-level inheritance, cross-tenant group mappings, delegated admin bounds, local delegation cannot grant subtree"
+  },
+  {
+    "command": "cargo test --workspace --locked",
+    "exit_code": 0,
+    "summary": "23 passed (13 api, 10 domain)"
+  },
+  {
+    "command": "python3 scripts/check_oidc_routes.py",
+    "exit_code": 0
+  },
+  {
+    "command": "python3 scripts/database_regression.py",
+    "exit_code": 0
+  },
+  {
+    "command": "python3 scripts/runtime_regression.py --authz",
+    "exit_code": 0,
+    "summary": "PostgreSQL-backed: group/composite cycle rejection, tenant boundaries, nested group inheritance across a 6-level org chain, move/remove/disable revocation, effective-access listing, delegated admin bounds (reach, held permissions, composite escalation, subtree scope, non-member, cross-tenant), group-derived delegation, audit events, admin-plane separation"
+  },
+  {
+    "command": "mutation check: disabled the delegated permission-boundary check in authz.rs, rebuilt, ran --authz",
+    "exit_code": 1,
+    "summary": "suite failed as expected with 'delegation of unheld permission: expected 403, got 201'; original code restored and suite re-run green"
+  },
+  {
+    "command": "python3 scripts/runtime_regression.py --smoke|--oauth|--oidc|--tokens|--security|--mfa",
+    "exit_code": 0,
+    "summary": "all prior suites green with migration 0019 and the rewritten authorization check"
+  }
+]

@@ -1,0 +1,35 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-07",
+  "change": "Standardized visible buyer dashboard, organization/account console, and browser authentication form controls on Material UI TextField, MUI select/MenuItem, Checkbox/FormControlLabel, and Button components. Preserved form names, validation attributes, autocomplete/input modes, and existing handlers. Updated the branding-level browser assertion to account for MUI's non-native select rendering.",
+  "verification": [
+    {
+      "command": "npm run typecheck:web",
+      "result": "Passed: TypeScript completed with no errors."
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --config web/playwright.config.mjs --grep 'owner dashboard reads scoped' --reporter=line",
+      "result": "Passed: the mocked owner-dashboard flow, including MUI branding/MFA selects, branding inputs, and checkbox behavior."
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --config web/playwright.config.mjs --reporter=line",
+      "result": "Passed: 12 passed and 2 conditional live-service tests skipped."
+    },
+    {
+      "command": "docker compose up --detach --build --wait web",
+      "result": "Passed: optimized Next.js production image built; web, API, and PostgreSQL containers reported healthy."
+    },
+    {
+      "command": "curl -sS -o /dev/null -w '%{http_code}\\n' http://localhost:3000/dashboard",
+      "result": "HTTP 200 from the rebuilt dashboard route."
+    }
+  ],
+  "native_controls_remaining": [
+    "Hidden transport fields for return paths, verification keys, and plan identifiers.",
+    "Hidden PNG file input nested inside a Material UI Button because browsers require a native file picker."
+  ],
+  "known_limits": [
+    "Two conditional live-service Playwright cases were skipped by their existing test conditions.",
+    "UI-01 remains implemented_unverified because consent, required-action, broker-first-login, device/CIBA, and RP-initiated logout flows still require migration and evidence."
+  ]
+}

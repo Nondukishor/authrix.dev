@@ -1,0 +1,417 @@
+use super::*;
+use aes_gcm::{
+    Aes256Gcm, KeyInit, Nonce,
+    aead::{Aead, OsRng as AeadRng, rand_core::RngCore},
+};
+use axum::{
+    extract::Form,
+    http::header::SET_COOKIE,
+    response::{Html, IntoResponse, Redirect},
+};
+use hmac::{Hmac, Mac};
+use sha1::Sha1;
+
+type HmacSha1 = Hmac<Sha1>;
+static ROOT_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+pub(super) fn set_key(key: [u8; 32]) -> Result<(), &'static str> {
+    ROOT_KEY
+        .set(key)
+        .map_err(|_| "MFA root already initialized")
+}
+fn key() -> Result<[u8; 32], ApiError> {
+    if let Some(key) = ROOT_KEY.get() {
+        return Ok(*key);
+    }
+    let val = env::var("MFA_ENCRYPTION_KEY_HEX").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "MFA key not configured".into(),
+        )
+    })?;
+    let bytes = hex::decode(val)
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "invalid MFA key".into()))?;
+    bytes.try_into().map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "MFA key must be 32 bytes".into(),
+        )
+    })
+}
+pub(super) fn seal(seed: &[u8]) -> Result<Vec<u8>, ApiError> {
+    let cipher =
+        Aes256Gcm::new_from_slice(&key()?).map_err(|_| invalid("invalid encryption key"))?;
+    let mut nonce = [0u8; 12];
+    AeadRng.fill_bytes(&mut nonce);
+    let encrypted = cipher
+        .encrypt(Nonce::from_slice(&nonce), seed)
+        .map_err(|_| invalid("encryption failed"))?;
+    Ok([nonce.to_vec(), encrypted].concat())
+}
+pub(super) fn unseal(data: &[u8]) -> Result<Vec<u8>, ApiError> {
+    if data.len() < 28 {
+        return Err(invalid("invalid encrypted MFA secret"));
+    }
+    let cipher =
+        Aes256Gcm::new_from_slice(&key()?).map_err(|_| invalid("invalid encryption key"))?;
+    cipher
+        .decrypt(Nonce::from_slice(&data[..12]), &data[12..])
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "MFA decryption failed".into(),
+            )
+        })
+}
+fn hotp(seed: &[u8], count: u64) -> u32 {
+    let mut mac = <HmacSha1 as Mac>::new_from_slice(seed).expect("HMAC accepts key");
+    mac.update(&count.to_be_bytes());
+    let h = mac.finalize().into_bytes();
+    let offset = (h[19] & 0xf) as usize;
+    (u32::from_be_bytes([h[offset], h[offset + 1], h[offset + 2], h[offset + 3]]) & 0x7fffffff)
+        % 1_000_000
+}
+pub(super) fn matching_counter(seed: &[u8], code: &str, last: i64) -> Option<i64> {
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        / 30;
+    for c in [now.saturating_sub(1), now, now + 1] {
+        if c as i64 > last && format!("{:06}", hotp(seed, c)) == code {
+            return Some(c as i64);
+        }
+    }
+    None
+}
+pub(super) fn has_totp_query() -> &'static str {
+    "SELECT enabled FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled"
+}
+
+#[derive(Serialize)]
+pub(super) struct TotpSetup {
+    secret_base32: String,
+    message: &'static str,
+}
+pub(super) async fn totp_setup(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<TotpSetup>, ApiError> {
+    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let existing =
+        sqlx::query("SELECT 1 FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled")
+            .bind(tenant)
+            .bind(user)
+            .fetch_optional(&s.pool)
+            .await
+            .map_err(db_error)?;
+    if existing.is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            "MFA is already enabled; administrative recovery required".into(),
+        ));
+    }
+    let mut secret = [0u8; 20];
+    AeadRng.fill_bytes(&mut secret);
+    let encoded = data_encoding::BASE32_NOPAD.encode(&secret);
+    let encrypted = seal(&secret)?;
+    sqlx::query("INSERT INTO user_totp(tenant_id,user_id,seed_encrypted,enabled,last_counter) VALUES($1,$2,$3,false,-1) ON CONFLICT(tenant_id,user_id) DO UPDATE SET seed_encrypted=$3,enabled=false,last_counter=-1")
+ .bind(tenant).bind(user).bind(encrypted).execute(&s.pool).await.map_err(db_error)?;
+    // Existing sessions should be invalidated upon completion of enrollment.
+    Ok(Json(TotpSetup {
+        secret_base32: encoded,
+        message: "Add the secret to an authenticator app, then POST a current code to /v1/mfa/totp/confirm. Do not save the secret in logs.",
+    }))
+}
+#[derive(Deserialize)]
+pub(super) struct TotpCode {
+    code: String,
+}
+pub(super) async fn totp_confirm(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(q): Json<TotpCode>,
+) -> Result<StatusCode, ApiError> {
+    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row=sqlx::query("SELECT seed_encrypted,last_counter FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND NOT enabled FOR UPDATE")
+ .bind(tenant).bind(user).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(invalid("TOTP enrollment not pending"))?;
+    let encrypted: Vec<u8> = row.try_get("seed_encrypted").map_err(db_error)?;
+    let last: i64 = row.try_get("last_counter").map_err(db_error)?;
+    let counter = matching_counter(&unseal(&encrypted)?, &q.code, last)
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid code".into()))?;
+    sqlx::query(
+        "UPDATE user_totp SET enabled=true,last_counter=$3 WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(tenant)
+    .bind(user)
+    .bind(counter)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+pub(super) async fn pending(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    return_to: Option<&str>,
+    auth_version: i64,
+) -> Result<String, ApiError> {
+    pending_factor(s, tenant, user, return_to, "pwd", auth_version, None).await
+}
+/// `first_factor` is `pwd` or `kerberos`. The completed session keeps that factor instead of
+/// relabeling every authenticator prompt as a password login.
+pub(super) async fn pending_factor(
+    s: &AppState,
+    tenant: Uuid,
+    user: Uuid,
+    return_to: Option<&str>,
+    first_factor: &str,
+    auth_version: i64,
+    source: Option<&[u8]>,
+) -> Result<String, ApiError> {
+    if !matches!(first_factor, "pwd" | "kerberos") {
+        return Err(invalid("invalid first factor"));
+    }
+    let token = format!(
+        "{}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let result = sqlx::query(
+        "INSERT INTO mfa_pending(token_hash,tenant_id,user_id,return_to,first_factor,auth_version,source_session_hash) SELECT $1,$2,$3,$4,$5,$6,$7 FROM users WHERE tenant_id=$2 AND id=$3 AND enabled AND auth_version=$6",
+    )
+    .bind(Sha256::digest(token.as_bytes()).to_vec())
+    .bind(tenant)
+    .bind(user)
+    .bind(return_to)
+    .bind(first_factor)
+    .bind(auth_version)
+    .bind(source)
+    .execute(&s.pool)
+    .await
+    .map_err(db_error)?;
+    if result.rows_affected() != 1 {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "authentication state changed; sign in again".into(),
+        ));
+    }
+    Ok(token)
+}
+async fn verify(
+    s: &AppState,
+    token: &str,
+    code: &str,
+    source: Option<&[u8]>,
+) -> Result<(Uuid, Uuid, Option<String>, String, i64, bool), ApiError> {
+    if token.len() != 96 {
+        return Err((StatusCode::UNAUTHORIZED, "invalid challenge".into()));
+    }
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row=sqlx::query("SELECT p.tenant_id,p.user_id,p.return_to,p.attempts,p.first_factor,p.auth_version,p.source_session_hash IS NOT NULL AS step_up FROM mfa_pending p JOIN users u ON u.tenant_id=p.tenant_id AND u.id=p.user_id AND u.enabled AND u.auth_version=p.auth_version WHERE p.token_hash=$1 AND p.expires_at>now() AND (p.source_session_hash IS NULL OR (p.source_session_hash=$2 AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=$2 AND ss.tenant_id=p.tenant_id AND ss.user_id=p.user_id AND ss.expires_at>now()))) FOR UPDATE OF p")
+ .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(source).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"challenge expired".into()))?;
+    let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let attempts: i32 = row.try_get("attempts").map_err(db_error)?;
+    if attempts >= 5 {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "challenge locked".into()));
+    }
+    let totp=sqlx::query("SELECT seed_encrypted,last_counter FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled FOR UPDATE")
+ .bind(tenant).bind(user).fetch_one(&mut *tx).await.map_err(db_error)?;
+    let encrypted: Vec<u8> = totp.try_get("seed_encrypted").map_err(db_error)?;
+    let last: i64 = totp.try_get("last_counter").map_err(db_error)?;
+    let matching = matching_counter(&unseal(&encrypted)?, code, last);
+    if matching.is_none() {
+        sqlx::query("UPDATE mfa_pending SET attempts=attempts+1 WHERE token_hash=$1")
+            .bind(Sha256::digest(token.as_bytes()).to_vec())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        return Err((StatusCode::UNAUTHORIZED, "invalid code".into()));
+    }
+    sqlx::query("UPDATE user_totp SET last_counter=$3 WHERE tenant_id=$1 AND user_id=$2")
+        .bind(tenant)
+        .bind(user)
+        .bind(matching)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("DELETE FROM mfa_pending WHERE token_hash=$1")
+        .bind(Sha256::digest(token.as_bytes()).to_vec())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let ret: Option<String> = row.try_get("return_to").map_err(db_error)?;
+    let factor: String = row.try_get("first_factor").map_err(db_error)?;
+    let auth_version: i64 = row.try_get("auth_version").map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok((
+        tenant,
+        user,
+        ret,
+        factor,
+        auth_version,
+        row.try_get("step_up").map_err(db_error)?,
+    ))
+}
+fn completed_assurance(first_factor: &str) -> assurance::Assurance {
+    if first_factor == "kerberos" {
+        assurance::Assurance::kerberos_totp()
+    } else {
+        assurance::Assurance::password_totp()
+    }
+}
+#[derive(Deserialize)]
+pub(super) struct VerifyMfa {
+    challenge: String,
+    code: String,
+}
+pub(super) async fn login_mfa(
+    State(s): State<Shared>,
+    Json(q): Json<VerifyMfa>,
+) -> Result<Json<LoginResult>, ApiError> {
+    let (tenant, user, _, factor, auth_version, _) =
+        verify(&s, &q.challenge, &q.code, None).await?;
+    let token = issue_session(
+        &s,
+        tenant,
+        user,
+        &completed_assurance(&factor),
+        auth_version,
+    )
+    .await?;
+    let expires_in = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
+    Ok(Json(LoginResult {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in: expires_in as u64,
+    }))
+}
+pub(super) async fn mfa_page() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html><head><meta charset='utf-8'></head><body><h1>Verification code</h1><form method='post' action='/browser/mfa'><input name='code' inputmode='numeric' maxlength='6' required><button>Verify</button></form></body></html>",
+    )
+}
+#[derive(Deserialize)]
+pub(super) struct BrowserMfa {
+    code: String,
+}
+pub(super) async fn browser_mfa(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<BrowserMfa>,
+) -> Result<impl IntoResponse, ApiError> {
+    if !browser::origin_ok(&headers) {
+        return Err((StatusCode::FORBIDDEN, "invalid request origin".into()));
+    }
+    let challenge = browser::cookie_value(&headers, "identity_mfa")
+        .ok_or((StatusCode::UNAUTHORIZED, "missing challenge".into()))?;
+    let source = browser::cookie_value(&headers, "identity_session")
+        .map(|token| Sha256::digest(token.as_bytes()).to_vec());
+    let (tenant, user, return_to, factor, auth_version, step_up) =
+        verify(&s, &challenge, &q.code, source.as_deref()).await?;
+    let ret = return_to.ok_or(invalid("browser challenge missing redirect"))?;
+    if !browser::valid_return(&ret) {
+        return Err(invalid("unsafe return URL"));
+    }
+    let token = issue_browser_session_with_source(
+        &s,
+        tenant,
+        user,
+        &completed_assurance(&factor),
+        auth_version,
+        source.as_deref().filter(|_| step_up),
+        &headers,
+    )
+    .await?;
+    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
+    let secure = if browser::secure_cookie() {
+        "; Secure"
+    } else {
+        ""
+    };
+    let mut response = Redirect::to(&ret).into_response();
+    response.headers_mut().append(
+        SET_COOKIE,
+        format!(
+            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+        )
+        .parse()
+        .map_err(|_| invalid("cookie"))?,
+    );
+    response.headers_mut().append(
+        SET_COOKIE,
+        format!("identity_mfa=; Path=/browser/mfa; HttpOnly; SameSite=Strict; Max-Age=0{secure}")
+            .parse()
+            .map_err(|_| invalid("cookie"))?,
+    );
+    Ok(response)
+}
+/// Step-up supersedes the browser's lower-assurance session for the same user: upstream
+/// logout bindings move to the new session and the old one stops working immediately.
+pub(super) async fn retire_stepped_up(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    user: Uuid,
+    old: &[u8],
+    current: &str,
+) -> Result<(), ApiError> {
+    let new: Vec<u8> = Sha256::digest(current.as_bytes()).to_vec();
+    let owned = sqlx::query(
+        "SELECT 1 FROM user_sessions WHERE token_hash=$1 AND tenant_id=$2 AND user_id=$3 AND expires_at>clock_timestamp() FOR UPDATE",
+    )
+    .bind(old)
+    .bind(tenant)
+    .bind(user)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_error)?
+    .is_some();
+    if !owned {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "step-up session expired or revoked".into(),
+        ));
+    }
+    for statement in [
+        "UPDATE federation_oidc_sessions SET session_hash=$2 WHERE session_hash=$1",
+        "UPDATE federation_saml_sessions SET session_hash=$2 WHERE session_hash=$1",
+    ] {
+        sqlx::query(statement)
+            .bind(old)
+            .bind(&new)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error)?;
+    }
+    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
+        .bind(old)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rfc4226_test_vectors() {
+        let secret = b"12345678901234567890";
+        assert_eq!(hotp(secret, 0), 755224);
+        assert_eq!(hotp(secret, 1), 287082);
+        assert_eq!(hotp(secret, 2), 359152);
+    }
+}

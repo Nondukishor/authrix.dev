@@ -1,0 +1,3 @@
+Running /tmp/identity_console_visual.py
+PASS: desktop and mobile account/admin consoles, section navigation, organization selection, user detail, no horizontal overflow
+Exit code: 0

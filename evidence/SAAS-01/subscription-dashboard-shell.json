@@ -1,0 +1,30 @@
+{
+  "date": "2026-11-06",
+  "environment": "Darwin arm64, Node 22.23.2, Next.js 16.4.5, Chrome via Playwright",
+  "checks": [
+    {
+      "command": "cd web && npm run typecheck",
+      "result": "Passed"
+    },
+    {
+      "command": "cd web && npm run build -- --webpack",
+      "result": "Passed. The default Turbopack build failed at its CSS worker port bind with EPERM, including on retry."
+    },
+    {
+      "command": "cd web && WEB_TEST_PORT=3147 npx playwright test",
+      "result": "7 passed, 1 failed. The pre-existing Swagger proxy test reached /swagger-ui/ without rendering #swagger-ui. Both dashboard tests passed against mocked same-origin endpoints."
+    },
+    {
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "result": "Failed because the Docker daemon socket was missing. Disposable database and live buyer API checks remain pending."
+    }
+  ],
+  "dashboard_coverage": [
+    "Home displays plan and usage data and application registration progress from the realm application list",
+    "Skip link moves keyboard focus to main content",
+    "Navigation collapses, filters by section name, and preserves the chosen section on reload",
+    "No document-level horizontal overflow at 375, 768, 1024, and 1440 CSS pixels",
+    "Summary HTTP 403 suppresses owner application and plan forms even on direct links",
+    "Scopes HTTP 401 shows the sign-in path"
+  ]
+}

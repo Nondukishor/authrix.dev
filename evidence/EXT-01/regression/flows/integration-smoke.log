@@ -1,0 +1,13 @@
+PASS: required actions: UPDATE_PASSWORD diverts authorize, Origin/CSRF/single-use/mismatch negatives, completion ends other sessions, then grant
+PASS: required actions: assigned after issuance blocks code exchange and refresh; UPDATE_PROFILE validates input
+PASS: realm policy: terms required; decline signs out, accept recorded
+PASS: conditional OTP: role via ancestor group and composite triggers CONFIGURE_TOTP, wrong code refused, then step-up to loa2
+PASS: conditional OTP: required applies to all users; conditional only to enrolled users
+PASS: verify email: realm policy, profile first, mailed single-use link, Origin/format/unknown/reuse negatives, then grant
+PASS: verify email: link bound to the address it was sent to; addresses unique per tenant (case-insensitive)
+PASS: recovery: realm opt-in, uniform response, per-account throttle, Origin/mismatch/weak/reuse negatives, sessions revoked
+PASS: recovery: case-insensitive email lookup, expired link refused, tenant-scoped lookup
+PASS: first-broker-login: link-only provider, proof by password, Origin/cookie/wrong-password/reuse/duplicate negatives, broker session kept
+PASS: first-broker-login: TOTP-enrolled account requires its code to link
+PASS: first-broker-login: five failed proofs lock the context; cancel discards it
+PASS: first-broker-login: create_or_link creates only non-colliding accounts, email stays unverified and realm policy applies

@@ -1,0 +1,117 @@
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1
+    container_name: stalwart
+    init: true
+    restart: unless-stopped
+    environment:
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
+    ports:
+      # This development server is intentionally reachable only from this host.
+      - "127.0.0.1:25:25"
+      - "127.0.0.1:465:465"
+      - "127.0.0.1:993:993"
+      - "127.0.0.1:995:995"
+      - "127.0.0.1:4190:4190"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+      - ./tls:/etc/stalwart/tls:ro
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: identity
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - identity_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U identity -d identity"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  identity-saas:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      RUST_LOG: info
+      LISTEN_ADDR: 127.0.0.1:8081
+      DATABASE_URL: postgres://identity:${POSTGRES_PASSWORD}@postgres:5432/identity_app
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?Set ADMIN_API_TOKEN}
+      BROWSER_ORIGIN: ${BROWSER_ORIGIN:-http://localhost:3000}
+      BROWSER_ORIGINS: ${BROWSER_ORIGINS:-}
+      # Set only when the ingress overwrites this header with the actual client IP.
+      TRUSTED_CLIENT_IP_HEADER: ${TRUSTED_CLIENT_IP_HEADER:-}
+      ALLOW_INSECURE_BROWSER_COOKIES: ${ALLOW_INSECURE_BROWSER_COOKIES:-true}
+      OIDC_ISSUER_BASE: ${OIDC_ISSUER_BASE:?Set OIDC_ISSUER_BASE}
+      OIDC_KEY_ENCRYPTION_KEY_HEX: ${OIDC_KEY_ENCRYPTION_KEY_HEX:?Set OIDC_KEY_ENCRYPTION_KEY_HEX}
+      MFA_ENCRYPTION_KEY_HEX: ${MFA_ENCRYPTION_KEY_HEX:?Set MFA_ENCRYPTION_KEY_HEX}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-http://localhost:3000}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_CA_CERT_PATH: ${SMTP_CA_CERT_PATH:-}
+      MAILTRAP_TOKEN: ${MAILTRAP_TOKEN:-}
+      SELF_SIGNUP_REALM: ${SELF_SIGNUP_REALM:-}
+      SMTP_FROM: ${SMTP_FROM:-hello@labonyadhara.com}
+      # Paid checkout is deliberately disabled until sandbox verification and
+      # server-side entitlements are complete. Never enable this in production early.
+      PADDLE_CHECKOUT_ENABLED: ${PADDLE_CHECKOUT_ENABLED:-false}
+      PADDLE_ENVIRONMENT: ${PADDLE_ENVIRONMENT:-sandbox}
+      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
+      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
+      PADDLE_PRICE_ID_ESSENTIALS: ${PADDLE_PRICE_ID_ESSENTIALS:-}
+      PADDLE_PRICE_ID_PROFESSIONAL: ${PADDLE_PRICE_ID_PROFESSIONAL:-}
+      PADDLE_CHECKOUT_HOST: ${PADDLE_CHECKOUT_HOST:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stalwart:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+    volumes:
+      - ./tls:/tmp/identity-tls:ro
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      IDENTITY_API_ORIGIN: http://identity-saas:8080
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      identity-saas:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  stalwart-etc:
+  stalwart-data:
+  identity_pgdata:

@@ -1,0 +1,16 @@
+{
+  "recorded_at": "2026-11-06",
+  "defect": "BrowserForm used fetch redirect=manual for browser endpoints. A successful same-origin HTTP 303 was hidden from JavaScript and presented as a generic request failure.",
+  "server_evidence": {
+    "verification_post": "HTTP 303",
+    "owner_state": "email verified"
+  },
+  "fix": "Follow same-origin redirects, reject an unexpected final origin, and navigate the top-level browser page to the verified final URL.",
+  "verification": [
+    "npm --prefix web run typecheck passed",
+    "npm --prefix web run build passed",
+    "rebuilt Docker web service is healthy",
+    "GET /browser/verify-email with a syntactically valid placeholder key returned HTTP 200"
+  ],
+  "scope": "The fix applies to login, signup, reset, verification, MFA, and other BrowserForm submissions."
+}

@@ -1,0 +1,25 @@
+{
+    "cSpell.words": [
+        "chrono",
+        "clippy",
+        "dalek",
+        "flate",
+        "getrandom",
+        "hexdigit",
+        "hmac",
+        "jsonwebtoken",
+        "libxmlsec",
+        "maxlength",
+        "nosniff",
+        "reqwest",
+        "roxmltree",
+        "rustls",
+        "serde",
+        "serialisation",
+        "sqlx",
+        "totp",
+        "urlencoding",
+        "webauthn",
+        "xmlsec"
+    ]
+}

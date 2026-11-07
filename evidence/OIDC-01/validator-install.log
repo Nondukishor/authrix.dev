@@ -1,0 +1,19 @@
+Collecting PyJWT==2.10.1 (from PyJWT[crypto]==2.10.1)
+  Downloading PyJWT-2.10.1-py3-none-any.whl.metadata (4.0 kB)
+Collecting cryptography>=3.4.0 (from PyJWT[crypto]==2.10.1)
+  Downloading cryptography-50.0.2-cp311-abi3-macosx_11_0_arm64.whl.metadata (4.4 kB)
+Collecting cffi>=2.0.0 (from cryptography>=3.4.0->PyJWT[crypto]==2.10.1)
+  Downloading cffi-2.1.1-cp314-cp314-macosx_11_0_arm64.whl.metadata (2.5 kB)
+Collecting pycparser (from cffi>=2.0.0->cryptography>=3.4.0->PyJWT[crypto]==2.10.1)
+  Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+Downloading PyJWT-2.10.1-py3-none-any.whl (22 kB)
+Downloading cryptography-50.0.2-cp311-abi3-macosx_11_0_arm64.whl (3.9 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.9/3.9 MB 679.7 kB/s  0:00:05
+Downloading cffi-2.1.1-cp314-cp314-macosx_11_0_arm64.whl (184 kB)
+Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Installing collected packages: PyJWT, pycparser, cffi, cryptography
+
+Successfully installed PyJWT-2.10.1 cffi-2.1.1 cryptography-50.0.2 pycparser-3.12
+
+[notice] A new release of pip is available: 26.1.2 -> 26.2.2
+[notice] To update, run: /private/tmp/identity-protocol-venv/bin/python -m pip install --upgrade pip

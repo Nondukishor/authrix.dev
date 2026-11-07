@@ -1,0 +1,25 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-07",
+  "change": "Replace the desktop Hide menu control with a signed-in profile avatar linked to account settings, keep the desktop sidebar permanently visible, and use a navigation toggle only on narrow screens.",
+  "verification": [
+    {
+      "command": "npm run typecheck:web",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --config web/playwright.config.mjs --grep 'owner dashboard reads scoped' --reporter=line",
+      "result": "passed; 1 test passed, including the account profile destination, absence of Hide menu, desktop navigation visibility, and responsive navigation behavior"
+    },
+    {
+      "command": "docker compose build web && docker compose up --detach --no-deps --wait web",
+      "result": "passed; web image rebuilt and service reported healthy"
+    }
+  ],
+  "live_browser": {
+    "result": "The refreshed dashboard route showed the protected sign-in screen with no sidebar because the browser session had expired. This confirms signed-out navigation remains hidden.",
+    "limitation": "The live profile avatar could not be inspected without an authenticated browser session; its destination and visibility are covered by the focused Playwright test."
+  },
+  "status": "implemented_unverified",
+  "remaining_ui01_scope": "Consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout screens still need migration and evidence."
+}

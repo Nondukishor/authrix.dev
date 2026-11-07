@@ -1,0 +1,1 @@
+PASS: OpenBao unwraps both roots, tamper and exposure attempts fail closed, and retention keeps its margin

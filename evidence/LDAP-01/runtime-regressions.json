@@ -1,0 +1,45 @@
+{
+  "timestamp": "2026-10-27T16:23:44.828379+00:00",
+  "results": [
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --smoke",
+      "exit_code": 0,
+      "log": "runtime-smoke-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --oauth",
+      "exit_code": 0,
+      "log": "runtime-oauth-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --oidc",
+      "exit_code": 0,
+      "log": "runtime-oidc-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --tokens",
+      "exit_code": 0,
+      "log": "runtime-tokens-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --security",
+      "exit_code": 0,
+      "log": "runtime-security-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --authz",
+      "exit_code": 0,
+      "log": "runtime-authz-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --mfa",
+      "exit_code": 0,
+      "log": "runtime-mfa-final.log"
+    },
+    {
+      "command": "/private/tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --fed",
+      "exit_code": 0,
+      "log": "runtime-fed-final.log"
+    }
+  ]
+}

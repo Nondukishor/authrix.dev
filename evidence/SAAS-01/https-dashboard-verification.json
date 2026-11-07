@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-06",
+  "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+  "environment": "macOS arm64, disposable PostgreSQL 18 and Rust API, Chrome, and a temporary loopback HTTPS Next.js server",
+  "result": "Passed live API regression, nine general browser tests, and the dedicated HTTPS browser test",
+  "https_case": "A disposable secure browser session opened Applications, started the public-client test, approved real consent, exchanged the authorization code with S256 PKCE, called UserInfo, and revoked the test grant. The callback removed the query string.",
+  "test_tls": "Certificate trust errors are ignored only in the explicit loopback test harness using a generated disposable certificate. The application requires an exact HTTPS callback.",
+  "remaining": "Organization lifecycle and team governance, later delivery phases, and broader SAAS-01 acceptance",
+  "docker": {
+    "command": "docker compose build identity-saas web",
+    "result": "Both images built successfully",
+    "images": [
+      "identity-identity-saas:latest",
+      "identity-web:latest"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+PASS: device default deny, public/confidential auth, pending/backoff, consent/CSRF, Chrome login+code entry+approval, signed ID token, refresh/revoke, expiry/replay/concurrency, session revocation, required action and lookup throttle
+PASS: PAR public/confidential Basic+POST auth, protected consent scopes, login, state, PKCE, token, expiry, replay, concurrency, denial, cross-client/realm/session and policy-change negatives
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/advanced_ext_regression.py", line 312, in <module>
+    main()
+    ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/advanced_ext_regression.py", line 303, in main
+    dpop_tests(f)
+    ~~~~~~~~~~^^^
+  File "/Users/nipu/Desktop/identity/scripts/advanced_ext_regression.py", line 95, in dpop_tests
+    expect(f.tokens(client, data), 400, 'bound code missing DPoP')
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/advanced_ext_regression.py", line 25, in expect
+    return _expect(response, status, label)
+  File "/Users/nipu/Desktop/identity/scripts/mfa_regression.py", line 61, in expect
+    assert response[0] == status, f'{label}: expected {status}, got {response[0]}'
+           ^^^^^^^^^^^^^^^^^^^^^
+AssertionError: bound code missing DPoP: expected 400, got 200

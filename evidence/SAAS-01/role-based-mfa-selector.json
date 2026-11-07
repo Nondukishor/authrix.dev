@@ -1,0 +1,69 @@
+{
+  "task": "SAAS-01",
+  "change": "Tenant-authorized role listing and role-based MFA policy controls in the buyer dashboard",
+  "verified_at": "2026-11-06",
+  "environment": {
+    "os": "macOS",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "node": "v22.23.2",
+    "npm": "10.9.8",
+    "database": "Disposable local PostgreSQL cluster created and removed by environment_regression.py",
+    "browser": "Playwright Chrome headless"
+  },
+  "checks": [
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "identity-api built successfully"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "62 identity-api tests and 1 reference IdP test passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo clippy -p identity-api --locked -- -D warnings",
+      "exit_code": 0,
+      "summary": "Clippy passed without warnings"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "summary": "Rust formatting passed"
+    },
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "TypeScript check passed"
+    },
+    {
+      "command": "npm run build:web",
+      "exit_code": 0,
+      "summary": "Next.js production build passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "summary": "Disposable API regressions passed, 9 browser tests passed, 1 HTTPS-only test was correctly skipped in the regular run and then passed separately over HTTPS"
+    }
+  ],
+  "security_cases": {
+    "authorized_role_listing": "passed",
+    "unauthorized_user_denied": "passed",
+    "foreign_tenant_session_denied": "passed",
+    "foreign_roles_not_listed": "passed",
+    "foreign_role_policy_update_rejected": "passed",
+    "role_policy_persisted_and_audited": "passed",
+    "role_selection_requires_at_least_one_valid_role": "passed"
+  },
+  "verification_notes": [
+    "An initial Cargo build without PKG_CONFIG_PATH failed in the pre-existing libgssapi dependency; the repository's documented Kerberos pkg-config path resolved it.",
+    "An initial browser run reused the unrelated service on port 3000; subsequent browser runs used isolated ports or the disposable environment regression harness.",
+    "The browser check exposed cancellation handling that treated an aborted development-mode settings read as an API failure. Intentional AbortError cleanup is now ignored; other failures remain visible."
+  ],
+  "remaining_scope": [
+    "SAAS-01 acceptance remains incomplete and the task remains implemented_unverified.",
+    "Provider connection configuration, custom domains, billing and entitlement enforcement, and broader onboarding acceptance remain open."
+  ]
+}

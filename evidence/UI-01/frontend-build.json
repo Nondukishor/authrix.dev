@@ -1,0 +1,48 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-05",
+  "environment": {
+    "os": "macOS",
+    "node": "v22.23.2",
+    "npm": "10.9.8",
+    "rust": "1.99.1",
+    "postgresql": "17.11",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "tailwindcss": "4.3.4",
+    "typescript": "5.9.3"
+  },
+  "checks": [
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "TypeScript check passed."
+    },
+    {
+      "command": "npm run build:web",
+      "exit_code": 0,
+      "summary": "Next.js production build passed after adding plans, owner signup preview, and dashboard routes."
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "summary": "Rust formatting check passed."
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "56 identity-api tests and the reference IdP test passed."
+    },
+    {
+      "command": "python3 scripts/check_oidc_routes.py",
+      "exit_code": 0,
+      "summary": "OIDC route consistency check passed."
+    },
+    {
+      "command": "npm run test:web",
+      "exit_code": 0,
+      "passed": 6,
+      "summary": "All six Playwright regressions passed, including plan-to-dashboard flow, mismatched-password feedback, non-persistence checks, and mobile plans layout."
+    }
+  ]
+}

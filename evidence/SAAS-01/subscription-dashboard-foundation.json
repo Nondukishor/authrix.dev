@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-06",
+  "scope": "Auth0-inspired buyer dashboard foundation",
+  "environment": "macOS host; local Docker daemon unavailable",
+  "verified": [
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo check -p identity-api --locked",
+      "result": "passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked buyer::tests::accepts_exact_https_redirects_only",
+      "result": "passed: HTTPS accepted; HTTP, wildcard, and fragment redirects rejected"
+    },
+    {
+      "command": "npm run typecheck --prefix web",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=3101 npm exec playwright test -- --grep 'owner dashboard reads'",
+      "result": "passed: browser dashboard renders tenant-scoped organization/user data and buyer metrics from mocked same-origin APIs"
+    }
+  ],
+  "not_verified": [
+    "Docker build and migration/runtime tests: docker daemon socket /Users/nipu/.docker/run/docker.sock was unavailable.",
+    "Real PostgreSQL migration, owner-permission positive/negative cases, cross-tenant API denial, plan request audit attribution, refresh MAU write, and live application creation need a disposable database runtime.",
+    "The full existing browser suite had two unrelated local-service failures: Swagger UI did not render through the pre-existing proxy endpoint, and its former dashboard expectation needed updating. The focused dashboard regression passes."
+  ],
+  "security": {
+    "implemented": [
+      "browser-session caller and exact realm/tenant binding",
+      "explicit workspace-owner permissions",
+      "exact HTTPS redirect validation",
+      "one-time confidential secret response",
+      "append-only audit events for plan and application mutations",
+      "MAU deduplication by tenant, identity, and UTC calendar month"
+    ],
+    "not_claimed": [
+      "billing or payment collection",
+      "plan entitlement enforcement",
+      "production readiness"
+    ]
+  }
+}

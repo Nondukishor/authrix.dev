@@ -1,0 +1,837 @@
+{
+  "pin": {
+    "product": "Keycloak",
+    "version": "26.4.2",
+    "git_tag": "26.4.2",
+    "git_commit": "60dc235ca35db219c25f4ae601d5b91a9a7d31ee",
+    "image": "quay.io/keycloak/keycloak:26.4.2",
+    "image_digest": "sha256:3617b09bb4b7510a8d8d9b9fc5707399e2d70688dbcc2f8fb013a144829be1b9",
+    "image_created": "2025-10-23T07:02:18Z",
+    "feature_source": "common/src/main/java/org/keycloak/common/Profile.java at tag 26.4.2",
+    "observed": "2026-11-02",
+    "claim": "Written behavior reference only. Not a runtime package, container, Keycloak replacement, admin-API clone, or protocol certification."
+  },
+  "rows": [
+    {
+      "id": "feature.AUTHORIZATION",
+      "area": "server-feature",
+      "keycloak": "Authorization Service",
+      "kc_key": "AUTHORIZATION",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets."
+    },
+    {
+      "id": "feature.ACCOUNT_API",
+      "area": "server-feature",
+      "keycloak": "Account Management REST API",
+      "kc_key": "ACCOUNT_API",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "There is no Account Management REST API. The account console is a separate local page."
+    },
+    {
+      "id": "feature.ACCOUNT_V3",
+      "area": "server-feature",
+      "keycloak": "Account Console version 3",
+      "kc_key": "ACCOUNT_V3",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The account pages are this server's own shell. They are not Account Console version 3."
+    },
+    {
+      "id": "feature.ADMIN_FINE_GRAINED_AUTHZ",
+      "area": "server-feature",
+      "keycloak": "Fine-Grained Admin Permissions",
+      "kc_key": "ADMIN_FINE_GRAINED_AUTHZ",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."
+    },
+    {
+      "id": "feature.ADMIN_FINE_GRAINED_AUTHZ_V2",
+      "area": "server-feature",
+      "keycloak": "Fine-Grained Admin Permissions version 2",
+      "kc_key": "ADMIN_FINE_GRAINED_AUTHZ_V2",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/ADMIN-01/regressions.json"
+      ],
+      "difference": "Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI."
+    },
+    {
+      "id": "feature.ADMIN_API",
+      "area": "server-feature",
+      "keycloak": "Admin API",
+      "kc_key": "ADMIN_API",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer."
+    },
+    {
+      "id": "feature.ADMIN_V2",
+      "area": "server-feature",
+      "keycloak": "New Admin Console",
+      "kc_key": "ADMIN_V2",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The admin console is this server's own shell. It is not the Keycloak admin console."
+    },
+    {
+      "id": "feature.LOGIN_V2",
+      "area": "server-feature",
+      "keycloak": "New Login Theme",
+      "kc_key": "LOGIN_V2",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+    },
+    {
+      "id": "feature.LOGIN_V1",
+      "area": "server-feature",
+      "keycloak": "Legacy Login Theme",
+      "kc_key": "LOGIN_V1",
+      "kc_type": "DEPRECATED",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+    },
+    {
+      "id": "feature.QUICK_THEME",
+      "area": "server-feature",
+      "keycloak": "WYSIWYG theme configuration tool",
+      "kc_key": "QUICK_THEME",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.DOCKER",
+      "area": "server-feature",
+      "keycloak": "Docker Registry protocol",
+      "kc_key": "DOCKER",
+      "kc_type": "DISABLED_BY_DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.IMPERSONATION",
+      "area": "server-feature",
+      "keycloak": "Ability for admins to impersonate users",
+      "kc_key": "IMPERSONATION",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Token exchange refuses impersonation. An administrator cannot sign in as another user."
+    },
+    {
+      "id": "feature.SCRIPTS",
+      "area": "server-feature",
+      "keycloak": "Write custom authenticators using JavaScript",
+      "kc_key": "SCRIPTS",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected."
+    },
+    {
+      "id": "feature.TOKEN_EXCHANGE",
+      "area": "server-feature",
+      "keycloak": "Token Exchange Service",
+      "kc_key": "TOKEN_EXCHANGE",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile."
+    },
+    {
+      "id": "feature.TOKEN_EXCHANGE_STANDARD_V2",
+      "area": "server-feature",
+      "keycloak": "Standard Token Exchange version 2",
+      "kc_key": "TOKEN_EXCHANGE_STANDARD_V2",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/EXT-01/regressions.json"
+      ],
+      "difference": "Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain."
+    },
+    {
+      "id": "feature.TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2",
+      "area": "server-feature",
+      "keycloak": "External to Internal Token Exchange version 2",
+      "kc_key": "TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.WEB_AUTHN",
+      "area": "server-feature",
+      "keycloak": "W3C Web Authentication (WebAuthn)",
+      "kc_key": "WEB_AUTHN",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/MFA-01/regressions.json"
+      ],
+      "difference": "WebAuthn registration and assertion were tested locally with a software authenticator. A Keycloak WebAuthn ceremony was not part of the suite."
+    },
+    {
+      "id": "feature.CLIENT_POLICIES",
+      "area": "server-feature",
+      "keycloak": "Client configuration policies",
+      "kc_key": "CLIENT_POLICIES",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "A scope can require a role. That is not Keycloak client policies, executors, or profiles."
+    },
+    {
+      "id": "feature.CIBA",
+      "area": "server-feature",
+      "keycloak": "OpenID Connect Client Initiated Backchannel Authentication (CIBA)",
+      "kc_key": "CIBA",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/EXT-01/regressions.json"
+      ],
+      "difference": "CIBA is poll-only. The user approves in this server's browser with password and TOTP. There is no ping or push backchannel."
+    },
+    {
+      "id": "feature.PAR",
+      "area": "server-feature",
+      "keycloak": "OAuth 2.0 Pushed Authorization Requests (PAR)",
+      "kc_key": "PAR",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/EXT-01/regressions.json"
+      ],
+      "difference": "PAR stores the authorize request for a confidential client. Request-object JWTs and remote request URIs are rejected."
+    },
+    {
+      "id": "feature.DYNAMIC_SCOPES",
+      "area": "server-feature",
+      "keycloak": "Dynamic OAuth 2.0 scopes",
+      "kc_key": "DYNAMIC_SCOPES",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.CLIENT_SECRET_ROTATION",
+      "area": "server-feature",
+      "keycloak": "Client Secret Rotation",
+      "kc_key": "CLIENT_SECRET_ROTATION",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "A confidential client secret is returned once at registration. There is no scheduled secret rotation."
+    },
+    {
+      "id": "feature.STEP_UP_AUTHENTICATION",
+      "area": "server-feature",
+      "keycloak": "Step-up Authentication",
+      "kc_key": "STEP_UP_AUTHENTICATION",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/MFA-01/regressions.json"
+      ],
+      "difference": "Step-up raises ACR to loa:2 with an enrolled factor and, in the browser, retires that browser's lower-assurance session. Keycloak's step-up condition API is not implemented."
+    },
+    {
+      "id": "feature.CLIENT_AUTH_FEDERATED",
+      "area": "server-feature",
+      "keycloak": "Authenticates client based on assertions issued by identity provider",
+      "kc_key": "CLIENT_AUTH_FEDERATED",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."
+    },
+    {
+      "id": "feature.SPIFFE",
+      "area": "server-feature",
+      "keycloak": "SPIFFE trust relationship provider",
+      "kc_key": "SPIFFE",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.KUBERNETES_SERVICE_ACCOUNTS",
+      "area": "server-feature",
+      "keycloak": "Kubernetes service accounts trust relationship provider",
+      "kc_key": "KUBERNETES_SERVICE_ACCOUNTS",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.KERBEROS",
+      "area": "server-feature",
+      "keycloak": "Kerberos",
+      "kc_key": "KERBEROS",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/KERB-01/regressions.json"
+      ],
+      "difference": "SPNEGO is accepted with MIT GSSAPI against a disposable MIT KDC. It is not Keycloak's Kerberos user federation, and a domain-joined browser was not tested."
+    },
+    {
+      "id": "feature.RECOVERY_CODES",
+      "area": "server-feature",
+      "keycloak": "Recovery codes",
+      "kc_key": "RECOVERY_CODES",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.UPDATE_EMAIL",
+      "area": "server-feature",
+      "keycloak": "Update Email Action",
+      "kc_key": "UPDATE_EMAIL",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The profile form can store an email address. It does not use Keycloak's pending-email verification action."
+    },
+    {
+      "id": "feature.FIPS",
+      "area": "server-feature",
+      "keycloak": "FIPS 140-2 mode",
+      "kc_key": "FIPS",
+      "kc_type": "DISABLED_BY_DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.DPOP",
+      "area": "server-feature",
+      "keycloak": "OAuth 2.0 Demonstrating Proof-of-Possession at the Application Layer",
+      "kc_key": "DPOP",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/EXT-01/regressions.json"
+      ],
+      "difference": "DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included."
+    },
+    {
+      "id": "feature.DEVICE_FLOW",
+      "area": "server-feature",
+      "keycloak": "OAuth 2.0 Device Authorization Grant",
+      "kc_key": "DEVICE_FLOW",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/EXT-01/regressions.json"
+      ],
+      "difference": "Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page."
+    },
+    {
+      "id": "feature.TRANSIENT_USERS",
+      "area": "server-feature",
+      "keycloak": "Transient users for brokering",
+      "kc_key": "TRANSIENT_USERS",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."
+    },
+    {
+      "id": "feature.MULTI_SITE",
+      "area": "server-feature",
+      "keycloak": "Multi-site support",
+      "kc_key": "MULTI_SITE",
+      "kc_type": "DISABLED_BY_DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented."
+    },
+    {
+      "id": "feature.CLUSTERLESS",
+      "area": "server-feature",
+      "keycloak": "Store all session data, work cache and login failure data in an external Infinispan cluster.",
+      "kc_key": "CLUSTERLESS",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.CLIENT_TYPES",
+      "area": "server-feature",
+      "keycloak": "Client Types",
+      "kc_key": "CLIENT_TYPES",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.HOSTNAME_V2",
+      "area": "server-feature",
+      "keycloak": "Hostname Options V2",
+      "kc_key": "HOSTNAME_V2",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."
+    },
+    {
+      "id": "feature.PERSISTENT_USER_SESSIONS",
+      "area": "server-feature",
+      "keycloak": "Persistent online user sessions across restarts and upgrades",
+      "kc_key": "PERSISTENT_USER_SESSIONS",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/OPER-01/regressions.json"
+      ],
+      "difference": "Sessions are PostgreSQL rows. A disposable exercise served one session from a second API process and again after a snapshot restore. That is not Keycloak's Infinispan persistent-session feature, and production database failover is not evidenced."
+    },
+    {
+      "id": "feature.OID4VC_VCI",
+      "area": "server-feature",
+      "keycloak": "Support for the OID4VCI protocol as part of OID4VC.",
+      "kc_key": "OID4VC_VCI",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.OPENTELEMETRY",
+      "area": "server-feature",
+      "keycloak": "OpenTelemetry Tracing",
+      "kc_key": "OPENTELEMETRY",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Request logs are one JSON line and /v1/ops/metrics is a process-local counter. There is no OpenTelemetry export."
+    },
+    {
+      "id": "feature.DECLARATIVE_UI",
+      "area": "server-feature",
+      "keycloak": "declarative ui spi",
+      "kc_key": "DECLARATIVE_UI",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.ORGANIZATION",
+      "area": "server-feature",
+      "keycloak": "Organization support within realms",
+      "kc_key": "ORGANIZATION",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/AUTHZ-01/regressions.json"
+      ],
+      "difference": "Organizations are an unlimited-depth tree inside a tenant, with local or subtree role scope. That is an intentional extension, not Keycloak realm organizations, domains, or organization identity providers."
+    },
+    {
+      "id": "feature.PASSKEYS",
+      "area": "server-feature",
+      "keycloak": "Passkeys",
+      "kc_key": "PASSKEYS",
+      "kc_type": "DEFAULT",
+      "status": "local",
+      "evidence": [
+        "evidence/MFA-01/regressions.json"
+      ],
+      "difference": "Passkey registration and sign-in were tested in Chrome with a software authenticator. Conditional UI and a Keycloak passkey ceremony were not tested."
+    },
+    {
+      "id": "feature.PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR",
+      "area": "server-feature",
+      "keycloak": "Passkeys conditional UI authenticator",
+      "kc_key": "PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR",
+      "kc_type": "DEPRECATED",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Passkeys are an explicit ceremony. The deprecated conditional-UI authenticator is not implemented."
+    },
+    {
+      "id": "feature.USER_EVENT_METRICS",
+      "area": "server-feature",
+      "keycloak": "Collect metrics based on user events",
+      "kc_key": "USER_EVENT_METRICS",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Metrics count HTTP status classes. They do not count user events."
+    },
+    {
+      "id": "feature.IPA_TUURA_FEDERATION",
+      "area": "server-feature",
+      "keycloak": "IPA-Tuura user federation provider",
+      "kc_key": "IPA_TUURA_FEDERATION",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.LOGOUT_ALL_SESSIONS_V1",
+      "area": "server-feature",
+      "keycloak": "Logout all sessions logs out only regular sessions",
+      "kc_key": "LOGOUT_ALL_SESSIONS_V1",
+      "kc_type": "DEPRECATED",
+      "status": "absent",
+      "evidence": [],
+      "difference": "A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag."
+    },
+    {
+      "id": "feature.ROLLING_UPDATES_V1",
+      "area": "server-feature",
+      "keycloak": "Rolling Updates",
+      "kc_key": "ROLLING_UPDATES_V1",
+      "kc_type": "DEFAULT",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.ROLLING_UPDATES_V2",
+      "area": "server-feature",
+      "keycloak": "Rolling Updates for patch releases",
+      "kc_key": "ROLLING_UPDATES_V2",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "feature.WORKFLOWS",
+      "area": "server-feature",
+      "keycloak": "Workflows",
+      "kc_key": "WORKFLOWS",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."
+    },
+    {
+      "id": "feature.LOG_MDC",
+      "area": "server-feature",
+      "keycloak": "Mapped Diagnostic Context (MDC) information in logs",
+      "kc_key": "LOG_MDC",
+      "kc_type": "PREVIEW",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."
+    },
+    {
+      "id": "feature.DB_TIDB",
+      "area": "server-feature",
+      "keycloak": "TiDB database type",
+      "kc_key": "DB_TIDB",
+      "kc_type": "EXPERIMENTAL",
+      "status": "absent",
+      "evidence": [],
+      "difference": "The only tested database is PostgreSQL."
+    },
+    {
+      "id": "feature.INSTAGRAM_BROKER",
+      "area": "server-feature",
+      "keycloak": "Instagram Identity Broker",
+      "kc_key": "INSTAGRAM_BROKER",
+      "kc_type": "DEPRECATED",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "core.realms",
+      "area": "product",
+      "keycloak": "Realms",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/BASE-04/regressions.json"
+      ],
+      "difference": "A realm belongs to a tenant. There is no realm import, export, or theme."
+    },
+    {
+      "id": "core.users",
+      "area": "product",
+      "keycloak": "Users and credentials",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/BASE-04/regressions.json"
+      ],
+      "difference": "Username and email are unique inside a tenant. The password rule is 12 to 1024 bytes. There is no configurable user profile or password policy."
+    },
+    {
+      "id": "core.groups-roles",
+      "area": "product",
+      "keycloak": "Groups, roles, and composites",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/AUTHZ-01/regressions.json"
+      ],
+      "difference": "Groups form a tree, and roles can be composite or inherited from an ancestor group. This is not the Keycloak group-path or realm/client role admin model."
+    },
+    {
+      "id": "core.oauth-code",
+      "area": "product",
+      "keycloak": "OAuth authorization code",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/OAUTH-01/regressions.json"
+      ],
+      "difference": "Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not."
+    },
+    {
+      "id": "core.oidc-provider",
+      "area": "product",
+      "keycloak": "OIDC provider",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/OIDC-01/regressions.json",
+        "evidence/TOKENS-01/regressions.json"
+      ],
+      "difference": "Discovery, RS256 JWKS overlap, ID-token claims, and UserInfo are checked with an independent library. This is not an OIDF certification, and Keycloak was not the relying party."
+    },
+    {
+      "id": "core.saml-sp",
+      "area": "product",
+      "keycloak": "SAML service provider",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/SAML-01/regressions.json",
+        "evidence/SAML-01/saml-runtime.json"
+      ],
+      "difference": "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference."
+    },
+    {
+      "id": "core.saml-slo",
+      "area": "product",
+      "keycloak": "SAML single logout",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/SAML-02/regressions.json",
+        "evidence/SAML-02/saml-runtime.json"
+      ],
+      "difference": "The Rust reference IdP completes a front-channel logout chain for one SessionIndex. SOAP back-channel logout is not implemented."
+    },
+    {
+      "id": "core.saml-keys",
+      "area": "product",
+      "keycloak": "SAML SP key rollover",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/SAML-03/regressions.json",
+        "evidence/SAML-03/saml-runtime.json"
+      ],
+      "difference": "The Rust reference IdP keeps the last signing certificate, matching the Keycloak 26.4.2 importer. Keys are deployment-wide files, metadata is unsigned, and a single-certificate IdP must re-import when the signing key is promoted."
+    },
+    {
+      "id": "core.oidc-broker",
+      "area": "product",
+      "keycloak": "External OIDC broker",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/FED-OIDC/regressions.json",
+        "evidence/FED-OIDC/environment.json"
+      ],
+      "difference": "The Rust reference IdP is the upstream issuer for authorization code, PKCE, a refused unlinked user, and RP-initiated logout. Back-channel logout and email linking are not implemented."
+    },
+    {
+      "id": "core.first-broker-login",
+      "area": "product",
+      "keycloak": "First broker login",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/FED-OIDC/environment.json",
+        "evidence/FLOWS-01/regressions.json"
+      ],
+      "difference": "An unlinked upstream user gets a browser link step and no session. The link step is password plus TOTP. There are no identity-provider mappers and email is not trusted."
+    },
+    {
+      "id": "core.ldap",
+      "area": "product",
+      "keycloak": "LDAP federation",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/LDAP-01/regressions.json"
+      ],
+      "difference": "Read-only LDAPS sync was tested with disposable OpenLDAP. It is not Keycloak's LDAP provider, and a live Active Directory was not used."
+    },
+    {
+      "id": "core.sessions",
+      "area": "product",
+      "keycloak": "Sessions and logout",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/MFA-01/regressions.json"
+      ],
+      "difference": "Sessions last one hour and can be listed, revoked one by one, or revoked together. Browser logout revokes bound tokens. This is not Keycloak's SSO session admin model."
+    },
+    {
+      "id": "core.client-scopes",
+      "area": "product",
+      "keycloak": "Client scopes and protocol mappers",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/CLIENTS-01/regressions.json"
+      ],
+      "difference": "Mappers are user_property and realm_roles. Consent and a role policy are enforced in the signed ID token and again at UserInfo. Script mappers are not available."
+    },
+    {
+      "id": "core.auth-flows",
+      "area": "product",
+      "keycloak": "Authentication flows",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/FLOWS-01/regressions.json"
+      ],
+      "difference": "OTP, verify-email, terms, and recovery are realm policy flags. They are enforced at the OAuth authorize and token endpoints, not through a Keycloak flow editor."
+    },
+    {
+      "id": "core.required-actions",
+      "area": "product",
+      "keycloak": "Required actions",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/FLOWS-01/regressions.json"
+      ],
+      "difference": "The actions are UPDATE_PASSWORD, CONFIGURE_TOTP, UPDATE_PROFILE, VERIFY_EMAIL, and TERMS_AND_CONDITIONS. There is no required-action SPI."
+    },
+    {
+      "id": "core.admin-console",
+      "area": "product",
+      "keycloak": "Admin console",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/ADMIN-01/regressions.json"
+      ],
+      "difference": "The admin console accepts only a browser session and organization-scoped admin permissions. Provisioning stays on the operator API. The Keycloak admin console is not reproduced."
+    },
+    {
+      "id": "core.account-console",
+      "area": "product",
+      "keycloak": "Account console",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/ADMIN-01/regressions.json"
+      ],
+      "difference": "The account console edits the signed-in user's profile, password, sessions, passkeys, and links. It is not the Keycloak account console."
+    },
+    {
+      "id": "core.events",
+      "area": "product",
+      "keycloak": "Events and auditing",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/SEC-01/regressions.json",
+        "evidence/OPER-01/audit-checks.json"
+      ],
+      "difference": "New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser."
+    },
+    {
+      "id": "core.login-throttle",
+      "area": "product",
+      "keycloak": "Brute-force protection",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/BASE-04/regressions.json"
+      ],
+      "difference": "Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode."
+    },
+    {
+      "id": "core.themes",
+      "area": "product",
+      "keycloak": "Themes",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "absent",
+      "evidence": [],
+      "difference": "Pages use this server's fixed markup. Keycloak themes cannot be installed."
+    },
+    {
+      "id": "core.import-export",
+      "area": "product",
+      "keycloak": "Realm import and export",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "absent",
+      "evidence": [],
+      "difference": "There is no realm import, export, or migration from a Keycloak database."
+    },
+    {
+      "id": "core.scim",
+      "area": "product",
+      "keycloak": "SCIM",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/SCIM-01/regressions.json"
+      ],
+      "difference": "Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification."
+    }
+  ]
+}

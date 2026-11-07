@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-05",
+  "environment": "Darwin arm64, Rust 1.99.1, Docker Compose PostgreSQL, native debug API on a separate loopback port with a disposable database",
+  "before": {
+    "command": "cargo test --locked --offline -p identity-api oauth::tests:: -- --nocapture",
+    "exit_code": 101,
+    "log": "auth-header-before.log",
+    "reproduced": ["Valid mixed-case and form-encoded Basic credentials rejected", "Malformed Authorization header accepted as absent when body credentials were supplied"]
+  },
+  "after": [
+    {
+      "command": "VERIFY_OIDC=1 .venv/bin/python scripts/oauth_regression.py",
+      "exit_code": 0,
+      "log": "auth-header-http.log",
+      "results": "Real API accepted the confidential client ID containing a space and a literal plus via Basic. Wrong and mixed credentials were rejected. PKCE, consent, token rotation, revocation, and independent ID-token validation passed."
+    },
+    {
+      "command": "cargo fmt --all -- --check && cargo build --locked --offline --bins && cargo test --workspace --all-targets --locked --offline && cargo clippy --workspace --all-targets --locked --offline -- -D warnings && python3 scripts/check_oidc_routes.py",
+      "exit_code": 0,
+      "tests_passed": 66,
+      "log": "auth-header-rust.log"
+    }
+  ],
+  "related_build_fix": "The first full gate exposed an eight-argument Swagger catalog helper. Grouped the route path and method so the strict Clippy gate passes. Corrected the Swagger operator curl example to match the existing Bearer parser.",
+  "initial_gate_log": "auth-header-initial-rust.log"
+}

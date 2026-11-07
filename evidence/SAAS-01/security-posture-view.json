@@ -1,0 +1,45 @@
+{
+  "task": "SAAS-01",
+  "change": "API-backed Security posture view replaces the generic Planned menu state",
+  "verified_at": "2026-11-06",
+  "environment": {
+    "os": "macOS",
+    "database": "Disposable PostgreSQL cluster created and removed by environment_regression.py",
+    "frontend": "Next.js served by the disposable API regression harness",
+    "browser": "Playwright Chrome headless"
+  },
+  "checks": [
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "Frontend TypeScript check passed"
+    },
+    {
+      "command": "npm run build:web",
+      "exit_code": 0,
+      "summary": "Next.js production build passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "summary": "Disposable API regressions passed; all 9 general browser tests, the live-dashboard browser test, and the live HTTPS login test passed"
+    }
+  ],
+  "security_view_assertions": {
+    "planned_badge_removed": "passed",
+    "realm_policy_and_role_names_rendered_from_live_api": "passed",
+    "recent_security_event_count_rendered": "passed",
+    "unimplemented_security_controls_disclosed_as_inactive": "passed",
+    "policy_access_denial_shows_error_instead_of_success_state": "passed",
+    "navigation_to_authentication_settings": "passed",
+    "live_browser_api_mocks": "none"
+  },
+  "verification_notes": [
+    "The first browser run found an ambiguous test locator because Next.js also renders an empty route-announcer element with role=alert; the assertion was scoped to the Security error paragraph and the complete regression was rerun successfully."
+  ],
+  "remaining_scope": [
+    "The Security page is a live posture overview, not the completion of the broader security roadmap.",
+    "Breached-password screening, per-IP/global rate limiting, adaptive attack signals, tenant-configurable session/token controls, and independent production security review remain unavailable or open.",
+    "SAAS-01 remains implemented_unverified as a whole."
+  ]
+}

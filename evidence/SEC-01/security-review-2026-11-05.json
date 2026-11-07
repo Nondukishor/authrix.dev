@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-05",
+  "environment": "Darwin arm64, Rust 1.99.1, Docker Compose PostgreSQL disposable databases, native loopback API",
+  "findings": [
+    {
+      "issue": "Federation environment proxies could bypass guarded DNS resolution",
+      "change": "Disable environment proxies for federation requests",
+      "verification": ["evidence/FED-OIDC/proxy-bypass-before.log", "evidence/FED-OIDC/proxy-bypass-after.log", "evidence/SEC-01/security-review-build.log"],
+      "limitation": "Federation requires direct outbound connectivity."
+    },
+    {
+      "issue": "Invalid confidential client credentials could consume an intercepted DPoP proof before authentication",
+      "change": "Authenticate before recording proof replay identifiers for token, exchange, device, and CIBA grants",
+      "verification": ["evidence/EXT-01/dpop-auth-order.log", "evidence/EXT-01/advanced-protocol-checks.json"],
+      "limitation": "Public clients cannot authenticate with a secret."
+    },
+    {
+      "issue": "Pending MFA challenges survived password changes and users could complete MFA while disabled",
+      "change": "Invalidate pending challenges during password changes and administrative session termination, and check enabled status at MFA verification",
+      "verification": ["evidence/MFA-01/mfa-challenge-lifecycle.log", "evidence/SEC-01/security-review-http.log"],
+      "limitation": "The original sequential cases passed; the follow-up below adds authentication-version invalidation and deterministic race coverage."
+    }
+  ],
+  "build": {
+    "command": "cargo fmt --all -- --check && cargo build --locked --offline --bins && cargo test --workspace --all-targets --locked --offline && cargo clippy --workspace --all-targets --locked --offline -- -D warnings && python3 scripts/check_oidc_routes.py",
+    "exit_code": 0,
+    "tests_passed": 67,
+    "log": "evidence/SEC-01/security-review-build.log"
+  },
+  "resolved_finding": "The authentication/session race identified in the initial review is resolved for password rotation and account enable/disable transitions by migration 0036, version-bound challenges, and serialized session issuance. Deterministic positive and negative cases pass.",
+  "follow_up": {
+    "date": "2026-11-05",
+    "status": "verified",
+    "findings": [
+      {
+        "severity": "high",
+        "issue": "Delegated role assignment did not enforce realm flow and required-action gates.",
+        "change": "Apply the server-side flow gate across enabled realms in the tenant before accepting the tenant-scoped delegated assignment.",
+        "verification": "scripts/authz_regression.py rejects assignment while OTP is required and allows it after the policy is restored."
+      },
+      {
+        "severity": "medium",
+        "issue": "Passkey enrollment accepted a live session without recent strong authentication and did not bind the ceremony to that session.",
+        "change": "Require a recent loa:2 session, store its session binding and authentication version, and reject mismatched or stale completion.",
+        "verification": "scripts/mfa_regression.py and scripts/mfa_browser.py cover weak-session denial, session binding, origin/RP ID validation, replay, and real-browser enrollment."
+      },
+      {
+        "severity": "medium",
+        "issue": "Password rotation or account disable could race MFA/WebAuthn challenge creation, completion, or session issuance.",
+        "change": "Migration 0036 adds auth_version triggers; authentication carries a snapshot, session issuance locks and rechecks the user, and MFA/WebAuthn challenges are version-bound.",
+        "verification": "scripts/mfa_regression.py deterministically rotates a password while session issuance is blocked and checks stale MFA/WebAuthn challenges and disabled-user rejection."
+      }
+    ],
+    "runtime_evidence": "evidence/SEC-01/security-flow-runtime.json",
+    "limitations": [
+      "Runtime verification used local disposable infrastructure; this is not an independent security audit or OIDF/SAML certification.",
+      "The tenant-scoped delegated endpoint conservatively requires flow gates to be open across all enabled realms in the tenant."
+    ]
+  }
+}

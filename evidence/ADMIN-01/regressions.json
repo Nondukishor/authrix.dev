@@ -1,0 +1,40 @@
+{
+  "task": "ADMIN-01",
+  "date": "2026-10-27",
+  "environment": {
+    "os": "macOS (darwin 27.0.0, arm64)",
+    "rust": "1.99.1",
+    "node": "22.23.2 / npm 10.9.8",
+    "e2e": "@playwright/test 1.64.1 (Apache-2.0) driving the installed Google Chrome (channel 'chrome', headless); no browser download",
+    "python": "project .venv (scripts/requirements-protocol-tests.txt)",
+    "database": "disposable PostgreSQL database per run; migration 0025_admin_console.sql",
+    "fixture": "synthetic tenants/users created per run by e2e/global-setup.mjs; random passwords kept in target/ only"
+  },
+  "commands": [
+    {"command": "cargo fmt --all -- --check", "exit_code": 0, "log": "regression/fmt.log"},
+    {"command": "cargo clippy --locked --workspace --all-targets -- -D warnings", "exit_code": 0, "log": "regression/clippy.log"},
+    {"command": "cargo test --locked --workspace", "exit_code": 0, "summary": "52 passed (42 api incl. console_paths_are_exact and extended safe_return_urls; 10 domain)", "log": "regression/test.log"},
+    {"command": "python3 scripts/check_oidc_routes.py", "exit_code": 0, "log": "regression/routes.log"},
+    {"command": "python3 scripts/database_regression.py", "exit_code": 0, "log": "regression/db.log"},
+    {"command": "npm test (= python3 scripts/runtime_regression.py --console)", "exit_code": 0, "summary": "10/10 Playwright tests in Google Chrome; see playwright-results.json and screenshots/", "log": "regression/rt--console.log"},
+    {"command": "python3 scripts/runtime_regression.py --smoke|--oauth|--oidc|--tokens|--mfa|--security|--authz|--fed|--ldap|--saml|--flows", "exit_code": 0, "summary": "all 11 existing modes green after the step-up session retirement, the valid_return split and the referrer-policy fix", "log": "regression/rt--*.log"},
+    {"command": "mutation: disable the outranking guard in console_admin::manageable", "exit_code": 1, "summary": "suite failed as expected; source restored and full regression re-run", "log": "mutation-check.txt"}
+  ],
+  "acceptance": {
+    "no_global_admin_shortcut_in_tenant_views": "Console pages and every account-api/admin-api route accept only the browser session cookie and refuse any Authorization header (401, including the bootstrap ADMIN_API_TOKEN, on read and write). Test: 'the bootstrap admin token opens no tenant view'.",
+    "role_scoped_ui_api_e2e": [
+      "org-admin (subtree at the root of a 4-level tree) sees and manages every organization and user below: disable/enable ends and restores sessions, end-sessions revokes bearer sessions, role grant and revoke",
+      "team-admin (local at Platform) sees only Platform: 403 on parent, sibling and child organizations, 404 for users outside reach, 403 for a user with a membership outside reach, 403 for a user holding a permission the admin lacks, 403 for session termination without admin:sessions:manage, 403 for granting a role with permissions not held or a subtree grant; positive manage of a contained user",
+      "user without admin roles: empty scopes, 403 on organization APIs",
+      "another tenant's admin: 403 against this realm, 403 for foreign organizations through their own realm, 404/403 for foreign users",
+      "writes without Origin or with a foreign Origin: 403; logout too",
+      "admin-assigned required action enforced on the user's next console visit (API 403 interaction_required, page routed to the action)",
+      "account console: profile, password change (wrong current refused, other sessions ended), session list and revoke, self-service authenticator enrollment, step-up retiring the previous session"
+    ]
+  },
+  "defects_found": [
+    "Pages with Referrer-Policy no-referrer (required-action, recovery and first-broker-login pages from FLOWS-01) make Chrome send 'Origin: null' on same-origin form POSTs, so the Origin check rejected them in real browsers. The FLOWS-01 suite used a Python HTTP client and could not see this. Fixed by using same-origin; covered by the E2E required-action test.",
+    "Consent parsed any valid_return target with unwrap(); a console path without '?' would have panicked. Consent now accepts only authorize requests (authorize_return)."
+  ],
+  "leftovers": "No containers besides the persistent identity-postgres-1 dev database; no API processes left. A pre-existing Homebrew nginx (started 11:12, not part of this work) listens on *:8080; the API binds the more specific 127.0.0.1:8080."
+}

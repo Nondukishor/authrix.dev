@@ -1,0 +1,36 @@
+{
+  "date": "2026-11-07",
+  "scope": "SAAS-01 Activity analytics",
+  "implementation": {
+    "route": "GET /realms/{realm_id}/buyer-api/activity-analytics",
+    "migration": "0056_activity_analytics.sql",
+    "metrics": [
+      "daily active users",
+      "D1/D7 signup-cohort retention",
+      "signups",
+      "failed password logins"
+    ],
+    "retention_definition": "Percent of users in each UTC signup-date cohort with a successful session.started event exactly one or seven UTC days after signup.",
+    "privacy": "Failed attempts aggregate by tenant and UTC date only; no username, IP, or credential data is stored for the chart.",
+    "history_limit": "Signup and failed-login records begin after migration 0056. Existing users are not assigned an invented created_at. Sign-in history depends on retained audit events."
+  },
+  "verification": {
+    "cargo_fmt": "passed",
+    "cargo_check": "passed with PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig",
+    "cargo_clippy": "passed: cargo clippy -p identity-api --locked -- -D warnings",
+    "cargo_tests": "passed: 67 identity-api tests and 1 reference IdP test; first sandbox attempt hit an existing local-socket permission restriction, rerun with local network access passed",
+    "web_typecheck_and_build": "passed: npm run typecheck && npx next build --webpack",
+    "browser_and_api": "passed: scripts/environment_regression.py --web; disposable PostgreSQL verified 30-day series, exact failure increment, 100% positive D1/D7 mature retention, null immature retention, audit permission denials, and tenant isolation; 11 general browser tests passed, live dashboard analytics passed, live HTTPS test-login passed; 2 conditional cases skipped in general browser run",
+    "initial_test_correction": "Runtime fixture already had one failed password attempt before account-lockout assertions. Regression now records a baseline and verifies lockout adds exactly three attempts; implementation behavior is unchanged."
+  },
+  "deployment": {
+    "docker_build": "passed: ./scripts/run-identity-docker.sh rebuilt identity-saas and web images",
+    "health_checks": "passed: identity-saas, postgres, web, and stalwart healthy; home/dashboard/api-health HTTP 200; analytics route HTTP 401 without a session; migration 0056 is applied (latest version 56)"
+  },
+  "limitations": [
+    "Daily active users count distinct user IDs with at least one successful session.started event per UTC day.",
+    "Retention values are null until the cohort has a complete D1 or D7 observation window.",
+    "Locked-out requests rejected before credential verification are not counted as new failed login attempts.",
+    "Buyer email account-discovery throttles have no reliable tenant attribution and are excluded."
+  ]
+}

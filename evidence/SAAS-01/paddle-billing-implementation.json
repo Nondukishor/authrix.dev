@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-07",
+  "status": "implemented_unverified",
+  "provider": "Paddle",
+  "implemented": [
+    "Owner-authorized Essentials/Professional checkout creates a tenant-bound pending record and server-side Paddle transaction; user-supplied price IDs are not accepted. Before creation the server fetches the configured Paddle catalog price and requires an active USD monthly $35 Essentials or $240 Professional price.",
+    "Checkout URL is returned only over HTTPS from a Paddle host or explicitly configured host.",
+    "Checkout is disabled unless PADDLE_CHECKOUT_ENABLED=true; Compose defaults it to false.",
+    "Webhook validates raw-body Paddle-Signature HMAC and five-second timestamp tolerance, validates the local checkout, exact transaction and configured price, and records event IDs idempotently.",
+    "Verified transaction.completed activates the stored plan; subscription.updated/canceled changes active/suspended status with event-time ordering.",
+    "Dashboard paid tiers call the checkout endpoint; Free and Enterprise remain manual-review requests. Public pricing notes the missing setup and that draft prices/limits are not active.",
+    "OpenAPI and docs/PADDLE-BILLING.md document the endpoints, configuration, disabled-by-default state, and sandbox gates."
+  ],
+  "verification": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+      "result": "passed",
+      "summary": "67 identity-api tests and 1 reference IdP test passed, including Paddle valid/tampered/stale signature, checkout URL, price-ID, amount, currency, interval, and active-price cases."
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo clippy -p identity-api --locked -- -D warnings",
+      "result": "passed",
+      "summary": "Strict Clippy passed after fixing one existing collapsible-if warning in OIDC application context parsing."
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked",
+      "result": "passed"
+    },
+    {
+      "command": "npm run typecheck && npx next build --webpack",
+      "working_directory": "web",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=3317 npx playwright test",
+      "working_directory": "web",
+      "result": "passed",
+      "summary": "11 passed, 2 conditional live-service cases skipped."
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin /private/tmp/identity-test-venv/bin/python scripts/runtime_regression.py --flows --port 18081",
+      "result": "passed",
+      "summary": "Disposable runtime applied all 55 SQLx migrations across restart; onboarding accepted all four plan IDs. No Paddle credentials or real transaction were used."
+    },
+    {
+      "command": "./scripts/run-identity-docker.sh; docker compose up -d --force-recreate --no-deps identity-saas",
+      "result": "passed",
+      "summary": "All four Compose services healthy; migration 0055 present in identity_app; /, /plans, and /health returned HTTP 200."
+    },
+    {
+      "command": "docker compose config --quiet",
+      "result": "passed"
+    }
+  ],
+  "not_verified": [
+    "Paddle sandbox checkout/API response and payment completion because API key and catalog price IDs were not supplied.",
+    "Database-backed positive/negative webhook fulfillment and subscription lifecycle cases.",
+    "Plan-specific feature entitlements, quotas, cancellation/refund/chargeback/grace-period policy, and provider reconciliation.",
+    "Production checkout and operational/security release gates."
+  ],
+  "safety": "PADDLE_CHECKOUT_ENABLED defaults to false. Do not enable paid checkout until plan entitlements and sandbox lifecycle tests pass."
+}

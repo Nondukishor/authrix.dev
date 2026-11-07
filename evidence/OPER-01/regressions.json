@@ -1,0 +1,152 @@
+{
+  "task": "OPER-01",
+  "date": "2026-10-30",
+  "environment": {
+    "os": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "rust": "1.99.1",
+    "kerberos": "Homebrew MIT krb5 via PKG_CONFIG_PATH",
+    "database": "disposable local Docker PostgreSQL databases",
+    "python": "project .venv",
+    "fixtures": "synthetic identities; secrets not recorded"
+  },
+  "commands": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "seconds": 0.17,
+      "log": "regression/fmt.log"
+    },
+    {
+      "command": "cargo check --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "seconds": 2.52,
+      "log": "regression/check.log"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --locked --offline -- -D warnings",
+      "exit_code": 0,
+      "seconds": 0.23,
+      "log": "regression/clippy.log"
+    },
+    {
+      "command": "cargo test --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "seconds": 3.35,
+      "log": "regression/tests.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/check_oidc_routes.py",
+      "exit_code": 0,
+      "seconds": 0.02,
+      "log": "regression/routes.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/database_regression.py",
+      "exit_code": 0,
+      "seconds": 12.01,
+      "log": "regression/database.log"
+    },
+    {
+      "command": "cargo build --locked --offline --bins",
+      "exit_code": 0,
+      "seconds": 0.14,
+      "log": "regression/build.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --ext",
+      "exit_code": 0,
+      "seconds": 27.34,
+      "log": "regression/runtime-ext.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --smoke",
+      "exit_code": 0,
+      "seconds": 1.89,
+      "log": "regression/runtime-smoke.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --oauth",
+      "exit_code": 0,
+      "seconds": 4.12,
+      "log": "regression/runtime-oauth.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --oidc",
+      "exit_code": 0,
+      "seconds": 4.28,
+      "log": "regression/runtime-oidc.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --tokens",
+      "exit_code": 0,
+      "seconds": 5.95,
+      "log": "regression/runtime-tokens.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --mfa",
+      "exit_code": 0,
+      "seconds": 54.79,
+      "log": "regression/runtime-mfa.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --security",
+      "exit_code": 0,
+      "seconds": 3.42,
+      "log": "regression/runtime-security.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --authz",
+      "exit_code": 0,
+      "seconds": 2.94,
+      "log": "regression/runtime-authz.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --fed",
+      "exit_code": 0,
+      "seconds": 14.46,
+      "log": "regression/runtime-fed.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --ldap",
+      "exit_code": 0,
+      "seconds": 11.45,
+      "log": "regression/runtime-ldap.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --saml",
+      "exit_code": 0,
+      "seconds": 17.73,
+      "log": "regression/runtime-saml.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --flows",
+      "exit_code": 0,
+      "seconds": 14.42,
+      "log": "regression/runtime-flows.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --console",
+      "exit_code": 0,
+      "seconds": 14.26,
+      "log": "regression/runtime-console.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --kerberos",
+      "exit_code": 0,
+      "seconds": 85.89,
+      "log": "regression/runtime-kerberos.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --clients",
+      "exit_code": 0,
+      "seconds": 2.16,
+      "log": "regression/runtime-clients.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --scim",
+      "exit_code": 0,
+      "seconds": 2.11,
+      "log": "regression/runtime-scim.log"
+    }
+  ]
+}

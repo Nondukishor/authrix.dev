@@ -1,0 +1,8 @@
+PASS: admin guard, tenant/realm creation, OIDC discovery/JWKS, organization cycles, cross-tenant protection
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/integration_smoke.py", line 85, in <module>
+    check(request('POST','/v1/login',{'tenant_id':str(uuid.uuid4()),'username':'unknown','password':password})[0],401,'unknown tenant login')
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/integration_smoke.py", line 30, in check
+    raise AssertionError(f'{operation}: expected HTTP {expected}, received {status}')
+AssertionError: unknown tenant login: expected HTTP 401, received 404

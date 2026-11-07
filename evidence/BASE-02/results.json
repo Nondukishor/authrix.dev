@@ -1,0 +1,30 @@
+{
+  "captured_at": "2026-10-27T10:37:56.751891+00:00",
+  "results": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "log": "fmt-final.log"
+    },
+    {
+      "command": "cargo check --workspace --all-targets --locked",
+      "exit_code": 0,
+      "log": "check-final.log"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+      "exit_code": 0,
+      "log": "clippy-final.log"
+    },
+    {
+      "command": "cargo test --workspace --all-targets --locked",
+      "exit_code": 0,
+      "log": "tests-final.log"
+    },
+    {
+      "command": "python3 scripts/check_oidc_routes.py",
+      "exit_code": 0,
+      "log": "routes-final.log"
+    }
+  ]
+}

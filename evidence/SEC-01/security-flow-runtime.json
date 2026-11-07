@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "environment": {
+    "host": "macOS arm64",
+    "api": "Docker identity API container on the Compose network",
+    "postgres": "PostgreSQL 17.11",
+    "python": "3.14.6 in the project virtual environment",
+    "database": "disposable local database; credentials loaded privately from .env and not recorded"
+  },
+  "startup": {
+    "health_status": 200,
+    "sqlx_migrations_applied": 36,
+    "scope": "one isolated runtime startup"
+  },
+  "checks": [
+    {
+      "command": ".venv/bin/python scripts/authz_regression.py",
+      "exit_code": 0,
+      "result": "Delegated role assignment flow gate, OTP-required denial, role bounds, and tenant isolation passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/mfa_regression.py",
+      "exit_code": 0,
+      "result": "TOTP, WebAuthn, challenge invalidation, disabled-user rejection, session-bound enrollment, session revocation, and deterministic password-rotation/session-issuance race passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/mfa_browser.py",
+      "exit_code": 0,
+      "result": "Real-browser password+TOTP, cross-site logout rejection, WebAuthn enrollment/sign-in, origin/RP ID rejection, step-up, logout, and revoke-all passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/security_regression.py",
+      "exit_code": 0,
+      "result": "Cross-realm and cross-tenant isolation, admin/user plane separation, forged-session rejection, and no-store protocol responses passed."
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python -m py_compile scripts/mfa_regression.py scripts/authz_regression.py scripts/mfa_browser.py scripts/security_regression.py",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose config --quiet",
+      "exit_code": 0
+    }
+  ],
+  "implementation": [
+    "Password and enabled-state changes increment auth_version.",
+    "Authentication snapshots are checked during serialized session issuance.",
+    "MFA and WebAuthn challenges are bound to the authentication version.",
+    "Passkey enrollment requires recent loa:2 and binds the ceremony to its initiating session.",
+    "Delegated role assignment applies flow gates across enabled tenant realms."
+  ],
+  "notes": [
+    "A preliminary container was misrouted to identity_app and three authorization regression attempts left six generated authz-*/authzx-* tenants there; the pending schema migration also applied there. Subsequent regression runs used only the disposable database. No pre-existing tenant was modified.",
+    "Local regression evidence is not an independent security audit, official OIDF/SAML certification, or production-readiness evidence."
+  ]
+}

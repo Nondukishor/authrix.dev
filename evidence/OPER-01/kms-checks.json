@@ -1,0 +1,197 @@
+[
+  {
+    "check": "API token cannot rotate the Transit key",
+    "passed": true
+  },
+  {
+    "check": "env root rejected beside OpenBao",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "group-readable token file rejected",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "non-loopback OpenBao URL rejected",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "plaintext OpenBao URL rejected without the loopback flag",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "tampered ciphertext rejected",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "untrusted OpenBao certificate rejects startup",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "trusted HTTPS OpenBao endpoint starts API",
+    "passed": true
+  },
+  {
+    "check": "tenant",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "realm",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "user",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "credential",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "client",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "unwrapped OIDC root decrypts the stored signing seed",
+    "passed": true
+  },
+  {
+    "check": "login",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "authorize",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "consent",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "approve",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "code",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "signed token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "jwks",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "totp setup",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "totp confirm",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "unwrapped MFA root decrypts the stored TOTP seed",
+    "passed": true
+  },
+  {
+    "check": "retired wrapping version fails API startup",
+    "exit_code": 101,
+    "passed": true
+  },
+  {
+    "check": "API restarts using rewrapped roots after key rotation",
+    "passed": true
+  },
+  {
+    "check": "login after restart",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "totp after restart",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "authorize",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "signed token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "jwks",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "same realm signing key works after Transit rotation",
+    "passed": true
+  },
+  {
+    "check": "retention requires operator",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "user cannot run retention",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "retention",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "retention keeps the safety margin and deletes older protocol rows",
+    "passed": true
+  }
+]

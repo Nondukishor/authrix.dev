@@ -1,0 +1,4 @@
+Mutation: token endpoint authorization_code gate changed from "!= Gate::Open" to "== Gate::StepUp" (re-check disabled for pending actions).
+Command: python3 scripts/runtime_regression.py --flows
+Result: exit 1 -- AssertionError: code exchange with newly pending action: expected 400, got 200
+Source restored from backup; rebuilt; full regression re-run afterwards (all green).

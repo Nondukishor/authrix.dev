@@ -1,0 +1,819 @@
+//! Tenant-scoped administration behind the admin console. There is no global-admin path: the
+//! caller is a signed-in user of the realm's tenant and every request names the organization
+//! whose `admin:*` permission it relies on. Reach is that organization plus, for a subtree
+//! grant, all of its descendants. A delegated administrator may only manage users who are
+//! entirely inside their reach and who hold no permission the administrator lacks.
+use crate::console::{Caller, audit_by, caller};
+use crate::*;
+use axum::{extract::Query, http::Method};
+
+const USERS_READ: &str = "admin:users:read";
+const USERS_MANAGE: &str = "admin:users:manage";
+const SESSIONS_MANAGE: &str = "admin:sessions:manage";
+
+fn forbidden() -> ApiError {
+    (
+        StatusCode::FORBIDDEN,
+        "you do not have this permission for the organization".into(),
+    )
+}
+/// Subtree reach if any of `permissions` is held at `org`; `Err` when none is.
+async fn reach(
+    s: &AppState,
+    c: &Caller,
+    org: Uuid,
+    permissions: &[&str],
+) -> Result<bool, ApiError> {
+    authz::effective(&s.pool, c.tenant, c.user, org)
+        .await?
+        .iter()
+        .filter(|p| permissions.contains(&p.permission.as_str()))
+        .map(|p| p.subtree)
+        .reduce(|a, b| a || b)
+        .ok_or_else(forbidden)
+}
+
+#[derive(Serialize)]
+pub(crate) struct Scope {
+    organization_id: Uuid,
+    name: String,
+    permissions: Vec<ScopePermission>,
+}
+#[derive(Serialize)]
+pub(crate) struct ScopePermission {
+    permission: String,
+    subtree: bool,
+}
+/// Organizations where the caller was granted an administrative permission.
+pub(crate) async fn scopes(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+) -> Result<Json<Vec<Scope>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let rows = sqlx::query("SELECT o.id,o.name,ep.permission,ep.subtree FROM organizations o CROSS JOIN LATERAL effective_permissions($1,$2,o.id) ep WHERE o.tenant_id=$1 AND o.id IN (SELECT organization_id FROM user_grant_organizations($1,$2)) AND ep.permission LIKE 'admin:%' ORDER BY o.name,o.id,ep.permission")
+        .bind(c.tenant).bind(c.user).fetch_all(&s.pool).await.map_err(db_error)?;
+    let mut out: Vec<Scope> = Vec::new();
+    for r in rows {
+        let id: Uuid = r.try_get("id").map_err(db_error)?;
+        let permission = ScopePermission {
+            permission: r.try_get("permission").map_err(db_error)?,
+            subtree: r.try_get("subtree").map_err(db_error)?,
+        };
+        match out.last_mut() {
+            Some(last) if last.organization_id == id => last.permissions.push(permission),
+            _ => out.push(Scope {
+                organization_id: id,
+                name: r.try_get("name").map_err(db_error)?,
+                permissions: vec![permission],
+            }),
+        }
+    }
+    Ok(Json(out))
+}
+
+#[derive(Serialize)]
+pub(crate) struct OrgNode {
+    id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+    depth: i32,
+}
+pub(crate) async fn organizations(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Vec<OrgNode>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let subtree = reach(&s, &c, org, &[USERS_READ, USERS_MANAGE]).await?;
+    let rows = sqlx::query("SELECT o.id,o.parent_id,o.name,r.depth FROM organization_reach($1,$2,$3) r JOIN organizations o ON o.tenant_id=$1 AND o.id=r.id ORDER BY r.depth,o.name LIMIT 500")
+        .bind(c.tenant).bind(org).bind(subtree).fetch_all(&s.pool).await.map_err(db_error)?;
+    let nodes = rows
+        .into_iter()
+        .map(|r| {
+            Ok(OrgNode {
+                id: r.try_get("id").map_err(db_error)?,
+                parent_id: if r.try_get::<Uuid, _>("id").map_err(db_error)? == org {
+                    None
+                } else {
+                    r.try_get("parent_id").map_err(db_error)?
+                },
+                name: r.try_get("name").map_err(db_error)?,
+                depth: r.try_get("depth").map_err(db_error)?,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(Json(nodes))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UserSearch {
+    q: Option<String>,
+}
+#[derive(Serialize)]
+pub(crate) struct UserRow {
+    id: Uuid,
+    username: String,
+    email: Option<String>,
+    enabled: bool,
+    organizations: Vec<String>,
+}
+pub(crate) async fn users(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org)): Path<(Uuid, Uuid)>,
+    Query(q): Query<UserSearch>,
+) -> Result<Json<Vec<UserRow>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let subtree = reach(&s, &c, org, &[USERS_READ, USERS_MANAGE]).await?;
+    let term = q.q.unwrap_or_default().trim().to_lowercase();
+    if term.chars().count() > 200 {
+        return Err(invalid("search term too long"));
+    }
+    let rows = sqlx::query("SELECT u.id,u.username,u.email,u.enabled,array_agg(DISTINCT o.name ORDER BY o.name) AS orgs FROM users u JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active JOIN organization_reach($1,$2,$3) r ON r.id=m.organization_id JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200")
+        .bind(c.tenant).bind(org).bind(subtree).bind(&term)
+        .fetch_all(&s.pool).await.map_err(db_error)?;
+    let list = rows
+        .into_iter()
+        .map(|r| {
+            Ok(UserRow {
+                id: r.try_get("id").map_err(db_error)?,
+                username: r.try_get("username").map_err(db_error)?,
+                email: r.try_get("email").map_err(db_error)?,
+                enabled: r.try_get("enabled").map_err(db_error)?,
+                organizations: r.try_get("orgs").map_err(db_error)?,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    Ok(Json(list))
+}
+
+/// Tenant-local account provisioning from the browser console. The user has an active
+/// membership only in the administrator's selected organization, so a delegated admin cannot
+/// create an account outside its organizational reach. The verification action is explicit: a
+/// realm whose policy does not otherwise require email verification must not accidentally make
+/// an invited account usable before its mailbox is proven.
+#[derive(Deserialize)]
+pub(crate) struct NewUser {
+    username: String,
+    email: String,
+    password: String,
+}
+pub(crate) async fn create_user(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org)): Path<(Uuid, Uuid)>,
+    Json(req): Json<NewUser>,
+) -> Result<(StatusCode, Json<Created>), ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    // `reach` also proves that the path's organization is from this tenant.
+    reach(&s, &c, org, &[USERS_MANAGE]).await?;
+    let username = req.username.trim();
+    let email = req.email.trim().to_ascii_lowercase();
+    if username.is_empty()
+        || username.chars().count() > 200
+        || username.chars().any(char::is_control)
+        || !flows::valid_email(&email)
+    {
+        return Err(invalid("invalid user details"));
+    }
+    security_policy::validate_password(&s.pool, c.tenant, &req.password).await?;
+    let password_hash = flows::hash_password(&req.password)?;
+    // Fail before making an account visible when email delivery is unavailable.
+    recovery::require_email_delivery()?;
+    let id = Uuid::new_v4();
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO users(id,tenant_id,username,email,email_verified) VALUES($1,$2,$3,$4,false)",
+    )
+    .bind(id)
+    .bind(c.tenant)
+    .bind(username)
+    .bind(&email)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query("INSERT INTO user_credentials(tenant_id,user_id,password_hash) VALUES($1,$2,$3)")
+        .bind(c.tenant)
+        .bind(id)
+        .bind(password_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("INSERT INTO memberships(tenant_id,organization_id,user_id) VALUES($1,$2,$3)")
+        .bind(c.tenant)
+        .bind(org)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at) VALUES($1,$2,'VERIFY_EMAIL',NULL)")
+        .bind(c.tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+
+    let return_to = format!("/realms/{realm}/console/account");
+    if let Err(error) =
+        recovery::send_onboarding_verification(&s, (c.tenant, id, realm), &email, &return_to).await
+    {
+        // Do not leave a credentialed but unreachable account when synchronous delivery fails.
+        // The delete cascades its membership, credential, required action, and any token.
+        sqlx::query("DELETE FROM users WHERE tenant_id=$1 AND id=$2")
+            .bind(c.tenant)
+            .bind(id)
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?;
+        return Err(error);
+    }
+    audit_by(
+        &s.pool,
+        &c,
+        "user.invited",
+        id,
+        serde_json::json!({"organization_id": org}),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(Created { id })))
+}
+
+/// (member of an organization in reach, every membership and grant is in reach)
+async fn placement(
+    s: &AppState,
+    c: &Caller,
+    org: Uuid,
+    subtree: bool,
+    target: Uuid,
+) -> Result<(bool, bool), ApiError> {
+    let r = sqlx::query("WITH reach AS (SELECT id FROM organization_reach($1,$2,$3)), placed AS (SELECT organization_id FROM memberships WHERE tenant_id=$1 AND user_id=$4 AND active UNION SELECT organization_id FROM user_grant_organizations($1,$4)) SELECT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active AND m.organization_id IN (SELECT id FROM reach)) AS inside, NOT EXISTS(SELECT 1 FROM placed WHERE organization_id NOT IN (SELECT id FROM reach)) AS contained")
+        .bind(c.tenant).bind(org).bind(subtree).bind(target)
+        .fetch_one(&s.pool).await.map_err(db_error)?;
+    Ok((
+        r.try_get("inside").map_err(db_error)?,
+        r.try_get("contained").map_err(db_error)?,
+    ))
+}
+/// Guard for every action that changes another user.
+async fn manageable(
+    s: &AppState,
+    c: &Caller,
+    org: Uuid,
+    target: Uuid,
+    permission: &str,
+) -> Result<(), ApiError> {
+    let subtree = reach(s, c, org, &[permission]).await?;
+    if target == c.user {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "manage your own account from the account console".into(),
+        ));
+    }
+    let (inside, contained) = placement(s, c, org, subtree, target).await?;
+    if !inside {
+        return Err((StatusCode::NOT_FOUND, "user not found".into()));
+    }
+    if !contained {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "this user belongs to or holds roles in organizations outside your reach".into(),
+        ));
+    }
+    let grant_orgs =
+        sqlx::query("SELECT DISTINCT organization_id FROM user_grant_organizations($1,$2)")
+            .bind(c.tenant)
+            .bind(target)
+            .fetch_all(&s.pool)
+            .await
+            .map_err(db_error)?;
+    for g in grant_orgs {
+        let g: Uuid = g.try_get("organization_id").map_err(db_error)?;
+        let mine = authz::effective(&s.pool, c.tenant, c.user, g).await?;
+        let theirs = sqlx::query("SELECT permission,subtree FROM held_permissions($1,$2,$3)")
+            .bind(c.tenant)
+            .bind(target)
+            .bind(g)
+            .fetch_all(&s.pool)
+            .await
+            .map_err(db_error)?;
+        for t in theirs {
+            let permission: String = t.try_get("permission").map_err(db_error)?;
+            let wide: bool = t.try_get("subtree").map_err(db_error)?;
+            if !mine
+                .iter()
+                .any(|m| m.permission == permission && (m.subtree || !wide))
+            {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "this user holds permissions you do not".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(crate) struct Assignment {
+    id: Uuid,
+    role_id: Uuid,
+    role: String,
+    organization_id: Uuid,
+    organization: String,
+    scope: String,
+}
+#[derive(Serialize)]
+pub(crate) struct Membership {
+    organization_id: Uuid,
+    name: String,
+}
+#[derive(Serialize)]
+pub(crate) struct UserDetail {
+    id: Uuid,
+    username: String,
+    email: Option<String>,
+    email_verified: bool,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    enabled: bool,
+    totp: bool,
+    active_sessions: i64,
+    required_actions: Vec<String>,
+    memberships: Vec<Membership>,
+    assignments: Vec<Assignment>,
+    linked_providers: Vec<String>,
+}
+pub(crate) async fn user(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<UserDetail>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let subtree = reach(&s, &c, org, &[USERS_READ, USERS_MANAGE]).await?;
+    if !placement(&s, &c, org, subtree, target).await?.0 {
+        return Err((StatusCode::NOT_FOUND, "user not found".into()));
+    }
+    let u = sqlx::query("SELECT u.username,u.email,u.email_verified,u.first_name,u.last_name,u.enabled,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp,(SELECT count(*) FROM user_sessions ss WHERE ss.tenant_id=u.tenant_id AND ss.user_id=u.id AND ss.expires_at>now()) AS sessions,ARRAY(SELECT a.action::text FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.completed_at IS NULL ORDER BY a.action) AS actions,ARRAY(SELECT p.alias::text FROM external_identity_links l JOIN external_identity_providers p ON p.id=l.provider_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND l.realm_id=$3 ORDER BY p.alias) AS linked FROM users u WHERE u.tenant_id=$1 AND u.id=$2")
+        .bind(c.tenant).bind(target).bind(c.realm).fetch_one(&s.pool).await.map_err(db_error)?;
+    let memberships = sqlx::query("SELECT o.id,o.name FROM memberships m JOIN organization_reach($1,$2,$3) r ON r.id=m.organization_id JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active ORDER BY r.depth,o.name")
+        .bind(c.tenant).bind(org).bind(subtree).bind(target)
+        .fetch_all(&s.pool).await.map_err(db_error)?
+        .into_iter()
+        .map(|r| Ok(Membership { organization_id: r.try_get("id").map_err(db_error)?, name: r.try_get("name").map_err(db_error)? }))
+        .collect::<Result<_, ApiError>>()?;
+    let assignments = sqlx::query("SELECT ra.id,ra.role_id,r.name AS role,ra.organization_id,o.name AS organization,ra.scope FROM role_assignments ra JOIN organization_reach($1,$2,$3) x ON x.id=ra.organization_id JOIN roles r ON r.tenant_id=ra.tenant_id AND r.id=ra.role_id JOIN organizations o ON o.tenant_id=ra.tenant_id AND o.id=ra.organization_id WHERE ra.tenant_id=$1 AND ra.user_id=$4 ORDER BY x.depth,o.name,r.name")
+        .bind(c.tenant).bind(org).bind(subtree).bind(target)
+        .fetch_all(&s.pool).await.map_err(db_error)?
+        .into_iter()
+        .map(|r| Ok(Assignment {
+            id: r.try_get("id").map_err(db_error)?,
+            role_id: r.try_get("role_id").map_err(db_error)?,
+            role: r.try_get("role").map_err(db_error)?,
+            organization_id: r.try_get("organization_id").map_err(db_error)?,
+            organization: r.try_get("organization").map_err(db_error)?,
+            scope: r.try_get("scope").map_err(db_error)?,
+        }))
+        .collect::<Result<_, ApiError>>()?;
+    Ok(Json(UserDetail {
+        id: target,
+        username: u.try_get("username").map_err(db_error)?,
+        email: u.try_get("email").map_err(db_error)?,
+        email_verified: u.try_get("email_verified").map_err(db_error)?,
+        first_name: u.try_get("first_name").map_err(db_error)?,
+        last_name: u.try_get("last_name").map_err(db_error)?,
+        enabled: u.try_get("enabled").map_err(db_error)?,
+        totp: u.try_get("totp").map_err(db_error)?,
+        active_sessions: u.try_get("sessions").map_err(db_error)?,
+        required_actions: u.try_get("actions").map_err(db_error)?,
+        memberships,
+        assignments,
+        linked_providers: u.try_get("linked").map_err(db_error)?,
+    }))
+}
+
+async fn end_all_sessions(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    user: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM mfa_pending WHERE tenant_id=$1 AND user_id=$2")
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL")
+        .bind(tenant).bind(user).execute(&mut **tx).await.map_err(db_error)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Enabled {
+    enabled: bool,
+}
+pub(crate) async fn set_enabled(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<Enabled>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("UPDATE users SET enabled=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(c.tenant)
+        .bind(target)
+        .bind(req.enabled)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    if !req.enabled {
+        end_all_sessions(&mut tx, c.tenant, target).await?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    let action = if req.enabled {
+        "user.enabled"
+    } else {
+        "user.disabled"
+    };
+    audit_by(
+        &s.pool,
+        &c,
+        action,
+        target,
+        serde_json::json!({"organization_id": org}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub(crate) struct NewAction {
+    action: String,
+}
+pub(crate) async fn require_action(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<NewAction>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    if !required_actions::supported(&req.action) {
+        return Err(invalid("unsupported required action"));
+    }
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at) VALUES($1,$2,$3,NULL) ON CONFLICT(tenant_id,user_id,action) DO UPDATE SET completed_at=NULL")
+        .bind(c.tenant).bind(target).bind(&req.action).execute(&s.pool).await.map_err(db_error)?;
+    audit_by(
+        &s.pool,
+        &c,
+        "required_action.assigned",
+        target,
+        serde_json::json!({"action": req.action, "organization_id": org}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Replace any outstanding email-verification link for an invited user. This is deliberately an
+/// administrator action rather than an unauthenticated address lookup: the caller must be able
+/// to manage the target in the selected organization, and the response reveals no token.
+pub(crate) async fn resend_verification(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    recovery::require_email_delivery()?;
+    let row = sqlx::query("SELECT email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
+        .bind(c.tenant)
+        .bind(target)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or((StatusCode::NOT_FOUND, "user not found".into()))?;
+    let email: Option<String> = row.try_get("email").map_err(db_error)?;
+    let verified: bool = row.try_get("email_verified").map_err(db_error)?;
+    let email = email.ok_or_else(|| invalid("this user has no email address"))?;
+    if verified {
+        return Err(invalid("this email address is already verified"));
+    }
+    sqlx::query(
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='verify_email'",
+    )
+    .bind(c.tenant)
+    .bind(target)
+    .execute(&s.pool)
+    .await
+    .map_err(db_error)?;
+    let return_to = format!("/realms/{realm}/console/account");
+    recovery::send_onboarding_verification(&s, (c.tenant, target, realm), &email, &return_to)
+        .await?;
+    audit_by(
+        &s.pool,
+        &c,
+        "user.verification_resent",
+        target,
+        serde_json::json!({"organization_id": org}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn end_sessions(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, SESSIONS_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    end_all_sessions(&mut tx, c.tenant, target).await?;
+    tx.commit().await.map_err(db_error)?;
+    audit_by(
+        &s.pool,
+        &c,
+        "user.sessions_ended",
+        target,
+        serde_json::json!({"organization_id": org}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+pub(crate) struct AssignableRole {
+    id: Uuid,
+    name: String,
+    permissions: Vec<String>,
+    subtree_allowed: bool,
+}
+/// Roles the caller could grant at `org`: every permission they carry is held there.
+pub(crate) async fn roles(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Vec<AssignableRole>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let held = authz::effective(&s.pool, c.tenant, c.user, org).await?;
+    let find = |p: &str| held.iter().find(|h| h.permission == p);
+    let Some(delegate) = find(authz::DELEGATE_PERMISSION) else {
+        return Err(forbidden());
+    };
+    let rows = sqlx::query("SELECT r.id,r.name,ARRAY(SELECT permission FROM role_permissions_expanded($1,r.id) ORDER BY permission) AS permissions FROM roles r WHERE r.tenant_id=$1 AND r.name<>'Workspace owner' ORDER BY r.name LIMIT 200")
+        .bind(c.tenant).fetch_all(&s.pool).await.map_err(db_error)?;
+    let mut out = Vec::new();
+    for r in rows {
+        let permissions: Vec<String> = r.try_get("permissions").map_err(db_error)?;
+        if permissions.iter().any(|p| find(p).is_none()) {
+            continue;
+        }
+        let subtree_allowed = delegate.subtree
+            && permissions
+                .iter()
+                .all(|p| find(p).is_some_and(|h| h.subtree));
+        out.push(AssignableRole {
+            id: r.try_get("id").map_err(db_error)?,
+            name: r.try_get("name").map_err(db_error)?,
+            permissions,
+            subtree_allowed,
+        });
+    }
+    Ok(Json(out))
+}
+
+#[derive(Serialize)]
+pub(crate) struct Created {
+    id: Uuid,
+}
+pub(crate) async fn grant(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+    Json(req): Json<authz::DelegatedAssignment>,
+) -> Result<(StatusCode, Json<Created>), ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let id = authz::delegate(&s.pool, c.tenant, c.user, &req).await?;
+    Ok((StatusCode::CREATED, Json(Created { id })))
+}
+pub(crate) async fn revoke(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, assignment)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    authz::delegated_revoke(&s.pool, c.tenant, c.user, assignment).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum OrganizationChange {
+    Create { name: String },
+    Rename { name: String },
+    Move { parent_id: Uuid },
+    Delete { confirm_name: String },
+}
+
+pub(crate) async fn organization_lifecycle(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org)): Path<(Uuid, Uuid)>,
+    Json(change): Json<OrganizationChange>,
+) -> Result<(StatusCode, Json<Created>), ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    // Match the hierarchy trigger's lock order before taking any organization row locks.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,173))")
+        .bind(c.tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let destination = match &change {
+        OrganizationChange::Move { parent_id } => *parent_id,
+        _ => org,
+    };
+    let authorized: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM unnest(ARRAY[$3::uuid,$4::uuid]) AS targets(id)
+         WHERE NOT EXISTS(SELECT 1 FROM effective_permissions($1,$2,targets.id)
+                          WHERE permission='admin:organizations:manage' AND subtree))",
+    )
+    .bind(c.tenant)
+    .bind(c.user)
+    .bind(org)
+    .bind(destination)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if !authorized {
+        return Err(forbidden());
+    }
+    let normalize_name = |name: String| {
+        let name = name.trim();
+        if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+            Err(invalid("invalid organization name"))
+        } else {
+            Ok(name.to_owned())
+        }
+    };
+    let unavailable = || {
+        (
+            StatusCode::CONFLICT,
+            "organization cannot be changed in its current state".into(),
+        )
+    };
+    let (id, action, details, status) = match change {
+        OrganizationChange::Create { name } => {
+            let name = normalize_name(name)?;
+            let id = sqlx::query_scalar(
+                "INSERT INTO organizations(tenant_id,parent_id,name) VALUES($1,$2,$3) RETURNING id",
+            )
+            .bind(c.tenant)
+            .bind(org)
+            .bind(&name)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            (
+                id,
+                "organization.created",
+                serde_json::json!({"parent_id": org}),
+                StatusCode::CREATED,
+            )
+        }
+        OrganizationChange::Rename { name } => {
+            let name = normalize_name(name)?;
+            let changed =
+                sqlx::query("UPDATE organizations SET name=$3 WHERE tenant_id=$1 AND id=$2")
+                    .bind(c.tenant)
+                    .bind(org)
+                    .bind(name)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+            if changed.rows_affected() != 1 {
+                return Err(unavailable());
+            }
+            (
+                org,
+                "organization.renamed",
+                serde_json::json!({}),
+                StatusCode::OK,
+            )
+        }
+        OrganizationChange::Move { parent_id } => {
+            let changed = sqlx::query("UPDATE organizations SET parent_id=$3 WHERE tenant_id=$1 AND id=$2 AND parent_id IS NOT NULL AND parent_id<>$3")
+                .bind(c.tenant).bind(org).bind(parent_id).execute(&mut *tx).await.map_err(db_error)?;
+            if changed.rows_affected() != 1 {
+                return Err(unavailable());
+            }
+            (
+                org,
+                "organization.moved",
+                serde_json::json!({"parent_id": parent_id}),
+                StatusCode::OK,
+            )
+        }
+        OrganizationChange::Delete { confirm_name } => {
+            let changed = sqlx::query(
+                "DELETE FROM organizations o WHERE o.tenant_id=$1 AND o.id=$2 AND o.name=$3 AND o.parent_id IS NOT NULL
+                 AND NOT EXISTS(SELECT 1 FROM organizations child WHERE child.tenant_id=$1 AND child.parent_id=o.id)
+                 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.organization_id=o.id)
+                 AND NOT EXISTS(SELECT 1 FROM role_assignments a WHERE a.tenant_id=$1 AND a.organization_id=o.id)
+                 AND NOT EXISTS(SELECT 1 FROM group_role_assignments a WHERE a.tenant_id=$1 AND a.organization_id=o.id)",
+            ).bind(c.tenant).bind(org).bind(confirm_name).execute(&mut *tx).await.map_err(db_error)?;
+            if changed.rows_affected() != 1 {
+                return Err(unavailable());
+            }
+            (
+                org,
+                "organization.deleted",
+                serde_json::json!({}),
+                StatusCode::OK,
+            )
+        }
+    };
+    audit_user(&mut tx, c.tenant, c.user, action, id, details).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok((status, Json(Created { id })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MembershipTransfer {
+    destination_organization_id: Uuid,
+    expected_source_organization_id: Uuid,
+}
+
+pub(crate) async fn transfer_membership(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, source, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<MembershipTransfer>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    if req.expected_source_organization_id != source
+        || req.destination_organization_id == source
+        || target == c.user
+    {
+        return Err(invalid("invalid membership transfer"));
+    }
+    manageable(&s, &c, source, target, USERS_MANAGE).await?;
+    reach(&s, &c, req.destination_organization_id, &[USERS_MANAGE]).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,173))")
+        .bind(c.tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let result = sqlx::query(
+        "DELETE FROM memberships WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND active",
+    ).bind(c.tenant).bind(source).bind(target).execute(&mut *tx).await.map_err(db_error)?;
+    if result.rows_affected() != 1 {
+        return Err((
+            StatusCode::CONFLICT,
+            "membership changed; refresh before retrying".into(),
+        ));
+    }
+    let moved = sqlx::query(
+        "INSERT INTO memberships(tenant_id,organization_id,user_id)
+         SELECT $1,$2,u.id FROM users u WHERE u.tenant_id=$1 AND u.id=$3 AND u.enabled
+         ON CONFLICT (tenant_id,organization_id,user_id) DO UPDATE SET active=true",
+    )
+    .bind(c.tenant)
+    .bind(req.destination_organization_id)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if moved.rows_affected() != 1 {
+        return Err((StatusCode::NOT_FOUND, "user not found".into()));
+    }
+    audit_user(&mut tx, c.tenant, c.user, "membership.transferred", target,
+        serde_json::json!({"from_organization_id": source, "to_organization_id": req.destination_organization_id})).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}

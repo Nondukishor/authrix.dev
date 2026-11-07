@@ -1,0 +1,189 @@
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling stable_deref_trait v1.2.1
+   Compiling cfg-if v1.0.5
+   Compiling zerofrom v0.1.8
+   Compiling typenum v1.20.1
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling utf8_iter v1.0.4
+   Compiling subtle v2.6.1
+   Compiling ring v0.17.14
+   Compiling pin-project-lite v0.2.17
+   Compiling zeroize v1.9.1
+   Compiling icu_properties_data v2.4.0
+   Compiling yoke v0.8.4
+   Compiling icu_normalizer_data v2.4.0
+   Compiling num-traits v0.2.19
+   Compiling futures-core v0.3.34
+   Compiling zerocopy v0.8.63
+   Compiling rustls-pki-types v1.15.1
+   Compiling once_cell v1.21.4
+   Compiling scopeguard v1.2.0
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling untrusted v0.9.0
+   Compiling equivalent v1.0.3
+   Compiling lock_api v0.4.14
+   Compiling foldhash v0.1.5
+   Compiling allocator-api2 v0.2.21
+   Compiling core-foundation-sys v0.8.7
+   Compiling generic-array v0.14.7
+   Compiling percent-encoding v2.3.2
+   Compiling memchr v2.8.3
+   Compiling bytes v1.12.1
+   Compiling getrandom v0.2.17
+   Compiling socket2 v0.6.5
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling mio v1.2.4
+   Compiling futures-sink v0.3.34
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling rand_core v0.6.4
+   Compiling hashbrown v0.15.5
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling iana-time-zone v0.1.65
+   Compiling tokio v1.54.1
+   Compiling digest v0.10.7
+   Compiling form_urlencoded v1.2.2
+   Compiling cpufeatures v0.2.17
+   Compiling webpki-roots v1.0.11
+   Compiling tracing-core v0.1.36
+   Compiling crossbeam-utils v0.8.23
+   Compiling zmij v1.0.23
+   Compiling tinyvec v1.13.3
+   Compiling crc-catalog v2.5.0
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling icu_provider v2.4.0
+   Compiling futures-io v0.3.34
+   Compiling parking v2.2.1
+   Compiling log v0.4.34
+   Compiling hashbrown v0.17.1
+   Compiling itoa v1.0.18
+   Compiling event-listener v5.4.2
+   Compiling futures-util v0.3.34
+   Compiling unicode-normalization v0.1.26
+   Compiling icu_properties v2.4.0
+   Compiling chrono v0.4.45
+   Compiling tracing v0.1.44
+   Compiling crossbeam-queue v0.3.14
+   Compiling hashlink v0.10.0
+   Compiling crc v3.4.0
+   Compiling hmac v0.12.1
+   Compiling indexmap v2.14.2
+   Compiling sha2 v0.10.9
+   Compiling webpki-roots v0.26.11
+   Compiling thiserror v2.0.21
+   Compiling unicode-properties v0.1.4
+   Compiling base64 v0.22.1
+   Compiling unicode-bidi v0.3.18
+   Compiling uuid v1.29.0
+   Compiling hkdf v0.12.4
+   Compiling atoi v2.0.0
+   Compiling md-5 v0.10.6
+   Compiling futures-channel v0.3.34
+   Compiling stringprep v0.1.5
+   Compiling home v0.5.12
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling byteorder v1.5.0
+   Compiling bitflags v2.13.2
+   Compiling hex v0.4.3
+   Compiling whoami v1.6.1
+   Compiling dotenvy v0.15.7
+   Compiling heck v0.5.0
+    Checking webauthn-rs v0.5.5
+   Compiling smallvec v1.16.4
+   Compiling either v1.19.0
+   Compiling icu_normalizer v2.4.0
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling idna_adapter v1.2.2
+   Compiling futures-intrusive v0.5.0
+   Compiling idna v1.1.0
+   Compiling rustls v0.23.46
+   Compiling url v2.5.8
+   Compiling ppv-lite86 v0.2.21
+   Compiling tokio-stream v0.1.19
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling rustls-webpki v0.103.16
+   Compiling sqlx-core v0.8.6
+   Compiling sqlx-postgres v0.8.6
+   Compiling sqlx-macros-core v0.8.6
+   Compiling sqlx-macros v0.8.6
+    Checking sqlx v0.8.6
+    Checking identity-api v0.2.0 (/Users/nipu/Desktop/identity/crates/identity-api)
+warning: type `SessionSummary` is more private than the item `sessions::list`
+  --> crates/identity-api/src/sessions.rs:29:1
+   |
+29 | / pub(super) async fn list(
+30 | |     State(s): State<Shared>,
+31 | |     headers: HeaderMap,
+32 | | ) -> Result<Json<Vec<SessionSummary>>, ApiError> {
+   | |________________________________________________^ function `sessions::list` is reachable at visibility `pub(crate)`
+   |
+note: but type `SessionSummary` is only usable at visibility `pub(self)`
+  --> crates/identity-api/src/sessions.rs:3:1
+   |
+ 3 | struct SessionSummary {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: function `slo_unavailable` is never used
+   --> crates/identity-api/src/federation_saml.rs:783:21
+    |
+783 | pub(crate) async fn slo_unavailable() -> (StatusCode, &'static str) {
+    |                     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `sig_alg` and `signature` are never read
+  --> crates/identity-api/src/federation_saml_slo.rs:22:5
+   |
+16 | pub(crate) struct SloCallbackQuery {
+   |                   ---------------- fields in this struct
+...
+22 |     sig_alg: String,
+   |     ^^^^^^^
+23 |     #[serde(rename = "Signature")]
+24 |     signature: String,
+   |     ^^^^^^^^^
+
+warning: associated function `passkey` is never used
+  --> crates/identity-api/src/assurance.rs:21:12
+   |
+ 8 | impl Assurance {
+   | -------------- associated function in this implementation
+...
+21 |     pub fn passkey() -> Self {
+   |            ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `slo_unavailable` is never used
+   --> crates/identity-api/src/federation_saml.rs:783:21
+    |
+783 | pub(crate) async fn slo_unavailable() -> (StatusCode, &'static str) {
+    |                     ^^^^^^^^^^^^^^^
+
+error: type `SessionSummary` is private
+   --> crates/identity-api/src/main.rs:736:32
+    |
+736 |         .route("/v1/sessions", get(sessions::list))
+    |                                ^^^ private type
+
+error: type `SessionSummary` is private
+   --> crates/identity-api/src/main.rs:736:36
+    |
+736 |         .route("/v1/sessions", get(sessions::list))
+    |                                    ^^^^^^^^^^^^^^ private type
+
+warning: `identity-api` (bin "identity-api" test) generated 3 warnings
+error: could not compile `identity-api` (bin "identity-api" test) due to 2 previous errors; 3 warnings emitted
+warning: build failed, waiting for other jobs to finish...
+warning: `identity-api` (bin "identity-api") generated 4 warnings (2 duplicates)
+error: could not compile `identity-api` (bin "identity-api") due to 2 previous errors; 4 warnings emitted

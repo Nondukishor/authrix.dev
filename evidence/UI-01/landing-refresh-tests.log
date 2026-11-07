@@ -1,0 +1,17 @@
+
+> test:web
+> playwright test --config web/playwright.config.mjs
+
+
+Running 6 tests using 1 worker
+
+(node:42795) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 web/e2e/ui.spec.mjs:32:1 › account workspace remains usable at a narrow viewport (243ms)
+  ✓  2 web/e2e/ui.spec.mjs:59:1 › organization console preserves scoped user actions and hierarchy (237ms)
+  ✓  3 web/e2e/ui.spec.mjs:126:1 › API documentation link opens Swagger UI through the frontend proxy (435ms)
+  ✓  4 web/e2e/ui.spec.mjs:135:1 › tenant setup explains operator provisioning without collecting credentials (241ms)
+  ✓  5 web/e2e/ui.spec.mjs:150:1 › plan selection leads to owner signup and a non-persistent dashboard preview (1.2s)
+  ✓  6 web/e2e/ui.spec.mjs:183:1 › plans stay within a narrow mobile viewport (158ms)
+
+  6 passed (2.9s)

@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-07",
+  "scope": "Landing-page palette only",
+  "changes": [
+    "Emerald hero gradient and forest-green header",
+    "Mint accents and pale green surfaces",
+    "Green page-scoped MUI primary and secondary colors",
+    "Green console preview and developer snippet accents"
+  ],
+  "checks": {
+    "npm run typecheck:web": "passed",
+    "Docker Next.js production compilation": "passed",
+    "docker compose build web": "passed",
+    "web container refresh": "passed"
+  },
+  "verification_limit": "No browser visual inspection or full regression suite for this color-only adjustment."
+}

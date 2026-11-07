@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Check the pinned Keycloak 26.4.2 inventory.
+
+Every feature in Profile.java at that tag is listed once. An interoperated or
+local row cites files that exist. Every row states how this server differs.
+docs/KEYCLOAK-COMPATIBILITY.md is rendered from evidence/COMPAT-01/matrix.json.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MATRIX = ROOT / "evidence" / "COMPAT-01" / "matrix.json"
+DOC = ROOT / "docs" / "KEYCLOAK-COMPATIBILITY.md"
+
+PIN = {
+    "product": "Keycloak",
+    "version": "26.4.2",
+    "git_tag": "26.4.2",
+    "git_commit": "60dc235ca35db219c25f4ae601d5b91a9a7d31ee",
+    "image": "quay.io/keycloak/keycloak:26.4.2",
+    "image_digest": "sha256:3617b09bb4b7510a8d8d9b9fc5707399e2d70688dbcc2f8fb013a144829be1b9",
+    "image_created": "2025-10-23T07:02:18Z",
+    "feature_source": "common/src/main/java/org/keycloak/common/Profile.java at tag 26.4.2",
+    "observed": "2026-11-02",
+    "claim": "Written behavior reference only. Not a runtime package, container, Keycloak replacement, admin-API clone, or protocol certification.",
+}
+
+# Enum order in the pinned Profile.java. The type is the feature's own type.
+FEATURES = [
+    ("AUTHORIZATION", "DEFAULT", "Authorization Service"),
+    ("ACCOUNT_API", "DEFAULT", "Account Management REST API"),
+    ("ACCOUNT_V3", "DEFAULT", "Account Console version 3"),
+    ("ADMIN_FINE_GRAINED_AUTHZ", "PREVIEW", "Fine-Grained Admin Permissions"),
+    ("ADMIN_FINE_GRAINED_AUTHZ_V2", "DEFAULT", "Fine-Grained Admin Permissions version 2"),
+    ("ADMIN_API", "DEFAULT", "Admin API"),
+    ("ADMIN_V2", "DEFAULT", "New Admin Console"),
+    ("LOGIN_V2", "DEFAULT", "New Login Theme"),
+    ("LOGIN_V1", "DEPRECATED", "Legacy Login Theme"),
+    ("QUICK_THEME", "EXPERIMENTAL", "WYSIWYG theme configuration tool"),
+    ("DOCKER", "DISABLED_BY_DEFAULT", "Docker Registry protocol"),
+    ("IMPERSONATION", "DEFAULT", "Ability for admins to impersonate users"),
+    ("SCRIPTS", "PREVIEW", "Write custom authenticators using JavaScript"),
+    ("TOKEN_EXCHANGE", "PREVIEW", "Token Exchange Service"),
+    ("TOKEN_EXCHANGE_STANDARD_V2", "DEFAULT", "Standard Token Exchange version 2"),
+    ("TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2", "EXPERIMENTAL", "External to Internal Token Exchange version 2"),
+    ("WEB_AUTHN", "DEFAULT", "W3C Web Authentication (WebAuthn)"),
+    ("CLIENT_POLICIES", "DEFAULT", "Client configuration policies"),
+    ("CIBA", "DEFAULT", "OpenID Connect Client Initiated Backchannel Authentication (CIBA)"),
+    ("PAR", "DEFAULT", "OAuth 2.0 Pushed Authorization Requests (PAR)"),
+    ("DYNAMIC_SCOPES", "EXPERIMENTAL", "Dynamic OAuth 2.0 scopes"),
+    ("CLIENT_SECRET_ROTATION", "PREVIEW", "Client Secret Rotation"),
+    ("STEP_UP_AUTHENTICATION", "DEFAULT", "Step-up Authentication"),
+    ("CLIENT_AUTH_FEDERATED", "PREVIEW", "Authenticates client based on assertions issued by identity provider"),
+    ("SPIFFE", "PREVIEW", "SPIFFE trust relationship provider"),
+    ("KUBERNETES_SERVICE_ACCOUNTS", "EXPERIMENTAL", "Kubernetes service accounts trust relationship provider"),
+    ("KERBEROS", "DEFAULT", "Kerberos"),
+    ("RECOVERY_CODES", "DEFAULT", "Recovery codes"),
+    ("UPDATE_EMAIL", "DEFAULT", "Update Email Action"),
+    ("FIPS", "DISABLED_BY_DEFAULT", "FIPS 140-2 mode"),
+    ("DPOP", "DEFAULT", "OAuth 2.0 Demonstrating Proof-of-Possession at the Application Layer"),
+    ("DEVICE_FLOW", "DEFAULT", "OAuth 2.0 Device Authorization Grant"),
+    ("TRANSIENT_USERS", "EXPERIMENTAL", "Transient users for brokering"),
+    ("MULTI_SITE", "DISABLED_BY_DEFAULT", "Multi-site support"),
+    ("CLUSTERLESS", "EXPERIMENTAL", "Store all session data, work cache and login failure data in an external Infinispan cluster."),
+    ("CLIENT_TYPES", "EXPERIMENTAL", "Client Types"),
+    ("HOSTNAME_V2", "DEFAULT", "Hostname Options V2"),
+    ("PERSISTENT_USER_SESSIONS", "DEFAULT", "Persistent online user sessions across restarts and upgrades"),
+    ("OID4VC_VCI", "EXPERIMENTAL", "Support for the OID4VCI protocol as part of OID4VC."),
+    ("OPENTELEMETRY", "DEFAULT", "OpenTelemetry Tracing"),
+    ("DECLARATIVE_UI", "EXPERIMENTAL", "declarative ui spi"),
+    ("ORGANIZATION", "DEFAULT", "Organization support within realms"),
+    ("PASSKEYS", "DEFAULT", "Passkeys"),
+    ("PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR", "DEPRECATED", "Passkeys conditional UI authenticator"),
+    ("USER_EVENT_METRICS", "DEFAULT", "Collect metrics based on user events"),
+    ("IPA_TUURA_FEDERATION", "EXPERIMENTAL", "IPA-Tuura user federation provider"),
+    ("LOGOUT_ALL_SESSIONS_V1", "DEPRECATED", "Logout all sessions logs out only regular sessions"),
+    ("ROLLING_UPDATES_V1", "DEFAULT", "Rolling Updates"),
+    ("ROLLING_UPDATES_V2", "PREVIEW", "Rolling Updates for patch releases"),
+    ("WORKFLOWS", "EXPERIMENTAL", "Workflows"),
+    ("LOG_MDC", "PREVIEW", "Mapped Diagnostic Context (MDC) information in logs"),
+    ("DB_TIDB", "EXPERIMENTAL", "TiDB database type"),
+    ("INSTAGRAM_BROKER", "DEPRECATED", "Instagram Identity Broker"),
+]
+
+
+def row(feature, status, difference, evidence=()):
+    name, kc_type, label = feature
+    return {
+        "id": f"feature.{name}",
+        "area": "server-feature",
+        "keycloak": label,
+        "kc_key": name,
+        "kc_type": kc_type,
+        "status": status,
+        "evidence": list(evidence),
+        "difference": difference,
+    }
+
+
+def core(name, label, status, difference, evidence=()):
+    return {
+        "id": f"core.{name}",
+        "area": "product",
+        "keycloak": label,
+        "kc_key": "core",
+        "kc_type": "core",
+        "status": status,
+        "evidence": list(evidence),
+        "difference": difference,
+    }
+
+
+ABSENT = (
+    "Not implemented. No local substitute is claimed for this Keycloak feature."
+)
+
+ROWS = [
+    row(FEATURES[0], "absent", "Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets."),
+    row(FEATURES[1], "absent", "There is no Account Management REST API. The account console is a separate local page."),
+    row(FEATURES[2], "absent", "The account pages are this server's own shell. They are not Account Console version 3."),
+    row(FEATURES[3], "absent", "Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."),
+    row(FEATURES[4], "local", "Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI.", ("evidence/ADMIN-01/regressions.json",)),
+    row(FEATURES[5], "absent", "The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer."),
+    row(FEATURES[6], "absent", "The admin console is this server's own shell. It is not the Keycloak admin console."),
+    row(FEATURES[7], "absent", "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."),
+    row(FEATURES[8], "absent", "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."),
+    row(FEATURES[9], "absent", ABSENT),
+    row(FEATURES[10], "absent", ABSENT),
+    row(FEATURES[11], "absent", "Token exchange refuses impersonation. An administrator cannot sign in as another user."),
+    row(FEATURES[12], "absent", "Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected."),
+    row(FEATURES[13], "absent", "The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile."),
+    row(FEATURES[14], "local", "Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain.", ("evidence/EXT-01/regressions.json",)),
+    row(FEATURES[15], "absent", ABSENT),
+    row(FEATURES[16], "local", "WebAuthn registration and assertion were tested locally with a software authenticator. A Keycloak WebAuthn ceremony was not part of the suite.", ("evidence/MFA-01/regressions.json",)),
+    row(FEATURES[17], "absent", "A scope can require a role. That is not Keycloak client policies, executors, or profiles."),
+    row(FEATURES[18], "local", "CIBA is poll-only. The user approves in this server's browser with password and TOTP. There is no ping or push backchannel.", ("evidence/EXT-01/regressions.json",)),
+    row(FEATURES[19], "local", "PAR stores the authorize request for a confidential client. Request-object JWTs and remote request URIs are rejected.", ("evidence/EXT-01/regressions.json",)),
+    row(FEATURES[20], "absent", ABSENT),
+    row(FEATURES[21], "absent", "A confidential client secret is returned once at registration. There is no scheduled secret rotation."),
+    row(FEATURES[22], "local", "Step-up raises ACR to loa:2 with an enrolled factor and, in the browser, retires that browser's lower-assurance session. Keycloak's step-up condition API is not implemented.", ("evidence/MFA-01/regressions.json",)),
+    row(FEATURES[23], "absent", "Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."),
+    row(FEATURES[24], "absent", ABSENT),
+    row(FEATURES[25], "absent", ABSENT),
+    row(FEATURES[26], "local", "SPNEGO is accepted with MIT GSSAPI against a disposable MIT KDC. It is not Keycloak's Kerberos user federation, and a domain-joined browser was not tested.", ("evidence/KERB-01/regressions.json",)),
+    row(FEATURES[27], "absent", ABSENT),
+    row(FEATURES[28], "absent", "The profile form can store an email address. It does not use Keycloak's pending-email verification action."),
+    row(FEATURES[29], "absent", ABSENT),
+    row(FEATURES[30], "local", "DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included.", ("evidence/EXT-01/regressions.json",)),
+    row(FEATURES[31], "local", "Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page.", ("evidence/EXT-01/regressions.json",)),
+    row(FEATURES[32], "absent", "An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."),
+    row(FEATURES[33], "absent", "A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented."),
+    row(FEATURES[34], "absent", ABSENT),
+    row(FEATURES[35], "absent", ABSENT),
+    row(FEATURES[36], "absent", "The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."),
+    row(FEATURES[37], "local", "Sessions are PostgreSQL rows. A disposable exercise served one session from a second API process and again after a snapshot restore. That is not Keycloak's Infinispan persistent-session feature, and production database failover is not evidenced.", ("evidence/OPER-01/regressions.json",)),
+    row(FEATURES[38], "absent", ABSENT),
+    row(FEATURES[39], "absent", "Request logs are one JSON line and /v1/ops/metrics is a process-local counter. There is no OpenTelemetry export."),
+    row(FEATURES[40], "absent", ABSENT),
+    row(FEATURES[41], "local", "Organizations are an unlimited-depth tree inside a tenant, with local or subtree role scope. That is an intentional extension, not Keycloak realm organizations, domains, or organization identity providers.", ("evidence/AUTHZ-01/regressions.json",)),
+    row(FEATURES[42], "local", "Passkey registration and sign-in were tested in Chrome with a software authenticator. Conditional UI and a Keycloak passkey ceremony were not tested.", ("evidence/MFA-01/regressions.json",)),
+    row(FEATURES[43], "absent", "Passkeys are an explicit ceremony. The deprecated conditional-UI authenticator is not implemented."),
+    row(FEATURES[44], "absent", "Metrics count HTTP status classes. They do not count user events."),
+    row(FEATURES[45], "absent", ABSENT),
+    row(FEATURES[46], "absent", "A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag."),
+    row(FEATURES[47], "absent", ABSENT),
+    row(FEATURES[48], "absent", ABSENT),
+    row(FEATURES[49], "absent", "Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."),
+    row(FEATURES[50], "absent", "Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."),
+    row(FEATURES[51], "absent", "The only tested database is PostgreSQL."),
+    row(FEATURES[52], "absent", ABSENT),
+    core("realms", "Realms", "local", "A realm belongs to a tenant. There is no realm import, export, or theme.", ("evidence/BASE-04/regressions.json",)),
+    core("users", "Users and credentials", "local", "Username and email are unique inside a tenant. The password rule is 12 to 1024 bytes. There is no configurable user profile or password policy.", ("evidence/BASE-04/regressions.json",)),
+    core("groups-roles", "Groups, roles, and composites", "local", "Groups form a tree, and roles can be composite or inherited from an ancestor group. This is not the Keycloak group-path or realm/client role admin model.", ("evidence/AUTHZ-01/regressions.json",)),
+    core("oauth-code", "OAuth authorization code", "local", "Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not.", ("evidence/OAUTH-01/regressions.json",)),
+    core("oidc-provider", "OIDC provider", "local", "Discovery, RS256 JWKS overlap, ID-token claims, and UserInfo are checked with an independent library. This is not an OIDF certification, and Keycloak was not the relying party.", ("evidence/OIDC-01/regressions.json", "evidence/TOKENS-01/regressions.json")),
+    core("saml-sp", "SAML service provider", "local", "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference.", ("evidence/SAML-01/regressions.json", "evidence/SAML-01/saml-runtime.json")),
+    core("saml-slo", "SAML single logout", "local", "The Rust reference IdP completes a front-channel logout chain for one SessionIndex. SOAP back-channel logout is not implemented.", ("evidence/SAML-02/regressions.json", "evidence/SAML-02/saml-runtime.json")),
+    core("saml-keys", "SAML SP key rollover", "local", "The Rust reference IdP keeps the last signing certificate, matching the Keycloak 26.4.2 importer. Keys are deployment-wide files, metadata is unsigned, and a single-certificate IdP must re-import when the signing key is promoted.", ("evidence/SAML-03/regressions.json", "evidence/SAML-03/saml-runtime.json")),
+    core("oidc-broker", "External OIDC broker", "local", "The Rust reference IdP is the upstream issuer for authorization code, PKCE, a refused unlinked user, and RP-initiated logout. Back-channel logout and email linking are not implemented.", ("evidence/FED-OIDC/regressions.json", "evidence/FED-OIDC/environment.json")),
+    core("first-broker-login", "First broker login", "local", "An unlinked upstream user gets a browser link step and no session. The link step is password plus TOTP. There are no identity-provider mappers and email is not trusted.", ("evidence/FED-OIDC/environment.json", "evidence/FLOWS-01/regressions.json")),
+    core("ldap", "LDAP federation", "local", "Read-only LDAPS sync was tested with disposable OpenLDAP. It is not Keycloak's LDAP provider, and a live Active Directory was not used.", ("evidence/LDAP-01/regressions.json",)),
+    core("sessions", "Sessions and logout", "local", "Sessions last one hour and can be listed, revoked one by one, or revoked together. Browser logout revokes bound tokens. This is not Keycloak's SSO session admin model.", ("evidence/MFA-01/regressions.json",)),
+    core("client-scopes", "Client scopes and protocol mappers", "local", "Mappers are user_property and realm_roles. Consent and a role policy are enforced in the signed ID token and again at UserInfo. Script mappers are not available.", ("evidence/CLIENTS-01/regressions.json",)),
+    core("auth-flows", "Authentication flows", "local", "OTP, verify-email, terms, and recovery are realm policy flags. They are enforced at the OAuth authorize and token endpoints, not through a Keycloak flow editor.", ("evidence/FLOWS-01/regressions.json",)),
+    core("required-actions", "Required actions", "local", "The actions are UPDATE_PASSWORD, CONFIGURE_TOTP, UPDATE_PROFILE, VERIFY_EMAIL, and TERMS_AND_CONDITIONS. There is no required-action SPI.", ("evidence/FLOWS-01/regressions.json",)),
+    core("admin-console", "Admin console", "local", "The admin console accepts only a browser session and organization-scoped admin permissions. Provisioning stays on the operator API. The Keycloak admin console is not reproduced.", ("evidence/ADMIN-01/regressions.json",)),
+    core("account-console", "Account console", "local", "The account console edits the signed-in user's profile, password, sessions, passkeys, and links. It is not the Keycloak account console.", ("evidence/ADMIN-01/regressions.json",)),
+    core("events", "Events and auditing", "local", "New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser.", ("evidence/SEC-01/regressions.json", "evidence/OPER-01/audit-checks.json")),
+    core("login-throttle", "Brute-force protection", "local", "Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode.", ("evidence/BASE-04/regressions.json",)),
+    core("themes", "Themes", "absent", "Pages use this server's fixed markup. Keycloak themes cannot be installed."),
+    core("import-export", "Realm import and export", "absent", "There is no realm import, export, or migration from a Keycloak database."),
+    core("scim", "SCIM", "local", "Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification.", ("evidence/SCIM-01/regressions.json",)),
+]
+
+
+def inventory():
+    return {"pin": PIN, "rows": ROWS}
+
+
+def render(document):
+    pin = document["pin"]
+    lines = [
+        "# Keycloak compatibility",
+        "",
+        "This is the comparison inventory for one pinned Keycloak release. It is not a claim that this server replaces that release, speaks its admin API, or holds an OIDC or SAML certification.",
+        "",
+        "## Pin",
+        "",
+        "| | |",
+        "|---|---|",
+        f"| Version | `{pin['version']}` |",
+        f"| Git tag | `{pin['git_tag']}` |",
+        f"| Git commit | `{pin['git_commit']}` |",
+        f"| Image | `{pin['image']}` |",
+        f"| Image digest | `{pin['image_digest']}` |",
+        f"| Image created | {pin['image_created']} |",
+        f"| Feature list | `{pin['feature_source']}` |",
+        f"| Digest observed | {pin['observed']} |",
+        "",
+        "The image pin is a written reference. The SAML and external-OIDC suites start `target/debug/reference_idp` and do not pull or run that image.",
+        "",
+        "## How to read a row",
+        "",
+        "- **interoperated** means a disposable suite talked to the pinned image. No current row uses it.",
+        "- **local** means the behavior is implemented and tested on this server, including the Rust reference IdP.",
+        "- **absent** means it is not implemented.",
+        "",
+        "Every row states the difference. An interoperated or local row also cites evidence that is in this repository.",
+        "",
+        "Unlimited-depth organizations are an intentional product extension. They are not Keycloak's realm organizations.",
+        "",
+        "## Server features",
+        "",
+        "These are the features declared in the pinned `Profile.java`, in that file's order.",
+        "",
+        "| Feature | Keycloak type | Here | Evidence | Difference |",
+        "|---|---|---|---|---|",
+    ]
+    for item in document["rows"]:
+        if item["area"] != "server-feature":
+            continue
+        lines.append(_table_row(item))
+    lines += [
+        "",
+        "## Always-on product areas",
+        "",
+        "These are product areas that Keycloak provides without a feature flag in that file.",
+        "",
+        "| Area | Here | Evidence | Difference |",
+        "|---|---|---|---|",
+    ]
+    for item in document["rows"]:
+        if item["area"] != "product":
+            continue
+        evidence = _evidence(item)
+        lines.append(
+            f"| {item['keycloak']} | {item['status']} | {evidence} | {_cell(item['difference'])} |"
+        )
+    lines += [
+        "",
+        "## Re-check",
+        "",
+        "`python3 scripts/check_keycloak_matrix.py` fails if a pinned feature is missing, a cited file is missing, a row has no difference, or this page drifts from `evidence/COMPAT-01/matrix.json`.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _evidence(item):
+    if not item["evidence"]:
+        return ""
+    return "<br>".join(f"`{path}`" for path in item["evidence"])
+
+
+def _cell(text):
+    return text.replace("|", "\\|")
+
+
+def _table_row(item):
+    return (
+        f"| {item['keycloak']} | {item['kc_type']} | {item['status']} | "
+        f"{_evidence(item)} | {_cell(item['difference'])} |"
+    )
+
+
+def problems(document):
+    found = []
+    pin = document.get("pin")
+    if pin != PIN:
+        found.append("pin does not match the recorded Keycloak 26.4.2 target")
+    if "replacement" not in pin["claim"] or "certification" not in pin["claim"]:
+        found.append("pin claim must keep the non-parity statement")
+    rows = document.get("rows")
+    if not isinstance(rows, list):
+        return ["rows must be a list"]
+    seen = []
+    for item in rows:
+        seen.append(item.get("kc_key"))
+        status = item.get("status")
+        if status not in {"interoperated", "local", "absent"}:
+            found.append(f"{item.get('id')} has status {status}")
+        if not str(item.get("difference") or "").strip():
+            found.append(f"{item.get('id')} has no difference")
+        evidence = item.get("evidence") or []
+        if status == "absent" and evidence:
+            found.append(f"{item.get('id')} is absent but cites evidence")
+        if status in {"interoperated", "local"} and not evidence:
+            found.append(f"{item.get('id')} cites no evidence")
+        for path in evidence:
+            if not (ROOT / path).is_file():
+                found.append(f"{item.get('id')} missing file {path}")
+    feature_keys = [name for name, _, _ in FEATURES]
+    listed = [item["kc_key"] for item in rows if item["area"] == "server-feature"]
+    if listed != feature_keys:
+        found.append("server features are not the pinned Profile.java list in order")
+    for name in ("fed_oidc_regression.py", "saml_regression.py"):
+        text = (ROOT / "scripts" / name).read_text()
+        if "quay.io/keycloak" in text or "keycloak/keycloak" in text:
+            found.append(f"{name} still names a Keycloak image")
+        if "docker" in text and "keycloak" in text.lower():
+            found.append(f"{name} still launches Keycloak")
+    rendered = render(document)
+    if DOC.read_text() != rendered:
+        found.append("docs/KEYCLOAK-COMPATIBILITY.md does not match the inventory")
+    return found
+
+
+def main():
+    document = inventory()
+    if "--write" in sys.argv:
+        MATRIX.parent.mkdir(parents=True, exist_ok=True)
+        MATRIX.write_text(json.dumps(document, indent=2) + "\n")
+        DOC.write_text(render(document))
+    stored = json.loads(MATRIX.read_text())
+    if stored != document:
+        print("evidence/COMPAT-01/matrix.json does not match the checker inventory", file=sys.stderr)
+        return 1
+    found = problems(stored)
+    if found:
+        print("\n".join(found), file=sys.stderr)
+        return 1
+    counts = {}
+    for item in stored["rows"]:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    print(
+        f"PASS: Keycloak {PIN['version']} inventory "
+        f"interoperated={counts.get('interoperated', 0)} "
+        f"local={counts.get('local', 0)} "
+        f"absent={counts.get('absent', 0)}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

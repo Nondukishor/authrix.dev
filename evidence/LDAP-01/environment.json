@@ -1,0 +1,5 @@
+{
+  "directory_version": "@(#) $OpenLDAP: slapd 2.4.57+dfsg-1~bpo10+1 (Jan 30 2021 06:59:51) $\n\tDebian OpenLDAP Maintainers <pkg-openldap-devel@lists.alioth.debian.org>\n\n",
+  "tls": "per-run CA; hostname verification required",
+  "page_size": 2
+}

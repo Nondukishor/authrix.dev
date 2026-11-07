@@ -1,0 +1,26 @@
+{
+  "task": "SCIM-01",
+  "date": "2026-10-29",
+  "environment": {
+    "os": "macOS (darwin 27.0.0, arm64)",
+    "rust": "1.99.1",
+    "python": "project .venv",
+    "database": "disposable PostgreSQL per run; migration 0028_scim.sql",
+    "fixture": "synthetic tenant, user and address ada@example.test; no tokens or passwords recorded"
+  },
+  "commands": [
+    {"command": "cargo fmt --all -- --check", "exit_code": 0, "log": "regression/fmt.log"},
+    {"command": "cargo clippy --locked --workspace --all-targets -- -D warnings", "exit_code": 0, "log": "regression/clippy.log"},
+    {"command": "cargo test --locked --workspace", "exit_code": 0, "summary": "58 passed (48 api, including filters_are_bound_values_not_sql and password_and_unknown_attributes_are_rejected; 10 domain)", "log": "regression/test.log"},
+    {"command": "python3 scripts/check_oidc_routes.py", "exit_code": 0, "log": "regression/routes.log"},
+    {"command": "python3 scripts/database_regression.py", "exit_code": 0, "log": "regression/db.log"},
+    {"command": "cargo build --locked --bins --target-dir target", "exit_code": 0, "log": "regression/build.log"},
+    {"command": "python3 scripts/runtime_regression.py --smoke|--oauth|--oidc|--tokens|--mfa|--security|--authz|--fed|--ldap|--saml|--flows|--console|--kerberos|--clients|--scim", "exit_code": 0, "log": "regression/rt--*.log"},
+    {"command": "mutation: skip the session delete in scim::end_access", "exit_code": 1, "summary": "disabling the user still returned 401, and the suite failed because the session row remained; source restored before the gate", "log": "mutation-check.txt"}
+  ],
+  "acceptance": {
+    "schema_filters_patch": "ServiceProviderConfig, Schemas and ResourceTypes describe User. A filter value is bound: a userName comparison containing a quote and OR returns no rows. and/or, sorting and a password attribute are rejected. A repeated userName or email is a conflict and does not merge the accounts.",
+    "deprovision": "PATCH active false disables the user and deletes the session row, so /v1/me and login fail. DELETE tombstones the user, hides them from GET and filters, and frees the userName and email. Bulk stops after failOnErrors and rejects more than 10 operations before creating users. Groups are not found."
+  },
+  "leftovers": "No extra containers. The persistent identity-postgres-1 dev database was not removed."
+}

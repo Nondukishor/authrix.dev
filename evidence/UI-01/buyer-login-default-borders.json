@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-07",
+  "scope": "Restore Material UI default buyer login input borders and focus treatment",
+  "changes": [
+    "Removed custom outlined-input radius, height, and border-color overrides so TextField uses the MUI default outline.",
+    "Excluded MUI outlined inputs from the global custom focus ring to avoid drawing a second border over MUI focus styling.",
+    "Forced buyer login labels to shrink, preventing saved browser credentials from overlapping field labels."
+  ],
+  "checks": [
+    {
+      "command": "cd web && npm run typecheck && npx next build --webpack",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose build web && docker compose up --detach --no-deps --wait web",
+      "exit_code": 0
+    },
+    {
+      "check": "Visual inspection of http://localhost:3000/buyer-login with saved browser credentials",
+      "result": "Default single MUI outline is visible; no duplicate focus border; labels remain above prefilled values; spacing remains consistent."
+    }
+  ]
+}

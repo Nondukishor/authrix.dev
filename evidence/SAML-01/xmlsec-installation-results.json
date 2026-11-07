@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-10-27T16:38:59.681711+00:00",
+  "results": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "log": "xmlsec-install-fmt.log"
+    },
+    {
+      "command": "cargo check --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "log": "xmlsec-install-check.log"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --locked --offline -- -D warnings",
+      "exit_code": 0,
+      "log": "xmlsec-install-clippy.log"
+    },
+    {
+      "command": "cargo test --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "log": "xmlsec-install-tests.log"
+    },
+    {
+      "command": "python3 scripts/check_xmlsec_runtime.py",
+      "exit_code": 0,
+      "log": "xmlsec-install-xmlsec.log"
+    }
+  ]
+}

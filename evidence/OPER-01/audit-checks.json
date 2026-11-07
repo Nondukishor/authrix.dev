@@ -1,0 +1,16 @@
+{
+  "database": "disposable",
+  "listen": "127.0.0.1:8096",
+  "checks": [
+    "tenant.created:operator:true",
+    "realm.created:operator:true",
+    "user.created:operator:true",
+    "update rejected",
+    "delete rejected",
+    "trigger disable rolls back and update stays rejected",
+    "failed login writes no session audit",
+    "session.started attributes the user and omits the token",
+    "failed token exchange writes no token audit",
+    "token.issued attributes the user and omits the tokens"
+  ]
+}

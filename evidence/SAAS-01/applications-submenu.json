@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-07",
+  "scope": "Buyer dashboard Applications submenu",
+  "menu": ["Application", "APIs", "SSO Integration", "Application Profile"],
+  "routes": {
+    "Application": "Application registration and inventory",
+    "APIs": "Enabled OAuth client token access, PKCE integration settings, and API documentation",
+    "SSO Integration": "OIDC connections with per-application assignments",
+    "Application Profile": "Per-application callback/logout URLs, scope assignments, secret rotation, and disable/delete controls"
+  },
+  "verification": {
+    "typecheck": "passed: npm run typecheck",
+    "production_build": "passed: npx next build --webpack",
+    "browser_and_api": "passed: scripts/environment_regression.py --web; 11 general Playwright tests, live dashboard, and live HTTPS login passed; two conditional tests skipped in the general run",
+    "docker": "passed: ./scripts/run-identity-docker.sh; identity-saas, postgres, web, and stalwart healthy; dashboard and API health HTTP 200"
+  },
+  "product_limits": [
+    "API token access is currently modeled through enabled OAuth applications; this service has no separate API resource-server registry.",
+    "The buyer-managed SSO setup currently supports OIDC connections."
+  ]
+}

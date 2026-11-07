@@ -1,0 +1,642 @@
+{
+  "schema_version": 1,
+  "baseline": "Iteration 22: rust-identity-iteration22-saml-slo.zip",
+  "meaning": "todo/in_progress/blocked/implemented_unverified/done",
+  "last_updated": "2026-11-07",
+  "tasks": [
+    {
+      "id": "BASE-01",
+      "priority": "P0",
+      "dependencies": [],
+      "title": "Establish pinned Rust/Cargo toolchain, lockfile, local service bootstrap",
+      "status": "done",
+      "acceptance": "Toolchain and services available; commands/evidence recorded.",
+      "evidence": [
+        "evidence/BASE-01/pinned-toolchain.json",
+        "evidence/BASE-01/lockfile.log",
+        "evidence/BASE-01/compose-config.json",
+        "evidence/BASE-01/database-bootstrap.json"
+      ]
+    },
+    {
+      "id": "BASE-02",
+      "priority": "P0",
+      "dependencies": [
+        "BASE-01"
+      ],
+      "title": "Repair compile, fmt, dependencies and Clippy failures across all crates",
+      "status": "done",
+      "acceptance": "All succeed with exit 0; no warnings hidden.",
+      "evidence": [
+        "evidence/BASE-02/results.json"
+      ]
+    },
+    {
+      "id": "BASE-03",
+      "priority": "P0",
+      "dependencies": [
+        "BASE-02"
+      ],
+      "title": "Apply migrations 0001-0016 to fresh DB and upgrade path; test rollback/retries",
+      "status": "done",
+      "acceptance": "DB tests show clean constraints, transaction safety, and idempotence or documented migration policy.",
+      "evidence": [
+        "evidence/BASE-03/database-results.json",
+        "evidence/BASE-03/runtime-results.json",
+        "evidence/BASE-03/regressions.json"
+      ]
+    },
+    {
+      "id": "BASE-04",
+      "priority": "P0",
+      "dependencies": [
+        "BASE-03"
+      ],
+      "title": "Server health, admin authentication, tenants, realms, hierarchy and authorizations",
+      "status": "done",
+      "acceptance": "Automated smoke passes; unauthorized/cross-tenant and hierarchy-cycle cases reject.",
+      "evidence": [
+        "evidence/BASE-04/runtime-results.json",
+        "evidence/BASE-04/integration-smoke.log",
+        "evidence/BASE-04/regressions.json"
+      ]
+    },
+    {
+      "id": "OAUTH-01",
+      "priority": "P0",
+      "dependencies": [
+        "BASE-04"
+      ],
+      "title": "OAuth auth-code + S256 + consent + confidential clients + refresh rotation tests",
+      "status": "done",
+      "acceptance": "Run positive and malformed/replay/redirect/scope/client-auth negative cases.",
+      "evidence": [
+        "evidence/OAUTH-01/runtime-results.json",
+        "evidence/OAUTH-01/integration-smoke.log",
+        "evidence/OAUTH-01/regressions.json",
+        "evidence/OAUTH-01/auth-header-fix.json"
+      ]
+    },
+    {
+      "id": "OIDC-01",
+      "priority": "P0",
+      "dependencies": [
+        "OAUTH-01"
+      ],
+      "title": "Discovery, JWKS, ID token claims, auth_time, AMR/ACR and UserInfo conformance",
+      "status": "done",
+      "acceptance": "Issuer/aud/nonce/azp/exp validated; independent OIDC provider profile evidence.",
+      "evidence": [
+        "evidence/OIDC-01/runtime-results.json",
+        "evidence/OIDC-01/integration-smoke.log",
+        "evidence/OIDC-01/regressions.json",
+        "evidence/OIDC-01/conformance-revision.txt"
+      ]
+    },
+    {
+      "id": "TOKENS-01",
+      "priority": "P0",
+      "dependencies": [
+        "OIDC-01"
+      ],
+      "title": "Persistent signing-key rollover and introspection with confidential-client access",
+      "status": "done",
+      "acceptance": "JWKS overlap, kid rollover, inactive revoked/expired tokens, client isolation.",
+      "evidence": [
+        "evidence/TOKENS-01/runtime-results.json",
+        "evidence/TOKENS-01/integration-smoke.log",
+        "evidence/TOKENS-01/regressions.json"
+      ]
+    },
+    {
+      "id": "MFA-01",
+      "priority": "P0",
+      "dependencies": [
+        "BASE-04"
+      ],
+      "title": "TOTP, passkeys, browser login, step-up and browser session revocation",
+      "status": "done",
+      "acceptance": "Real browser and API happy/negative cases; origin, RP ID, CSRF, replay, ACR verified.",
+      "evidence": [
+        "evidence/MFA-01/runtime-results.json",
+        "evidence/MFA-01/integration-smoke.log",
+        "evidence/MFA-01/environment.json",
+        "evidence/MFA-01/regressions.json",
+        "evidence/SEC-01/security-flow-runtime.json",
+        "evidence/SEC-01/security-review-2026-11-05.json",
+        "evidence/SEC-01/passkey-session-lock-retest.log",
+        "evidence/SEC-01/session-race-fixes.log",
+        "evidence/SEC-01/session-race-final-http.log",
+        "evidence/SEC-01/password-lock-order-focused.log",
+        "evidence/SEC-01/password-lock-order-flows.log",
+        "evidence/SEC-01/password-lock-order-rust.log",
+        "evidence/SEC-01/password-lock-order-http.log"
+      ],
+      "known_limits": []
+    },
+    {
+      "id": "SEC-01",
+      "priority": "P0",
+      "dependencies": [
+        "TOKENS-01",
+        "MFA-01"
+      ],
+      "title": "Audit OAuth, browser, privilege escalation and tenant boundaries",
+      "status": "done",
+      "acceptance": "Threat model + negative tests + review notes for critical paths.",
+      "evidence": [
+        "docs/THREAT-MODEL.md",
+        "evidence/SEC-01/runtime-results.json",
+        "evidence/SEC-01/integration-smoke.log",
+        "evidence/SEC-01/regressions.json",
+        "evidence/SEC-01/security-flow-runtime.json",
+        "evidence/SEC-01/security-review-2026-11-05.json",
+        "evidence/SEC-01/passkey-session-lock-retest.log",
+        "evidence/SEC-01/session-race-fixes.log",
+        "evidence/SEC-01/session-race-final-http.log",
+        "evidence/SEC-01/password-lock-order-focused.log",
+        "evidence/SEC-01/password-lock-order-flows.log",
+        "evidence/SEC-01/password-lock-order-rust.log",
+        "evidence/SEC-01/password-lock-order-http.log"
+      ],
+      "known_limits": [
+        "This is local internal verification, not an independent security audit or protocol certification; production controls and external conformance remain release gates."
+      ]
+    },
+    {
+      "id": "FED-OIDC",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "External OIDC discovery, upstream validation, safe linking and broker logout",
+      "status": "done",
+      "acceptance": "Provider interop and malicious discovery/nonce/issuer/SSRF tests.",
+      "evidence": [
+        "migrations/0020_oidc_broker_binding_logout.sql",
+        "evidence/FED-OIDC/environment.json",
+        "evidence/FED-OIDC/runtime-results.json",
+        "evidence/FED-OIDC/integration-smoke.log",
+        "evidence/FED-OIDC/regressions.json",
+        "evidence/SEC-01/security-review-2026-11-05.json"
+      ]
+    },
+    {
+      "id": "SAML-01",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "Signed SAML ACS, encrypted assertion crypto binding, replay/wrapping tests",
+      "status": "done",
+      "acceptance": "Validate exact signed assertion consumed; IdP interop and malicious fixtures pass.",
+      "evidence": [
+        "evidence/SAML-01/regressions.json",
+        "evidence/SAML-01/saml-runtime.json",
+        "evidence/SAML-01/regression/",
+        "evidence/SAML-01/results.json",
+        "evidence/SAML-01/blockers.json",
+        "evidence/SAML-01/README.md",
+        "evidence/SAML-01/xmlsec-install.log",
+        "evidence/SAML-01/xmlsec-runtime.json",
+        "evidence/SAML-01/xmlsec-rust-tests.log",
+        "evidence/SAML-01/xmlsec-installation-results.json",
+        "evidence/SAML-01/xmlsec-path-resolution.json",
+        "docs/SAML-RUNTIME.md",
+        "docs/SAML-ENCRYPTED-ASSERTIONS.md"
+      ],
+      "known_limits": [
+        "Positive IdP is the Rust reference IdP; InclusiveNamespaces canonicalization still rejected"
+      ]
+    },
+    {
+      "id": "SAML-02",
+      "priority": "P1",
+      "dependencies": [
+        "SAML-01"
+      ],
+      "title": "IdP-initiated and SP-initiated SLO incl HTTP-POST and SessionIndex coordination",
+      "status": "done",
+      "acceptance": "Signed request/response, replay, correlated session termination and IdP logout tests.",
+      "evidence": [
+        "evidence/SAML-02/regressions.json",
+        "evidence/SAML-02/saml-runtime.json",
+        "evidence/SAML-02/regression/",
+        "docs/SAML-SLO-ITERATION22.md"
+      ],
+      "known_limits": [
+        "Front-channel Redirect/POST only; no SOAP back-channel or cross-provider logout orchestration",
+        "Positive IdP is the Rust reference IdP; no SOAP back-channel"
+      ]
+    },
+    {
+      "id": "SAML-03",
+      "priority": "P1",
+      "dependencies": [
+        "SAML-02"
+      ],
+      "title": "SP encryption/signing key lifecycle and metadata rollover",
+      "status": "done",
+      "acceptance": "Decrypt with active/retiring keys, publish correct certs and interoperable metadata.",
+      "evidence": [
+        "evidence/SAML-03/regressions.json",
+        "evidence/SAML-03/saml-runtime.json",
+        "evidence/SAML-03/api-rollover-phase1.log",
+        "evidence/SAML-03/api-rollover-phase2.log",
+        "evidence/SAML-03/api-rollover-phase3.log",
+        "evidence/SAML-03/regression/",
+        "docs/SAML-ITERATION20.md"
+      ],
+      "known_limits": [
+        "File-based keys rotated by restart; no KMS or per-realm SP keys; metadata unsigned",
+        "A single-certificate IdP must re-import metadata at signing-key promotion; the reference IdP keeps only the last signing certificate"
+      ]
+    },
+    {
+      "id": "LDAP-01",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "LDAP/AD connection, secure bind, synchronization and user mappings",
+      "status": "done",
+      "acceptance": "TLS, paging, incremental sync, disable/deprovision, conflict handling.",
+      "evidence": [
+        "evidence/LDAP-01/summary.json",
+        "evidence/LDAP-01/runtime-results.json",
+        "evidence/LDAP-01/integration-smoke.log",
+        "evidence/LDAP-01/regressions.json",
+        "evidence/LDAP-01/runtime-regressions.json",
+        "evidence/LDAP-01/database-final.log",
+        "docs/LDAP-FEDERATION.md"
+      ]
+    },
+    {
+      "id": "KERB-01",
+      "priority": "P1",
+      "dependencies": [
+        "LDAP-01"
+      ],
+      "title": "Kerberos/SPNEGO authentication where supported",
+      "status": "done",
+      "acceptance": "Validated ticket flow and downgrade protections.",
+      "evidence": [
+        "migrations/0026_kerberos.sql",
+        "crates/identity-api/src/federation_kerberos.rs",
+        "evidence/KERB-01/regressions.json",
+        "evidence/KERB-01/integration-smoke.log",
+        "evidence/KERB-01/environment.json",
+        "evidence/KERB-01/mutation-check.txt",
+        "docs/KERBEROS.md"
+      ],
+      "known_limits": [
+        "No GSS channel bindings; suite is loopback HTTP",
+        "One process-wide keytab (KRB5_KTNAME), not per tenant",
+        "No cross-realm trust, no auto-provision, no domain-joined browser"
+      ]
+    },
+    {
+      "id": "AUTHZ-01",
+      "priority": "P1",
+      "dependencies": [
+        "BASE-04"
+      ],
+      "title": "Groups, nested group roles, composite roles, N-level organizational inheritance",
+      "status": "done",
+      "acceptance": "Cycle checks, permission boundaries, delegated admin and effective-access tests.",
+      "evidence": [
+        "migrations/0019_groups_composite_roles.sql",
+        "evidence/AUTHZ-01/runtime-results.json",
+        "evidence/AUTHZ-01/integration-smoke.log",
+        "evidence/AUTHZ-01/regressions.json"
+      ]
+    },
+    {
+      "id": "FLOWS-01",
+      "priority": "P1",
+      "dependencies": [
+        "MFA-01"
+      ],
+      "title": "Required actions, conditional authentication flows and first-broker-login UX",
+      "status": "done",
+      "acceptance": "Required actions enforced before grants; recover/verify flows pass.",
+      "evidence": [
+        "evidence/FLOWS-01/regressions.json",
+        "evidence/FLOWS-01/flows-runtime.json",
+        "evidence/FLOWS-01/mutation-check.txt",
+        "evidence/FLOWS-01/regression/",
+        "docs/AUTHENTICATION-FLOWS.md",
+        "evidence/SEC-01/password-lock-order-focused.log",
+        "evidence/SEC-01/password-lock-order-flows.log",
+        "evidence/SEC-01/password-lock-order-rust.log"
+      ],
+      "known_limits": [
+        "Policy-driven flows, not a configurable execution graph",
+        "Enforcement at OAuth authorize/token only; /v1/login sessions and issued access tokens re-checked at next grant/refresh",
+        "No per-IP rate limiting; recovery DB timing not equalized",
+        "First broker login re-authenticates by password+TOTP only; no IdP mappers or trust-email"
+      ]
+    },
+    {
+      "id": "ADMIN-01",
+      "priority": "P1",
+      "dependencies": [
+        "AUTHZ-01",
+        "FLOWS-01"
+      ],
+      "title": "Admin and account web consoles with secured APIs",
+      "status": "done",
+      "acceptance": "No global-admin shortcut in tenant views; role-scoped UI/API E2E.",
+      "evidence": [
+        "evidence/ADMIN-01/regressions.json",
+        "evidence/ADMIN-01/playwright-results.json",
+        "evidence/ADMIN-01/mutation-check.txt",
+        "evidence/ADMIN-01/screenshots/",
+        "evidence/ADMIN-01/regression/",
+        "evidence/ADMIN-01/swagger-documentation.json",
+        "evidence/OAUTH-01/auth-header-fix.json"
+      ],
+      "known_limits": [
+        "Provisioning (realms, clients, providers, policies, organizations, groups, memberships) is still on the bootstrap-token /v1 operator plane; no tenant self-service for it yet",
+        "No audit-log viewer, user creation or invitations, localization or theming",
+        "Delegated rights checks are not serialized against concurrent changes to the caller's rights",
+        "Browser step-up retires only the same browser's previous session",
+        "Keycloak admin console and REST shapes are not reproduced; no parity claim"
+      ]
+    },
+    {
+      "id": "CLIENTS-01",
+      "priority": "P1",
+      "dependencies": [
+        "OIDC-01"
+      ],
+      "title": "Client scopes, protocol mappers, grants, role mapping and policies",
+      "status": "done",
+      "acceptance": "Mappings and consent scope enforced through signed claims.",
+      "evidence": [
+        "migrations/0027_client_scopes.sql",
+        "crates/identity-api/src/client_scopes.rs",
+        "evidence/CLIENTS-01/regressions.json",
+        "evidence/CLIENTS-01/integration-smoke.log",
+        "evidence/CLIENTS-01/mutation-check.txt",
+        "docs/CLIENT-SCOPES.md"
+      ],
+      "known_limits": [
+        "No script mappers or pairwise claim transforms",
+        "An already signed ID token keeps mapper claims until it expires; UserInfo rechecks policy"
+      ]
+    },
+    {
+      "id": "SCIM-01",
+      "priority": "P2",
+      "dependencies": [
+        "LDAP-01"
+      ],
+      "title": "SCIM 2.0 provisioning API and bulk PATCH operations",
+      "status": "done",
+      "acceptance": "Schema/filters/patch/deprovision tests.",
+      "evidence": [
+        "migrations/0028_scim.sql",
+        "crates/identity-api/src/scim.rs",
+        "evidence/SCIM-01/regressions.json",
+        "evidence/SCIM-01/integration-smoke.log",
+        "evidence/SCIM-01/mutation-check.txt",
+        "docs/SCIM.md"
+      ],
+      "known_limits": [
+        "No Groups resource, one email, and no password set or change",
+        "SCIM cannot set email_verified and does not write back to LDAP",
+        "Bulk commits one operation at a time and stops after failOnErrors",
+        "Provisioning uses the operator bearer, not a per-realm SCIM client",
+        "Filters are a single comparison",
+        "Not an RFC 7643/7644 certification or a Keycloak parity claim"
+      ]
+    },
+    {
+      "id": "EXT-01",
+      "priority": "P2",
+      "dependencies": [
+        "OIDC-01"
+      ],
+      "title": "Device authorization, PAR, DPoP, CIBA, exchange and advanced logout",
+      "status": "done",
+      "acceptance": "Protocol-specific positive, replay and client-auth test suites.",
+      "evidence": [
+        "evidence/EXT-01/regressions.json",
+        "evidence/EXT-01/protocol-checks.json",
+        "evidence/EXT-01/advanced-protocol-checks.json",
+        "evidence/EXT-01/mutation.json",
+        "evidence/EXT-01/source-manifest.json",
+        "docs/OAUTH-EXTENSIONS.md",
+        "evidence/SEC-01/security-review-2026-11-05.json"
+      ],
+      "policy_decision": {
+        "date": "2026-10-30",
+        "owner": "Approved restricted CIBA browser password+TOTP approval and same-realm/tenant confidential-pair token exchange; no impersonation or scope expansion."
+      },
+      "known_limits": [
+        "Local constrained profiles, not external conformance or Keycloak parity",
+        "CIBA poll with local browser inbox and pwd+otp only; no push/ping or external authentication channel",
+        "One-hop same-realm confidential-pair exchange only, one child per source/target, no impersonation/external tokens",
+        "DPoP ES256 only, without server nonces; resource validation implemented for UserInfo",
+        "RP logout requires an active exact-session hint and consent; no OIDC front/back-channel fanout"
+      ]
+    },
+    {
+      "id": "OPER-01",
+      "priority": "P2",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "Metrics, structured audit, tracing, backup/recovery, HA, KMS/HSM",
+      "status": "blocked",
+      "acceptance": "Disaster recovery runbook and exercise; security operations review.",
+      "evidence": [
+        "evidence/OPER-01/operations-checks.json",
+        "evidence/OPER-01/exercise.log",
+        "evidence/OPER-01/kms-checks.json",
+        "evidence/OPER-01/mutation-check.txt",
+        "docs/OPERATIONS-RUNBOOK.md",
+        "crates/identity-api/src/kms.rs",
+        "scripts/kms_regression.py",
+        "scripts/audit_regression.py",
+        "evidence/OPER-01/audit-checks.json",
+        "migrations/0035_audit_actor.sql",
+        "evidence/OPER-01/rotation-verification.json",
+        "evidence/OPER-01/pitr-verification.json",
+        "scripts/pitr_regression.sh",
+        "evidence/OPER-01/pg-failover.json",
+        "scripts/pg_failover_regression.sh",
+        "evidence/OPER-01/staging-pg-failover.json",
+        "scripts/staging_pg_failover.sh",
+        "evidence/OPER-01/pool-reconnect.json",
+        "evidence/OPER-01/docker-compose.json",
+        "evidence/OPER-01/staging-api-failover.json",
+        "scripts/staging_api_failover.py"
+      ],
+      "blocker": "Local two-container promotion and reconnection of the running API pool through a stable writer endpoint pass. Deployment-specific failover and PITR require staging access. Production key custody and recovery, external tamper-evident audit storage, and independent operations review remain open.",
+      "remaining_work": [
+        "Production HSM key custody, rotation and recovery",
+        "Production database HA/PITR, fencing and RTO/RPO exercise",
+        "Audit coverage for protocol events such as login and token issuance, plus an external tamper-evident sink",
+        "Independent security operations review"
+      ],
+      "policy_decision": {
+        "date": "2026-10-30",
+        "owner": "Delegated KMS/HSM and HA target choice to agent",
+        "selection": "OpenBao Transit software KMS for envelope keys; Docker Compose/local shared-PostgreSQL multi-API validation. Production HA/reviewer approval remains unverified."
+      }
+    },
+    {
+      "id": "COMPAT-01",
+      "priority": "P1",
+      "dependencies": [
+        "ADMIN-01",
+        "SAML-03",
+        "FED-OIDC",
+        "KERB-01",
+        "CLIENTS-01"
+      ],
+      "title": "Pin Keycloak version, map full feature inventory and interoperability results",
+      "status": "done",
+      "acceptance": "Parity matrix links test evidence or documented intentional differences.",
+      "evidence": [
+        "docs/KEYCLOAK-COMPATIBILITY.md",
+        "evidence/COMPAT-01/matrix.json",
+        "evidence/COMPAT-01/regressions.json",
+        "scripts/check_keycloak_matrix.py"
+      ],
+      "known_limits": [
+        "Keycloak 26.4.2 is a written reference. The SAML and broker suites run the Rust reference IdP and do not start a Keycloak container.",
+        "The image digest was inspected on 2026-11-02 and is recorded so the written pin stays reproducible. The suites do not pull that image.",
+        "Not a Keycloak replacement, admin REST clone, or OIDC/SAML certification."
+      ]
+    },
+    {
+      "id": "RELEASE-01",
+      "priority": "P1",
+      "dependencies": [
+        "COMPAT-01",
+        "SEC-01"
+      ],
+      "title": "Security review, conformance, release checklist and go/no-go",
+      "status": "blocked",
+      "acceptance": "No outstanding critical defects, verified evidence, reviewer approval.",
+      "evidence": [
+        "docs/RELEASE-CHECKLIST.md",
+        "evidence/RELEASE-01/build.json",
+        "evidence/RELEASE-01/README.md"
+      ],
+      "blocker": "No independent reviewer has approved this tree. Official OIDF and SAML conformance harnesses are not installed. OPER-01 still lacks a production HSM, database HA/PITR, a tamper-evident audit sink, and an operations review.",
+      "decision": "no-go",
+      "remaining_work": [
+        "Independent crypto and protocol review",
+        "Official OIDF conformance suite",
+        "Official SAML conformance harness",
+        "OPER-01 production HSM, database HA/PITR, tamper-evident audit, and operations review"
+      ]
+    },
+    {
+      "id": "UI-01",
+      "priority": "P2",
+      "dependencies": [
+        "ADMIN-01",
+        "FLOWS-01",
+        "EXT-01"
+      ],
+      "title": "Migrate browser-facing UI to Next.js and Material UI",
+      "status": "implemented_unverified",
+      "acceptance": "Account/admin consoles and browser authentication, recovery, consent, required-action, MFA, device, CIBA, and logout screens render from Next.js with the shared Material UI theme; Rust API security checks remain enforced; frontend build and browser regressions pass. No Tailwind runtime or utility classes remain.",
+      "evidence": [
+        "evidence/UI-01/frontend-build.json",
+        "evidence/UI-01/browser-regressions.json",
+        "evidence/UI-01/docker-stack.json",
+        "evidence/UI-01/matching-theme.json",
+        "evidence/UI-01/landing-refresh-docker.log",
+        "evidence/UI-01/landing-refresh-tests.log",
+        "evidence/UI-01/landing-refresh-visual.log",
+        "evidence/UI-01/verification-redirect-fix.json",
+        "evidence/UI-01/material-ui-migration.json",
+        "evidence/UI-01/dark-dashboard-design.json",
+        "evidence/UI-01/mui-drawer-sidebar.json",
+        "evidence/UI-01/grouped-navigation-drawer.json",
+        "evidence/UI-01/application-form-mui-inputs.json",
+        "evidence/UI-01/common-mui-controls.json",
+        "evidence/UI-01/default-mui-buttons.json",
+        "evidence/UI-01/profile-avatar-desktop-navigation.json",
+        "evidence/UI-01/shared-green-theme.json"
+      ],
+      "known_limits": [
+        "The full npm test console integration suite did not run because its fixed port 8080 was already served by the running Docker Compose API.",
+        "The Tailwind runtime, configuration, and utility classes have been removed. UI-01 remains open because OAuth consent, required-action, first-broker-login, device/CIBA approval, RP logout, and full browser acceptance still need migration and evidence."
+      ]
+    },
+    {
+      "id": "SAAS-01",
+      "priority": "P2",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "Implement verified self-service tenant onboarding with real API-backed owner console",
+      "status": "in_progress",
+      "acceptance": "Public onboarding atomically provisions an isolated tenant, realm, verified-email-gated owner, root organization, and least-privilege owner grant; abuse controls and negative tests pass; selected plan is stored without claiming billing/entitlements; Next.js signup and dashboard use same-origin APIs, show real authorized organization/user data, and fail closed for unauthenticated or unauthorized users.",
+      "evidence": [
+        "evidence/SAAS-01/runtime-results.json",
+        "evidence/SAAS-01/frontend-results.json",
+        "evidence/SAAS-01/mailtrap-configuration.json",
+        "evidence/SAAS-01/browser-origin-regression.json",
+        "evidence/SAAS-01/stalwart-local-onboarding.json",
+        "evidence/SAAS-01/onboarding-resend.json",
+        "evidence/SAAS-01/tenant-admin-provisioning.json",
+        "evidence/SAAS-01/clickable-email-links.json",
+        "evidence/SAAS-01/subscription-dashboard-foundation.json",
+        "evidence/SAAS-01/subscription-dashboard-shell.json",
+        "evidence/SAAS-01/environment-lifecycle.json",
+        "evidence/SAAS-01/application-management.json",
+        "evidence/SAAS-01/application-lifecycle-activity.json",
+        "evidence/SAAS-01/https-dashboard-verification.json",
+        "evidence/SAAS-01/organization-team-governance.json",
+        "evidence/SAAS-01/membership-transfer.json",
+        "evidence/SAAS-01/authentication-policy.json",
+        "evidence/SAAS-01/role-based-mfa-selector.json",
+        "evidence/SAAS-01/live-dashboard-api.json",
+        "evidence/SAAS-01/security-posture-view.json",
+        "evidence/SAAS-01/security-policy-controls.json",
+        "evidence/SAAS-01/realm-login-branding.json",
+        "evidence/SAAS-01/branding-precedence.json",
+        "evidence/SAAS-01/authentication-connections.json",
+        "evidence/SAAS-01/branding-logo-assets.json",
+        "evidence/SAAS-01/custom-domain-verification.json",
+        "evidence/SAAS-01/buyer-sign-in-entry.json",
+        "evidence/SAAS-01/buyer-email-password-login.json",
+        "evidence/SAAS-01/activity-device-browser-ip.json",
+        "evidence/SAAS-01/public-buyer-journey.json",
+        "evidence/SAAS-01/paddle-billing-implementation.json",
+        "evidence/SAAS-01/activity-table.json",
+        "evidence/SAAS-01/activity-overview-counts.json",
+        "docs/PADDLE-BILLING.md",
+        "migrations/0055_paddle_billing.sql",
+        "crates/identity-api/src/paddle.rs",
+        "evidence/SAAS-01/activity-analytics.json",
+        "evidence/SAAS-01/applications-submenu.json",
+        "evidence/SAAS-01/workspace-first-dashboard.json",
+        "evidence/SAAS-01/workspace-creation-entry.json",
+        "evidence/SAAS-01/workspace-environment-choices.json",
+        "evidence/SAAS-01/workspace-creation-dialog.json",
+        "evidence/SAAS-01/workspace-environment-hierarchy.json",
+        "evidence/SAAS-01/email-verification-success.json"
+      ],
+      "known_limits": [
+        "Local Stalwart SMTP delivery is verified with authenticated TLS and a pinned development CA. Public recipient receipt and domain/DNS-backed delivery remain unverified.",
+        "Paddle checkout and webhook handlers are implemented but disabled by default. Sandbox catalog price IDs, API key, webhook secret, real checkout/webhook verification, database-backed negative fulfillment cases, and plan-specific feature/usage entitlements remain open. Keep PADDLE_CHECKOUT_ENABLED=false until those gates pass. A local Docker rebuild, all four service health checks, migration 0055, and page/API smoke checks passed; full SaaS and production deployment acceptance remain open.",
+        "Email-fingerprint throttling is only a baseline; production deployments still need network-level abuse controls and monitoring.",
+        "The Security console enforces tenant-wide password minimums, account-based lockout, and session lifetime. Breached-password screening, per-IP/global rate limiting, bot challenges, adaptive anomaly detection, configurable OAuth access-token lifetime, and independent production security review remain open.",
+        "Realm, application, and organization sign-in branding precedence is implemented. Buyer-managed OIDC connections, realm PNG logo upload, and owner-managed HTTPS custom-domain ownership verification are implemented. Custom domains do not receive sign-in traffic because ingress and certificate automation are not integrated. Additional asset types, buyer-managed SAML/LDAP setup, billing/entitlements, and broader onboarding acceptance remain open; organization context selects appearance only and does not authorize access.",
+        "Buyer email/password login requires a verified email and exactly one active workspace account with buyer-dashboard permission. When the same email has buyer access in multiple workspaces, use the workspace-specific sign-in link. Email-based account discovery is throttled, while per-IP/global edge rate limiting remains a deployment requirement.",
+        "Sign-in Activity captures client IP only when TRUSTED_CLIENT_IP_HEADER names an ingress-overwritten header; the default Compose configuration leaves this unset. Existing events without metadata remain labeled as not recorded.",
+        "Activity sign-in history is derived from retained session.started audit events. Signup creation times and failed-password-login aggregates begin at migration 0056; existing users remain unbackfilled and buyer email-discovery throttles are not attributed to a tenant chart.",
+        "Project workspaces group separate environment realms and OAuth applications, but users, organizations, roles, and memberships remain tenant-wide. Environment-level identity-directory isolation is not implemented. The updated disposable environment regression is authored and syntax-checked but has not been run against the latest API binary."
+      ]
+    }
+  ]
+}

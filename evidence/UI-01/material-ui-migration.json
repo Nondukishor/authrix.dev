@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-07",
+  "scope": "Initial Material UI migration for the public buyer journey and buyer workspace shell",
+  "theme": "Deep navy and trusted blue with restrained gold accents and warm ivory surfaces, configured with MUI CSS variables and accessible focus states.",
+  "checks": [
+    {
+      "command": "cd web && npm run typecheck && npx next build --webpack",
+      "exit_code": 0
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "results": "17 API/runtime checks passed; 11 general browser tests passed; live dashboard and live HTTPS PKCE tests passed. Two conditional live browser tests were run in their dedicated suite phases."
+    },
+    {
+      "command": "./scripts/run-identity-docker.sh",
+      "exit_code": 0,
+      "results": "Docker Compose PostgreSQL, identity API, web frontend, and mail service reported healthy."
+    },
+    {
+      "command": "curl checks for /, /dashboard, /health, and /api-backend/health",
+      "exit_code": 0,
+      "results": "All four endpoints returned HTTP 200."
+    }
+  ],
+  "migrated": [
+    "MUI theme and application providers",
+    "Public home, plan selection, buyer login, and dashboard entry surfaces",
+    "Buyer dashboard application bar, navigation, Applications submenu, tenant/environment controls, alerts, and workspace framing",
+    "Tailwind theme colors harmonized with the MUI palette for components not yet migrated"
+  ],
+  "limits": [
+    "This is a staged migration. Tailwind utility classes remain in account and authentication screens, several dashboard content components, and organization console screens; Tailwind has not been removed.",
+    "Consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout remain Rust-rendered.",
+    "Docker serves locally at http://localhost:3000; use a workspace with a buyer owner account to sign in and inspect tenant data."
+  ]
+}

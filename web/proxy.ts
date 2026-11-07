@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from "next/server";
+
+function isNextPage(pathname: string, method: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (pathname === "/") return true;
+  if (pathname === "/tenant-setup") return true;
+  if (
+    pathname === "/plans" ||
+    pathname === "/signup/owner" ||
+    pathname === "/buyer-login" ||
+    pathname === "/workspaces" ||
+    pathname === "/dashboard" ||
+    pathname === "/dashboard/test-login" ||
+    pathname === "/email-verified"
+  ) {
+    return true;
+  }
+  if (/^\/workspaces\/[0-9a-f-]{36}$/i.test(pathname)) return true;
+  if (
+    /^\/browser\/(login|signup|reset-password(?:\/confirm)?|verify-email|mfa|passkeys|denied)$/.test(
+      pathname,
+    )
+  ) {
+    return true;
+  }
+  return /^\/realms\/[0-9a-f-]{36}\/console\/(account|admin)$/i.test(pathname);
+}
+
+function apiDestination(request: NextRequest): URL {
+  const configured = process.env.IDENTITY_API_ORIGIN ?? "http://127.0.0.1:8080";
+  const origin = new URL(configured);
+  if (
+    !["http:", "https:"].includes(origin.protocol) ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== "/" ||
+    origin.search ||
+    origin.hash
+  ) {
+    throw new Error("IDENTITY_API_ORIGIN must be an HTTP(S) origin without credentials or a path");
+  }
+
+  const pathname = request.nextUrl.pathname.startsWith("/api-backend/")
+    ? request.nextUrl.pathname.slice("/api-backend".length)
+    : request.nextUrl.pathname;
+  origin.pathname = pathname;
+  origin.search = request.nextUrl.search;
+  return origin;
+}
+
+function pageResponse(request: NextRequest): NextResponse {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  const nonce = btoa(String.fromCharCode(...bytes));
+  const scriptPolicy = [
+    "script-src 'self'",
+    `'nonce-${nonce}'`,
+    "'strict-dynamic'",
+    ...(process.env.NODE_ENV === "development" ? ["'unsafe-eval'"] : []),
+  ].join(" ");
+  const csp = [
+    "default-src 'self'",
+    scriptPolicy,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+  ].join("; ");
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("Content-Security-Policy", csp);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", request.nextUrl.pathname === "/dashboard/test-login" ? "no-referrer" : "same-origin");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "DENY");
+  return response;
+}
+
+export function proxy(request: NextRequest): NextResponse {
+  if (isNextPage(request.nextUrl.pathname, request.method)) {
+    return pageResponse(request);
+  }
+  return NextResponse.rewrite(apiDestination(request));
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

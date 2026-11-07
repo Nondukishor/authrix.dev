@@ -1,0 +1,2 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+warning: SAML SP key configuration rejected: SAML SP decryption key does not match its certificate

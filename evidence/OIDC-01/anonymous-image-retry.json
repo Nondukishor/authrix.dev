@@ -1,0 +1,8 @@
+{
+  "command": "docker --config /tmp/identity-docker-anonymous --host unix:///Users/nipu/.docker/run/docker.sock pull maven:3-eclipse-temurin-21",
+  "exit_code": null,
+  "outcome": "timeout",
+  "timeout_seconds": 55,
+  "elapsed_seconds": 55.01,
+  "output": "3-eclipse-temurin-21: Pulling from library/maven\ndb70090de180: Pulling fs layer\ncce47e4edfff: Pulling fs layer\n6912fd4f0bdd: Pulling fs layer\n0cbec67af1e6: Pulling fs layer\n40d2c7a3f433: Pulling fs layer\n262c02603327: Pulling fs layer\nb7faaddbdc40: Pulling fs layer\nafa7f7d582de: Pulling fs layer\n6f01cc7d6fb3: Pulling fs layer\n1f8c0601da35: Pulling fs layer\nafa7f7d582de: Already exists\n40d2c7a3f433: Already exists\n6f01cc7d6fb3: Already exists\ncce47e4edfff: Already exists\ndb70090de180: Already exists\n6912fd4f0bdd: Already exists\nb7faaddbdc40: Already exists\n0cbec67af1e6: Download complete\n262c02603327: Download complete\n62d28f0b367e: Download complete\n"
+}

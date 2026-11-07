@@ -1,0 +1,15 @@
+{
+  "captured_at": "2026-10-27T11:20:43.526134+00:00",
+  "results": [
+    {
+      "command": "curl --silent --show-error --head --connect-timeout 5 --max-time 15 https://registry.gitlab.com/v2/",
+      "exit_code": 0,
+      "output": "HTTP/2 401 \ncontent-type: application/json\ndocker-distribution-api-version: registry/2.0\nwww-authenticate: Bearer realm=\"https://gitlab.com/jwt/auth\",service=\"container_registry\"\nx-content-type-options: nosniff\ndate: Tue, 27 Oct 2026 11:20:39 GMT\ncontent-length: 87\ngitlab-lb: haproxy-registry-01-lb-gprd\ngitlab-sv: registry-us-east1-b\n\n"
+    },
+    {
+      "command": "curl --silent --show-error --head --connect-timeout 5 --max-time 15 https://registry-1.docker.io/v2/",
+      "exit_code": 0,
+      "output": "HTTP/2 401 \ndate: Tue, 27 Oct 2026 11:20:43 GMT\ncontent-type: application/json\ncontent-length: 87\ndocker-distribution-api-version: registry/2.0\nwww-authenticate: Bearer realm=\"https://auth.docker.io/token\",service=\"registry.docker.io\"\nstrict-transport-security: max-age=31536000\n\n"
+    }
+  ]
+}

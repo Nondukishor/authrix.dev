@@ -1,0 +1,79 @@
+{
+  "task": "SAAS-01",
+  "change": "Tenant-wide security policy API, enforcement, and dashboard controls",
+  "verified_at": "2026-11-07",
+  "environment": {
+    "os": "macOS",
+    "database": "Disposable PostgreSQL cluster created and removed by environment_regression.py",
+    "kerberos_pkg_config": "/opt/homebrew/opt/krb5/lib/pkgconfig",
+    "postgres_tools": "/Applications/Postgres.app/Contents/Versions/latest/bin",
+    "frontend": "Next.js served by the disposable API regression harness",
+    "browser": "Playwright Chrome headless"
+  },
+  "checks": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "summary": "Rust formatting check passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "64 identity-api tests and the reference IdP test passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo clippy -p identity-api --locked --all-targets -- -D warnings",
+      "exit_code": 0,
+      "summary": "Clippy passed with warnings denied"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "Identity API build passed"
+    },
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "Frontend TypeScript check passed"
+    },
+    {
+      "command": "npm run build:web",
+      "exit_code": 0,
+      "summary": "Next.js production build passed"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "summary": "Disposable migration/API regressions passed; general browser tests passed; the live dashboard and live HTTPS login tests passed in their dedicated runs"
+    },
+    {
+      "command": "python3 -m py_compile scripts/environment_regression.py && python3 -m json.tool TASK_STATUS.json",
+      "exit_code": 0,
+      "summary": "Regression script syntax and task-state JSON validated"
+    }
+  ],
+  "assertions": {
+    "new_tenant_policy_defaults": "passed",
+    "authorized_read_and_update": "passed",
+    "unauthorized_and_cross_tenant_access_denied": "passed",
+    "out_of_range_policy_values_rejected": "passed",
+    "password_minimum_enforced": "passed",
+    "session_lifetime_applied_and_existing_sessions_clamped": "passed",
+    "account_based_failed_login_lockout": "passed",
+    "policy_mutation_audit_actor": "passed",
+    "dashboard_policy_controls_use_api_and_validate_inputs": "passed",
+    "browser_tests": "9 general tests passed; live dashboard and live HTTPS login each passed in dedicated runs"
+  },
+  "policy_defaults_and_bounds": {
+    "password_min_bytes": "12 default; 12-128 allowed",
+    "session_lifetime_minutes": "60 default; 5-1440 allowed",
+    "login_max_attempts": "5 default; 3-20 allowed",
+    "login_window_minutes": "15 default; 1-60 allowed",
+    "login_lockout_minutes": "15 default; 1-1440 allowed"
+  },
+  "remaining_scope": [
+    "SAAS-01 remains in progress because the broader self-service SaaS acceptance criteria are not complete.",
+    "Breached-password screening, per-IP/global rate limiting, bot challenges, adaptive anomaly detection, configurable OAuth access-token lifetime, and independent production security review remain open.",
+    "Password length is measured in UTF-8 bytes; existing passwords are not invalidated retroactively. Reducing the session lifetime clamps existing sessions from their original creation time."
+  ]
+}

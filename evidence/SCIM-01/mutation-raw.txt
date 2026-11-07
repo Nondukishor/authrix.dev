@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/scim_regression.py", line 167, in <module>
+    main()
+    ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/scim_regression.py", line 115, in main
+    assert sql(f"SELECT count(*) FROM user_sessions WHERE user_id='{user['id']}'") == '0', 'session row remained'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: session row remained

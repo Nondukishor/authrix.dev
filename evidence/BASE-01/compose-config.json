@@ -1,0 +1,5 @@
+{
+  "command": "docker compose config --quiet (temporary generated password)",
+  "exit_code": 0,
+  "output": ""
+}

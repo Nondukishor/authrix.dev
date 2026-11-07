@@ -1,0 +1,43 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 615B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:bookworm-slim
+#2 DONE 1.9s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/library/debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3
+#4 resolve docker.io/library/debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 35B done
+#5 DONE 0.0s
+
+#6 [2/4] RUN echo 'krb5-config krb5-config/default_realm string TEST.LOCAL' | debconf-set-selections  && echo 'krb5-config krb5-config/kerberos_servers string 127.0.0.1' | debconf-set-selections  && echo 'krb5-config krb5-config/admin_server string 127.0.0.1' | debconf-set-selections  && apt-get update  && apt-get install -y --no-install-recommends krb5-kdc krb5-admin-server  && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [3/4] COPY entrypoint.sh /entrypoint.sh
+#7 CACHED
+
+#8 [4/4] RUN chmod 0755 /entrypoint.sh
+#8 CACHED
+
+#9 exporting to image
+#9 exporting layers done
+#9 exporting manifest sha256:1ae968d60e66edfb1d1ff43d30165280e2023cd741b7cde68865cb6594648f6a done
+#9 exporting config sha256:a2b71aa73732984bd0ad8f710ea9a93a841352c69933b8006fe6053e6a01cba3 done
+#9 exporting attestation manifest sha256:98a904648406f1f9a4131a81d99fcb397dc7ad97df9d7d7673f887660248e30f done
+#9 exporting manifest list sha256:2fe25b1dc145006e5774c7229ab04e9278bc13733f5ace2f51ccac67410316b3 done
+#9 naming to docker.io/library/identity-kerberos:bookworm done
+#9 unpacking to docker.io/library/identity-kerberos:bookworm done
+#9 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/0y7bmn1vmzvggbcc23r0eq6x1
+d078ccc4e76c24e5e36de29eab690d490b623548c8f661601ad0d5084e8b4b27
+PASS: API startup, all SQLx migrations tracked, repeated startup applies no duplicate migrations

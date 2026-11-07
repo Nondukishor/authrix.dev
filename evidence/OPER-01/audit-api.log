@@ -1,0 +1,17 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":105,"event":"http.request","method":"GET","request_id":"c30b7877-184c-441e-823b-61d2f4922a5d","route":"/health","status":200}
+{"duration_us":5283,"event":"http.request","method":"POST","request_id":"48da1853-18df-4fd7-80b4-db75d0f84f28","route":"/v1/tenants","status":201}
+{"duration_us":43566,"event":"http.request","method":"POST","request_id":"c65cc94d-12b5-400c-aa36-b6dd8e2a37ba","route":"/v1/realms","status":201}
+{"duration_us":2196,"event":"http.request","method":"POST","request_id":"c1d1db62-08da-40ac-bc06-abede0280d1d","route":"/v1/users","status":201}
+{"duration_us":234750,"event":"http.request","method":"POST","request_id":"1221373f-696f-46f4-ad52-05f0c6ba8836","route":"/v1/credentials/password","status":204}
+{"duration_us":232715,"event":"http.request","method":"POST","request_id":"e29ae3e2-4632-4a30-8e46-31b86a2a6969","route":"/v1/login","status":401}
+{"duration_us":241000,"event":"http.request","method":"POST","request_id":"bc103237-a9fc-4930-85b6-6c4d44f4f2ce","route":"/v1/login","status":200}
+{"duration_us":3877,"event":"http.request","method":"POST","request_id":"5fc317eb-6300-41a1-88ba-7cf15e67ea97","route":"/v1/clients","status":201}
+{"duration_us":8512,"event":"http.request","method":"GET","request_id":"438488f6-9464-4d83-b5ec-62cececcad81","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":4168,"event":"http.request","method":"GET","request_id":"c13c1a49-a0bf-4714-bb92-a050fc84453f","route":"/browser/consent","status":200}
+{"duration_us":36032,"event":"http.request","method":"POST","request_id":"b4040c01-1bb3-4815-b061-0765b0792a65","route":"/browser/consent","status":303}
+{"duration_us":8592,"event":"http.request","method":"GET","request_id":"52c5b9e6-00c1-4ffd-9458-bc65856341a5","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":2051,"event":"http.request","method":"POST","request_id":"f08f1b0e-a01a-4445-aac1-fe21aa731f8b","route":"/realms/{realm_id}/protocol/openid-connect/token","status":400}
+{"duration_us":15771,"event":"http.request","method":"POST","request_id":"67e2cb33-2416-4d6a-83f8-7815ac5eadd1","route":"/realms/{realm_id}/protocol/openid-connect/token","status":200}

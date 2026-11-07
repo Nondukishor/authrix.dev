@@ -1,0 +1,40 @@
+{
+  "task": "FLOWS-01",
+  "date": "2026-10-27",
+  "environment": {
+    "os": "macOS (darwin 27.0.0, arm64)",
+    "rust": "1.99.1",
+    "python": "3.14.6 (project .venv, pinned scripts/requirements-protocol-tests.txt)",
+    "docker": "29.9.2",
+    "smtp": "axllent/mailpit:v1.27.10, disposable, SMTP 127.0.0.1:1025, read back through its HTTP API on 127.0.0.1:8025",
+    "oidc_provider": "scriptable TLS mock provider from scripts/fed_oidc_regression.py with a per-run test CA",
+    "keycloak": "quay.io/keycloak/keycloak:26.4.2 (used by --fed and --saml for unlinked-user checks)",
+    "database": "disposable PostgreSQL database per run; migration 0024_authentication_flows.sql",
+    "new_dependency": "lettre 0.11.23 (MIT), features smtp-transport, builder, hostname, tokio1-rustls-tls"
+  },
+  "commands": [
+    {"command": "cargo fmt --all -- --check", "exit_code": 0, "log": "regression/fmt.log"},
+    {"command": "cargo clippy --locked --workspace --all-targets -- -D warnings", "exit_code": 0, "log": "regression/clippy.log"},
+    {"command": "cargo test --locked --workspace", "exit_code": 0, "summary": "51 passed (41 api, including 6 flows tests: policy validation, gate evaluation and ordering, conditional OTP, input validation, SMTP transport rule; 10 domain)", "log": "regression/test.log"},
+    {"command": "python3 scripts/check_oidc_routes.py", "exit_code": 0, "log": "regression/routes.log"},
+    {"command": "python3 scripts/database_regression.py", "exit_code": 0, "log": "regression/db.log"},
+    {"command": "python3 scripts/runtime_regression.py --flows", "exit_code": 0, "summary": "13 checks, see flows-runtime.json", "log": "regression/rt--flows.log"},
+    {"command": "python3 scripts/runtime_regression.py --smoke|--oauth|--oidc|--tokens|--mfa|--security|--authz|--fed|--ldap|--saml", "exit_code": 0, "summary": "--fed and --saml now assert unlinked Keycloak/mock identities reach first-broker-login with no session and no link; the SAML fixture suite completes a link and checks the SLO session row", "log": "regression/rt--*.log"},
+    {"command": "mutation: disable the authorization_code re-check at the token endpoint", "exit_code": 1, "summary": "suite failed as expected ('code exchange with newly pending action: expected 400, got 200'); source restored and full regression re-run", "log": "mutation-check.txt"}
+  ],
+  "acceptance": {
+    "required_actions_enforced_before_grants": "Authorize diverts browser sessions to /browser/required-actions and returns interaction_required to API sessions. Code exchange and refresh return invalid_grant when an action was assigned after issuance. Grants succeed only after the verifying handler records completion.",
+    "recover_flow": "A reset requested by username or by case-insensitive email delivers a mailed single-use link through real SMTP. Using it sets the password, revokes all sessions and rejects the old password. The response is identical for unknown accounts. Negatives: missing Origin, mismatched or weak password (link not consumed), reuse, expired link, throttle within a minute, other tenant, and realm opt-in disabled (404).",
+    "verify_flow": "Under a realm verify-email policy, the profile step comes first when the address is missing, then a mailed link verifies it and the grant follows. Negatives: malformed, unknown or reused key; missing Origin; a link for an address later changed by the administrator; and the grant stays blocked while unverified.",
+    "conditional_flows": "OTP set to role, via an ancestor group and a composite role, triggers CONFIGURE_TOTP and then step-up to loa2. OTP set to required applies to every user; conditional applies only to enrolled users. Terms decline signs out; accept is recorded.",
+    "first_broker_login": "Unlinked OIDC (mock and Keycloak) and SAML (fixtures and Keycloak) identities are parked without a session or link. Linking requires the local password, plus the TOTP code when enrolled, with a 5-attempt lockout, an Origin check, a single-use cookie context and one identity per provider per account. create_or_link providers create only non-colliding accounts, and the upstream email stays unverified so the realm policy applies. Cancel discards the context."
+  },
+  "limits": [
+    "Policy-driven flows, not a configurable execution graph; no custom authenticators or per-client flow overrides.",
+    "Enforcement happens at OAuth authorization and token endpoints; /v1/login API sessions and already-issued access tokens are not re-checked until the next grant or refresh.",
+    "Recovery responses are identical, but database timing is not equalized; no per-IP rate limiting (OPER-01).",
+    "First broker login verifies existing accounts by password and TOTP only (no email or passkey re-authentication); no IdP mappers or 'trust email'.",
+    "Email claims are not added to tokens; account self-service console is ADMIN-01.",
+    "Keycloak parity is not claimed. Local evidence only. No git repository is configured, so no commit was made."
+  ]
+}

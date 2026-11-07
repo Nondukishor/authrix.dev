@@ -1,0 +1,63 @@
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.14s
+     Running unittests src/main.rs (target/debug/deps/identity_api-6d569084a14bbf01)
+
+running 33 tests
+test federation_net::tests::internal_addresses_are_not_public ... ok
+test assurance::tests::weaker_session_denied ... ok
+test browser::tests::safe_return_urls ... ok
+test federation_admin::tests::rejects_secret_in_provider_metadata ... ok
+test browser::tests::script_json_round_trips_without_markup ... ok
+test federation_ldap::tests::ldap_rejects_filter_injection_and_mutable_identity_keys ... ok
+test federation_ldap::tests::ldap_secure_configuration_and_explicit_endpoint_allowlist ... ok
+test federation_ldap::tests::ldap_lock_and_configured_disable_mapping_fail_closed ... ok
+test federation_ldap::tests::ldap_maps_stable_ids_without_email_linking ... ok
+test federation_admin::tests::accepts_public_oidc_config ... ok
+test federation_ldap::tests::ldap_ad_guid_disabled_flag_and_bad_timestamp ... ok
+test federation_net::tests::remote_urls_reject_unsafe_targets ... ok
+test federation_admin::tests::rejects_missing_client_and_unsafe_issuer ... ok
+test federation_saml::tests::xml_is_escaped ... ok
+test federation_saml_slo::tests::logout_request_extracts_subject_and_session_indexes ... ok
+test federation_saml::tests::saml_whole_assertion_transform_profile_is_accepted ... ok
+test federation_saml_slo::tests::redirect_signed_input_keeps_original_encoding_and_order ... ok
+test federation_saml::tests::saml_missing_and_reordered_transforms_reject ... ok
+test mfa::tests::rfc4226_test_vectors ... ok
+test oauth::tests::redirects_are_exact ... ok
+test oauth::tests::pkce_rfc7636_vector ... ok
+test federation_saml::tests::saml_wrong_reference_duplicate_ids_and_audience_reject ... ok
+test federation_saml_slo::tests::logout_request_rejects_unsafe_shapes ... ok
+test federation_saml::tests::saml_xpath_and_xslt_cannot_exclude_signed_identity ... ok
+test federation_saml::tests::xmlsec1_resolution_prefers_explicit_path_and_fails_closed ... ok
+test required_actions::tests::allowlist ... ok
+test oidc::tests::encrypt_round_trip ... ok
+test oidc::tests::signing_and_public_key_identifier ... ok
+test federation_saml::tests::saml_comment_truncation_and_mixed_content_reject ... ok
+test federation_saml::tests::response_level_signature_profile ... ok
+test federation_saml::tests::decrypted_assertion_is_lifted_only_from_exact_shape ... ok
+test federation_net::tests::resolver_refuses_hostnames_resolving_to_internal_addresses ... ok
+test federation_saml::tests::saml_real_xmlsec_verification_rejects_tamper_and_wrong_key ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/lib.rs (target/debug/deps/identity_domain-353e1c19e257bd51)
+
+running 10 tests
+test authorization::cross_tenant_group_mappings_are_rejected ... ok
+test authorization::group_cycles_and_cross_tenant_parents_are_rejected ... ok
+test extended_tests::reparent_rejects_cycles_and_cross_tenant ... ok
+test tests::deep_org_roles_are_scoped_and_cross_tenant_denied ... ok
+test authorization::composite_roles_expand_transitively_and_reject_cycles ... ok
+test extended_tests::revoked_membership_and_disabled_user_deny_access ... ok
+test tests::local_role_does_not_inherit ... ok
+test authorization::local_delegation_cannot_grant_subtree_scope ... ok
+test authorization::delegated_admin_is_bounded_by_reach_and_held_permissions ... ok
+test authorization::nested_group_members_inherit_org_scoped_roles_through_n_levels ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests identity_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

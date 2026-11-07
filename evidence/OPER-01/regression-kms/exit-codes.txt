@@ -1,0 +1,6 @@
+fmt:0
+clippy:0
+test:0
+build:0
+kms:0
+smoke:0

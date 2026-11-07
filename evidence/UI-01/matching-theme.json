@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-05",
+  "scope": "Next.js pages match the existing Rust login charcoal, white, and gold theme",
+  "checks": [
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose up -d --build --no-deps --wait web",
+      "exit_code": 0,
+      "log": "evidence/UI-01/matching-theme-docker.log"
+    },
+    {
+      "command": "npm run test:web",
+      "exit_code": 0,
+      "tests_passed": 6,
+      "log": "evidence/ADMIN-01/next-theme-tests.log"
+    },
+    {
+      "check": "Eight pages at desktop and mobile widths, color tokens and horizontal overflow",
+      "exit_code": 0,
+      "results": "evidence/ADMIN-01/next-theme/checks.json"
+    }
+  ],
+  "limits": [
+    "Account and administration visual captures use mocked API responses.",
+    "Local native Next.js production builds hit the host sandbox port restriction. The Docker production build and TypeScript validation passed."
+  ],
+  "deployment": "http://127.0.0.1:3000",
+  "build_fix": "Copy workspace-local TypeScript dependencies into the Docker builder so the locked install can build without installing packages again."
+}

@@ -1,0 +1,29 @@
+   Compiling libgssapi-sys v0.3.4
+   Compiling libgssapi v0.9.1
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.01s
+     Running unittests src/main.rs (target/debug/deps/identity_api-4e7520c2e0694c4a)
+
+running 5 tests
+test oauth::tests::redirects_are_exact ... ok
+test oauth::tests::authorization_parameter_boundaries ... ok
+test oauth::tests::pkce_rfc7636_vector ... ok
+
+thread 'oauth::tests::malformed_basic_cannot_fall_back_to_body_credentials' (835266) panicked at crates/identity-api/src/oauth.rs:910:9:
+assertion failed: client_auth_secret(&headers, "client", Some("body")).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'oauth::tests::basic_credentials_respect_http_scheme_and_oauth_form_encoding' (835265) panicked at crates/identity-api/src/oauth.rs:897:63:
+called `Result::unwrap()` on an `Err` value: (401, "invalid_client")
+test oauth::tests::malformed_basic_cannot_fall_back_to_body_credentials ... FAILED
+test oauth::tests::basic_credentials_respect_http_scheme_and_oauth_form_encoding ... FAILED
+
+failures:
+
+failures:
+    oauth::tests::basic_credentials_respect_http_scheme_and_oauth_form_encoding
+    oauth::tests::malformed_basic_cannot_fall_back_to_body_credentials
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p identity-api --bin identity-api`

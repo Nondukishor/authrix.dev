@@ -1,0 +1,12 @@
+ALTER TABLE oauth_clients ADD COLUMN ciba_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE oauth_device_requests ADD COLUMN kind text NOT NULL DEFAULT 'device' CHECK(kind IN ('device','ciba'));
+ALTER TABLE oauth_device_requests ADD COLUMN request_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE;
+ALTER TABLE oauth_device_requests ADD COLUMN target_user_id uuid;
+ALTER TABLE oauth_device_requests ADD COLUMN binding_message text;
+ALTER TABLE oauth_device_requests ADD CONSTRAINT ciba_target_required CHECK(kind<>'ciba' OR (target_user_id IS NOT NULL AND binding_message IS NOT NULL));
+CREATE INDEX ciba_inbox ON oauth_device_requests(realm_id,target_user_id) WHERE kind='ciba' AND status='pending';
+ALTER TABLE oauth_device_requests ADD COLUMN target_tenant_id uuid;
+ALTER TABLE oauth_device_requests ADD CONSTRAINT ciba_tenant_required CHECK(kind<>'ciba' OR target_tenant_id IS NOT NULL);
+ALTER TABLE oauth_device_requests ADD CONSTRAINT ciba_realm_tenant_fk FOREIGN KEY(target_tenant_id,realm_id) REFERENCES realms(tenant_id,id);
+ALTER TABLE oauth_device_requests ADD CONSTRAINT ciba_user_tenant_fk FOREIGN KEY(target_tenant_id,target_user_id) REFERENCES users(tenant_id,id);
+ALTER TABLE oauth_clients ADD CONSTRAINT ciba_confidential_only CHECK(NOT ciba_enabled OR client_type='confidential');

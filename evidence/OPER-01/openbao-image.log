@@ -1,0 +1,29 @@
+2.7.2: Pulling from openbao/openbao
+4169d820710f: Pulling fs layer
+697c9be4dce9: Pulling fs layer
+929428acf803: Pulling fs layer
+38c1690aa847: Pulling fs layer
+2edee615e0e7: Pulling fs layer
+d3531b7a4f21: Pulling fs layer
+805f6cd9266f: Pulling fs layer
+3ff5204acb89: Pulling fs layer
+d3531b7a4f21: Already exists
+44136fa355b3: Already exists
+697c9be4dce9: Download complete
+4169d820710f: Download complete
+20d0a89d99d6: Download complete
+929428acf803: Download complete
+3ff5204acb89: Download complete
+805f6cd9266f: Download complete
+2edee615e0e7: Download complete
+3ff5204acb89: Pull complete
+805f6cd9266f: Pull complete
+2edee615e0e7: Pull complete
+38c1690aa847: Download complete
+697c9be4dce9: Pull complete
+4169d820710f: Pull complete
+929428acf803: Pull complete
+38c1690aa847: Pull complete
+Digest: sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f
+Status: Downloaded newer image for quay.io/openbao/openbao:2.7.2
+quay.io/openbao/openbao:2.7.2

@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-07",
+  "scope": "Landing page header, hero, palette and spacing",
+  "reference": "https://auth0.com/",
+  "changes": [
+    "Dark two-row responsive header",
+    "Centered lightweight hero and violet gradient",
+    "White primary actions and generous spacing",
+    "Dashboard preview moved below hero",
+    "Page-scoped purple palette; dashboard theme unchanged"
+  ],
+  "checks": {
+    "npm run typecheck:web": "passed",
+    "docker compose build web": "passed including Next.js production compilation",
+    "docker compose up -d --no-deps --force-recreate web": "passed",
+    "browser_visual_review": "passed at 1280px desktop viewport"
+  },
+  "limitations": [
+    "Mobile layout implemented but not visually inspected in this pass",
+    "No full regression suite run for this presentation-only change"
+  ]
+}

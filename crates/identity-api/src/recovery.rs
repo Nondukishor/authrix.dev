@@ -1,0 +1,603 @@
+//! Email password recovery and address verification. Links carry single-use 256-bit tokens that
+//! are stored only as hashes and bound to the address they were sent to. Recovery responses are
+//! identical whether or not an account matched, and mail is sent off the request path.
+use crate::flows::{hash_password, page, random_token, realm_of, valid_token};
+use crate::*;
+use axum::{
+    extract::{Form, Query},
+    response::{Html, IntoResponse, Redirect, Response},
+};
+use lettre::{
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    message::{Mailbox, MultiPart, SinglePart, header::ContentType},
+    transport::smtp::authentication::Credentials,
+    transport::smtp::client::{Certificate, Tls, TlsParameters},
+};
+
+const TOKEN_MINUTES: i32 = 30;
+
+fn unavailable() -> ApiError {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "email delivery is not configured".into(),
+    )
+}
+/// `SMTP_URL` must use TLS (`smtps://` or `?tls=required`) unless it points at loopback.
+fn transport_allowed(url: &url::Url) -> bool {
+    let tls = url.scheme() == "smtps"
+        || url
+            .query_pairs()
+            .any(|(k, v)| k == "tls" && v == "required");
+    // Non-special schemes report IP literals as opaque domains.
+    let loopback = url.host_str().is_some_and(|h| {
+        let h = h.trim_start_matches('[').trim_end_matches(']');
+        h == "localhost" || h.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+    });
+    matches!(url.scheme(), "smtp" | "smtps") && (tls || loopback)
+}
+fn smtp() -> Result<(AsyncSmtpTransport<Tokio1Executor>, Mailbox), ApiError> {
+    let from: Mailbox = env::var("SMTP_FROM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(unavailable)?;
+    let transport = match env::var("SMTP_URL").ok().filter(|v| !v.trim().is_empty()) {
+        Some(raw) => {
+            let url = url::Url::parse(&raw).map_err(|_| unavailable())?;
+            if !transport_allowed(&url) {
+                return Err(unavailable());
+            }
+            let mut builder = AsyncSmtpTransport::<Tokio1Executor>::from_url(&raw)
+                .map_err(|_| unavailable())?
+                .timeout(Some(std::time::Duration::from_secs(10)));
+            if let Some(path) = env::var("SMTP_CA_CERT_PATH")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+            {
+                // A custom root is an explicit pin for a private relay. Hostname verification
+                // remains enabled and the URL still has to require TLS.
+                let pem = std::fs::read(path).map_err(|_| unavailable())?;
+                let root = Certificate::from_pem(&pem).map_err(|_| unavailable())?;
+                let host = url.host_str().ok_or_else(unavailable)?;
+                let params = TlsParameters::builder(host.to_owned())
+                    .add_root_certificate(root)
+                    .build()
+                    .map_err(|_| unavailable())?;
+                let tls = if url.scheme() == "smtps" {
+                    Tls::Wrapper(params)
+                } else {
+                    Tls::Required(params)
+                };
+                builder = builder.tls(tls);
+            }
+            builder.build()
+        }
+        None => {
+            let token = env::var("MAILTRAP_TOKEN")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(unavailable)?;
+            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay("live.smtp.mailtrap.io")
+                .map_err(|_| unavailable())?
+                .credentials(Credentials::new("api".to_owned(), token))
+                .timeout(Some(std::time::Duration::from_secs(10)))
+                .build()
+        }
+    };
+    Ok((transport, from))
+}
+pub(crate) fn require_email_delivery() -> Result<(), ApiError> {
+    smtp().map(|_| ())
+}
+pub(crate) fn log_config() {
+    match smtp() {
+        Ok(_) => eprintln!("email delivery: SMTP configured"),
+        Err(_) => eprintln!(
+            "email delivery: not configured; password recovery and email verification are unavailable"
+        ),
+    }
+}
+fn html_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+fn linked_message(
+    from: Mailbox,
+    to: Mailbox,
+    subject: &'static str,
+    intro: &str,
+    link: &str,
+    link_label: &str,
+    closing: &str,
+) -> Result<Message, ApiError> {
+    let text = format!("{intro}\n\n{link}\n\n{closing}\n");
+    let escaped_link = html_escape(link);
+    let html = format!(
+        "<!doctype html><html><body><p>{}</p><p><a href=\"{}\">{}</a></p><p>If the button or link above does not work, copy and paste this URL into your browser:<br><a href=\"{}\">{}</a></p><p>{}</p></body></html>",
+        html_escape(intro),
+        escaped_link,
+        html_escape(link_label),
+        escaped_link,
+        escaped_link,
+        html_escape(closing),
+    );
+    Message::builder()
+        .from(from)
+        .to(to)
+        .subject(subject)
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_PLAIN)
+                        .body(text),
+                )
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_HTML)
+                        .body(html),
+                ),
+        )
+        .map_err(|_| invalid("invalid email message"))
+}
+fn deliver(
+    to: &str,
+    subject: &'static str,
+    intro: &str,
+    link: &str,
+    link_label: &str,
+    closing: &str,
+) -> Result<(), ApiError> {
+    let (transport, from) = smtp()?;
+    let to: Mailbox = to.parse().map_err(|_| invalid("invalid email address"))?;
+    let message = linked_message(from, to, subject, intro, link, link_label, closing)?;
+    tokio::spawn(async move {
+        if transport.send(message).await.is_err() {
+            eprintln!("email delivery failed: {subject}");
+        }
+    });
+    Ok(())
+}
+/// Creates a token unless one of the same kind was issued within `throttle_secs`.
+async fn issue_token(
+    s: &AppState,
+    kind: &str,
+    (tenant, user, realm): (Uuid, Uuid, Uuid),
+    email: &str,
+    return_to: &str,
+    throttle_secs: f64,
+) -> Result<Option<String>, ApiError> {
+    let token = random_token();
+    let row = sqlx::query("INSERT INTO action_tokens(token_hash,kind,tenant_id,user_id,realm_id,email,return_to,expires_at) SELECT $1,$2,$3,$4,$5,$6,$7,now()+make_interval(mins=>$8) WHERE NOT EXISTS (SELECT 1 FROM action_tokens WHERE tenant_id=$3 AND user_id=$4 AND kind=$2 AND created_at>now()-make_interval(secs=>$9)) RETURNING 1")
+        .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(kind).bind(tenant).bind(user).bind(realm)
+        .bind(email).bind(return_to).bind(TOKEN_MINUTES).bind(throttle_secs)
+        .fetch_optional(&s.pool).await.map_err(db_error)?;
+    Ok(row.map(|_| token))
+}
+pub(crate) async fn send_verification(
+    s: &AppState,
+    owner: (Uuid, Uuid, Uuid),
+    email: &str,
+    return_to: &str,
+    throttle_secs: u32,
+) -> Result<(), ApiError> {
+    smtp()?;
+    if let Some(token) = issue_token(
+        s,
+        "verify_email",
+        owner,
+        email,
+        return_to,
+        throttle_secs.into(),
+    )
+    .await?
+    {
+        let base = crate::federation_oidc::browser_base()?;
+        deliver(
+            email,
+            "Verify your email address",
+            &format!("Confirm your email address within {TOKEN_MINUTES} minutes."),
+            &format!("{base}/browser/verify-email?key={token}"),
+            "Verify email address",
+            "If you did not request this, ignore this message.",
+        )?;
+    }
+    Ok(())
+}
+pub(crate) async fn send_onboarding_verification(
+    s: &AppState,
+    owner: (Uuid, Uuid, Uuid),
+    email: &str,
+    return_to: &str,
+) -> Result<(), ApiError> {
+    let (transport, from) = smtp()?;
+    let Some(token) = issue_token(s, "verify_email", owner, email, return_to, 0.0).await? else {
+        return Ok(());
+    };
+    let base = crate::federation_oidc::browser_base()?;
+    let to: Mailbox = email
+        .parse()
+        .map_err(|_| invalid("invalid email address"))?;
+    let message = linked_message(
+        from,
+        to,
+        "Verify your email address",
+        &format!("Confirm your email address within {TOKEN_MINUTES} minutes."),
+        &format!("{base}/browser/verify-email?key={token}"),
+        "Verify email address",
+        "If you did not request this, ignore this message.",
+    )?;
+    if let Err(error) = transport.send(message).await {
+        sqlx::query("DELETE FROM action_tokens WHERE token_hash=$1 AND kind='verify_email'")
+            .bind(Sha256::digest(token.as_bytes()).to_vec())
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?;
+        // Record transport diagnostics without credentials, message content, or addresses.
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "event": "onboarding.email_failed",
+                "smtp_status": error.status().map(|status| status.to_string()),
+                "tls": error.is_tls(),
+                "timeout": error.is_timeout(),
+                "permanent": error.is_permanent(),
+                "client": error.is_client(),
+            })
+        );
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "verification email could not be sent; try again shortly".into(),
+        ));
+    }
+    Ok(())
+}
+fn sign_in_link(return_to: Option<&str>) -> String {
+    match return_to.filter(|r| browser::valid_return(r)) {
+        Some(r) => format!(
+            "<p><a href='/browser/login?return_to={}'>Continue</a></p>",
+            browser::esc(&urlencoding::encode(r))
+        ),
+        None => String::new(),
+    }
+}
+async fn realm_tenant_allowing_reset(s: &AppState, return_to: &str) -> Result<Uuid, ApiError> {
+    let realm = realm_of(return_to)?;
+    let tenant: Uuid = sqlx::query("SELECT tenant_id FROM realms WHERE id=$1 AND enabled")
+        .bind(realm)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or((StatusCode::NOT_FOUND, "not found".into()))?
+        .try_get("tenant_id")
+        .map_err(db_error)?;
+    if !crate::flows::policy(&s.pool, realm)
+        .await?
+        .reset_password_allowed
+    {
+        return Err((StatusCode::NOT_FOUND, "not found".into()));
+    }
+    Ok(tenant)
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ResetQuery {
+    return_to: String,
+}
+fn recovery_page(title: &str, body: &str) -> Html<String> {
+    browser::access_page(
+        title,
+        &format!(
+            "<header><h1>{}</h1></header><div class='recovery-content'>{body}</div>",
+            browser::esc(title)
+        ),
+        "",
+    )
+}
+
+pub(crate) async fn reset_page(
+    State(s): State<Shared>,
+    Query(q): Query<ResetQuery>,
+) -> Result<Html<String>, ApiError> {
+    realm_tenant_allowing_reset(&s, &q.return_to).await?;
+    Ok(recovery_page(
+        "Forgot your password?",
+        &format!(
+            "<p>Enter your username or email to request a reset link.</p><form method='post' action='/browser/reset-password'><input type='hidden' name='return_to' value='{}'><div class='field'><label>Username or email <input name='username' required maxlength='254' autocomplete='username' autocapitalize='none' spellcheck='false'></label></div><button class='primary' type='submit'>Send reset link</button></form><footer><a href='/browser/login?return_to={}'>Back to sign in</a></footer>",
+            browser::esc(&q.return_to),
+            browser::esc(&urlencoding::encode(&q.return_to))
+        ),
+    ))
+}
+#[derive(Deserialize)]
+pub(crate) struct ResetRequest {
+    return_to: String,
+    username: String,
+}
+pub(crate) async fn reset_request(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<ResetRequest>,
+) -> Result<Html<String>, ApiError> {
+    if !browser::origin_ok(&headers) {
+        return Err((StatusCode::FORBIDDEN, "invalid request origin".into()));
+    }
+    let tenant = realm_tenant_allowing_reset(&s, &q.return_to).await?;
+    smtp()?;
+    let name = q.username.trim();
+    if !name.is_empty() && name.len() <= 254 {
+        // A username match wins over another account's email address.
+        let row = sqlx::query("SELECT u.id,u.email FROM users u WHERE u.tenant_id=$1 AND u.enabled AND u.email IS NOT NULL AND (u.username=$2 OR lower(u.email)=lower($2)) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) ORDER BY (u.username=$2) DESC LIMIT 1")
+            .bind(tenant).bind(name).fetch_optional(&s.pool).await.map_err(db_error)?;
+        if let Some(row) = row {
+            let user: Uuid = row.try_get("id").map_err(db_error)?;
+            let email: String = row.try_get("email").map_err(db_error)?;
+            let realm = realm_of(&q.return_to)?;
+            if let Some(token) = issue_token(
+                &s,
+                "reset_password",
+                (tenant, user, realm),
+                &email,
+                &q.return_to,
+                60.0,
+            )
+            .await?
+            {
+                let base = crate::federation_oidc::browser_base()?;
+                deliver(
+                    &email,
+                    "Reset your password",
+                    &format!(
+                        "Someone asked to reset your password. Choose a new password within {TOKEN_MINUTES} minutes."
+                    ),
+                    &format!("{base}/browser/reset-password/confirm?key={token}"),
+                    "Reset your password",
+                    "If this was not you, ignore this message; your password has not changed.",
+                )?;
+            }
+        }
+    }
+    Ok(recovery_page(
+        "Check your email",
+        &format!(
+            "<p>If an account matches and has an email address, we sent it a link to reset the password. The link expires in {TOKEN_MINUTES} minutes.</p>"
+        ),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct KeyQuery {
+    key: String,
+}
+pub(crate) async fn reset_confirm_page(
+    State(s): State<Shared>,
+    Query(q): Query<KeyQuery>,
+) -> Result<Html<String>, ApiError> {
+    if !valid_token(&q.key) {
+        return Err(invalid("This link is invalid or has expired."));
+    }
+    let tenant = sqlx::query_scalar("SELECT tenant_id FROM action_tokens WHERE token_hash=$1 AND kind='reset_password' AND expires_at>now()")
+        .bind(Sha256::digest(q.key.as_bytes()).to_vec())
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?;
+    let minimum = match tenant {
+        Some(tenant) => {
+            security_policy::load(&s.pool, tenant)
+                .await?
+                .password_min_bytes
+        }
+        None => security_policy::TenantSecurityPolicy::default().password_min_bytes,
+    };
+    Ok(recovery_page(
+        "Choose a new password",
+        &format!(
+            "<p>Use at least {minimum} bytes.</p><form method='post' action='/browser/reset-password/confirm'><input type='hidden' name='key' value='{}'><div class='field'><label>New password <input type='password' name='password' required minlength='{minimum}' maxlength='1024' autocomplete='new-password'></label></div><div class='field'><label>Confirm password <input type='password' name='password_confirm' required minlength='{minimum}' maxlength='1024' autocomplete='new-password'></label></div><button class='primary' type='submit'>Set password</button></form>",
+            html_escape(&q.key)
+        ),
+    ))
+}
+#[derive(Deserialize)]
+pub(crate) struct ResetConfirm {
+    key: String,
+    password: String,
+    password_confirm: String,
+}
+/// Using the link proves control of the address, so it also verifies it. All sessions end.
+pub(crate) async fn reset_confirm(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<ResetConfirm>,
+) -> Result<Html<String>, ApiError> {
+    if !browser::origin_ok(&headers) || !valid_token(&q.key) {
+        return Err((StatusCode::FORBIDDEN, "invalid request".into()));
+    }
+    if q.password != q.password_confirm {
+        return Err(invalid("passwords do not match"));
+    }
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    // Lock the account before consuming reset state or writing its credential.
+    let target = sqlx::query("SELECT a.tenant_id FROM action_tokens a JOIN users u ON u.tenant_id=a.tenant_id AND u.id=a.user_id WHERE a.token_hash=$1 AND a.kind='reset_password' AND a.expires_at>now() FOR UPDATE OF u")
+        .bind(Sha256::digest(q.key.as_bytes()).to_vec())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .ok_or(invalid("This link is invalid or has expired."))?;
+    let target_tenant: Uuid = target.try_get("tenant_id").map_err(db_error)?;
+    crate::security_policy::validate_password(&s.pool, target_tenant, &q.password).await?;
+    let hash = hash_password(&q.password)?;
+    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='reset_password' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) RETURNING a.tenant_id,a.user_id,a.return_to")
+        .bind(Sha256::digest(q.key.as_bytes()).to_vec()).fetch_optional(&mut *tx).await.map_err(db_error)?
+        .ok_or(invalid("This link is invalid or has expired."))?;
+    let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let return_to: Option<String> = row.try_get("return_to").map_err(db_error)?;
+    sqlx::query("INSERT INTO user_credentials(tenant_id,user_id,password_hash) VALUES($1,$2,$3) ON CONFLICT(tenant_id,user_id) DO UPDATE SET password_hash=EXCLUDED.password_hash,updated_at=now()")
+        .bind(tenant).bind(user).bind(hash).execute(&mut *tx).await.map_err(db_error)?;
+    for statement in [
+        "DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM mfa_pending WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='reset_password'",
+        "UPDATE users SET email_verified=true WHERE tenant_id=$1 AND id=$2",
+        "UPDATE user_required_actions SET completed_at=now() WHERE tenant_id=$1 AND user_id=$2 AND action IN ('UPDATE_PASSWORD','VERIFY_EMAIL') AND completed_at IS NULL",
+        "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'credential.reset_by_email',$2)",
+    ] {
+        sqlx::query(statement)
+            .bind(tenant)
+            .bind(user)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(recovery_page(
+        "Password updated",
+        &format!(
+            "<p>Your password has been changed and you have been signed out everywhere. Sign in with your new password.</p>{}",
+            sign_in_link(return_to.as_deref())
+        ),
+    ))
+}
+
+pub(crate) async fn verify_page(Query(q): Query<KeyQuery>) -> Result<Html<String>, ApiError> {
+    if !valid_token(&q.key) {
+        return Err(invalid("This link is invalid or has expired."));
+    }
+    Ok(page(
+        "Confirm your email address",
+        &format!(
+            "<form method='post' action='/browser/verify-email'><input type='hidden' name='key' value='{}'><button type='submit'>Confirm email address</button></form>",
+            q.key
+        ),
+    ))
+}
+#[derive(Deserialize)]
+pub(crate) struct VerifyForm {
+    key: String,
+}
+fn verification_success_location(return_to: Option<&str>) -> String {
+    match return_to.filter(|r| browser::valid_return(r)) {
+        Some(r) if r == "/workspaces" || r.starts_with("/dashboard?realm=") => {
+            "/email-verified?mode=buyer".to_owned()
+        }
+        Some(r) => format!(
+            "/email-verified?mode=browser&return_to={}",
+            urlencoding::encode(r)
+        ),
+        None => "/email-verified?mode=buyer".to_owned(),
+    }
+}
+pub(crate) async fn verify_confirm(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Form(q): Form<VerifyForm>,
+) -> Result<Response, ApiError> {
+    if !browser::origin_ok(&headers) || !valid_token(&q.key) {
+        return Err((StatusCode::FORBIDDEN, "invalid request".into()));
+    }
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='verify_email' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) RETURNING a.tenant_id,a.user_id,a.return_to")
+        .bind(Sha256::digest(q.key.as_bytes()).to_vec()).fetch_optional(&mut *tx).await.map_err(db_error)?
+        .ok_or(invalid("This link is invalid or has expired."))?;
+    let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let return_to: Option<String> = row.try_get("return_to").map_err(db_error)?;
+    for statement in [
+        "DELETE FROM pending_owner_signups WHERE tenant_id=$1 AND user_id=$2",
+        "UPDATE users SET email_verified=true WHERE tenant_id=$1 AND id=$2",
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='verify_email'",
+        "UPDATE user_required_actions SET completed_at=now() WHERE tenant_id=$1 AND user_id=$2 AND action='VERIFY_EMAIL' AND completed_at IS NULL",
+        "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'user.email_verified',$2)",
+    ] {
+        sqlx::query(statement)
+            .bind(tenant)
+            .bind(user)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    // Show an explicit completion state before sign-in. Owner signup returns to the buyer
+    // workspace chooser after authentication; end-user and invited-account flows retain their
+    // validated application return target.
+    let location = verification_success_location(return_to.as_deref());
+    Ok(Redirect::to(&location).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_email_contains_plain_text_and_clickable_html_alternatives() {
+        let from: Mailbox = "sender@example.test".parse().unwrap();
+        let to: Mailbox = "recipient@example.test".parse().unwrap();
+        let link = "https://identity.example/browser/verify-email?key=abc&source=signup";
+        let message = linked_message(
+            from,
+            to,
+            "Verify your email address",
+            "Confirm your email address.",
+            link,
+            "Verify email address",
+            "Ignore this message if you did not request it.",
+        )
+        .unwrap();
+        let formatted = String::from_utf8_lossy(&message.formatted()).to_ascii_lowercase();
+        assert!(formatted.contains("multipart/alternative"));
+        assert!(formatted.contains("text/plain"));
+        assert!(formatted.contains("text/html"));
+        assert!(formatted.contains(link));
+        assert!(formatted.contains("href=3d"));
+        assert!(formatted.contains("identity.example/browser/verify-email?"));
+        assert!(formatted.contains("key=3dabc&amp;source=3dsignup"));
+        assert!(formatted.contains(">verify email address</a>"));
+    }
+
+    #[test]
+    fn flows_smtp_requires_tls_off_loopback() {
+        let check = |url: &str| transport_allowed(&url::Url::parse(url).unwrap());
+        assert!(check("smtp://127.0.0.1:1025") && check("smtp://[::1]:1025"));
+        assert!(!check("smtp://127.0.0.1.evil.test:1025"));
+        assert!(check("smtps://mail.example.test"));
+        assert!(check("smtp://mail.example.test:587?tls=required"));
+        assert!(!check("smtp://mail.example.test:25"));
+        assert!(!check("smtp://mail.example.test:25?tls=opportunistic"));
+        assert!(!check("http://127.0.0.1:1025"));
+    }
+
+    #[test]
+    fn verified_owner_gets_buyer_sign_in_before_workspace_access() {
+        let realm = Uuid::new_v4();
+        assert_eq!(
+            verification_success_location(Some(&format!("/dashboard?realm={realm}"))),
+            "/email-verified?mode=buyer"
+        );
+        assert_eq!(
+            verification_success_location(Some("/workspaces")),
+            "/email-verified?mode=buyer"
+        );
+    }
+
+    #[test]
+    fn verified_application_user_keeps_a_validated_local_return_target() {
+        let realm = Uuid::new_v4();
+        let return_to = format!(
+            "/realms/{realm}/protocol/openid-connect/auth?client_id=app&response_type=code"
+        );
+        assert_eq!(
+            verification_success_location(Some(&return_to)),
+            format!(
+                "/email-verified?mode=browser&return_to={}",
+                urlencoding::encode(&return_to)
+            )
+        );
+        assert_eq!(
+            verification_success_location(Some("https://evil.example/")),
+            "/email-verified?mode=buyer"
+        );
+    }
+}

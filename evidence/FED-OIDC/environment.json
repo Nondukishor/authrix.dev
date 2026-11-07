@@ -1,0 +1,17 @@
+{
+  "mock_issuer": "https://localhost:9443",
+  "reference_issuer": "https://localhost:8443/realms/upstream",
+  "tls": "per-run test CA under target/fed-test",
+  "reference_idp": "target/debug/reference_idp",
+  "checks": [
+    "mock: code flow + PKCE S256 + nonce + session",
+    "mock: login CSRF binding, state replay, expiry, upstream error",
+    "mock: nonce/iss/aud/azp/exp/iat/sub/signature/alg/kid negatives",
+    "mock: no email/username auto-link, admin-only linking",
+    "mock: discovery issuer, SSRF (loopback/mapped/metadata/private/http/redirect), size cap, config hygiene",
+    "mock: RP-initiated broker logout, origin check, provider binding, state replay, fallback",
+    "reference: authorization code + PKCE S256 login through the reference IdP login form",
+    "reference: unlinked upstream user gets first-broker-login, no session or username/email auto-link",
+    "reference: RP-initiated broker logout ends local and upstream SSO sessions"
+  ]
+}

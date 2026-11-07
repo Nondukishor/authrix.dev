@@ -1,0 +1,37 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":26,"event":"http.request","method":"GET","request_id":"fef73b1f-6c5e-4545-9da1-946d0981780f","route":"/health","status":200}
+{"duration_us":27,"event":"http.request","method":"GET","request_id":"5466bcc2-3146-4472-9203-c9fa937a38e0","route":"/health","status":200}
+{"duration_us":28,"event":"http.request","method":"POST","request_id":"2d4371f9-61dc-488d-809c-225a034b2f52","route":"/v1/tenants","status":401}
+{"duration_us":2072,"event":"http.request","method":"POST","request_id":"3317db6d-5a9d-4e09-bdf3-7e9e2b54f501","route":"/v1/tenants","status":201}
+{"duration_us":24790,"event":"http.request","method":"POST","request_id":"6c00fee1-a4ec-4c32-a50a-22a627badcf9","route":"/v1/realms","status":201}
+{"duration_us":4606,"event":"http.request","method":"GET","request_id":"083d6fca-2b4c-4186-9e42-fc98321bccec","route":"/realms/{realm_id}/.well-known/openid-configuration","status":200}
+{"duration_us":2204,"event":"http.request","method":"GET","request_id":"f836dc1b-563d-4c48-9f3b-73079834da68","route":"/realms/{realm_id}/protocol/openid-connect/certs","status":200}
+{"duration_us":2029,"event":"http.request","method":"POST","request_id":"014f7f6a-04df-4ff7-98c5-0969972d3066","route":"/v1/organizations","status":201}
+{"duration_us":2183,"event":"http.request","method":"POST","request_id":"15ca8ea7-fb83-475e-98bc-a29e1fe61fd6","route":"/v1/organizations","status":201}
+{"duration_us":1553,"event":"http.request","method":"POST","request_id":"ed04354a-ed1d-4563-b4ac-e7f4281a0800","route":"/v1/organizations/{id}/move","status":400}
+{"duration_us":606,"event":"http.request","method":"POST","request_id":"85628abc-86a7-4716-8932-d794dfcfce26","route":"/v1/tenants","status":201}
+{"duration_us":527,"event":"http.request","method":"POST","request_id":"cc1c0fa5-c77c-40f6-bdbc-d3e3d55e2d82","route":"/v1/organizations","status":400}
+{"duration_us":17,"event":"http.request","method":"POST","request_id":"545abb34-1f66-43e2-b329-35200b625abf","route":"/v1/tenants","status":401}
+{"duration_us":813,"event":"http.request","method":"POST","request_id":"e64f2ca2-ec02-4a7a-ae5f-f3ec10f244cc","route":"/v1/organizations/{id}/move","status":404}
+{"duration_us":1548,"event":"http.request","method":"POST","request_id":"e3fd6bc3-5389-41c3-b83b-f60fcd1e0598","route":"/v1/users","status":201}
+{"duration_us":1370,"event":"http.request","method":"POST","request_id":"a9ad164d-6cb8-4fc2-bbb2-be7cc7876ca3","route":"/v1/users","status":201}
+{"duration_us":1409,"event":"http.request","method":"POST","request_id":"c9183144-6bf0-4894-9d6b-6f72dcc7f49e","route":"/v1/memberships","status":404}
+{"duration_us":3101,"event":"http.request","method":"POST","request_id":"70519a76-ce08-4381-9193-a6b3b65c381b","route":"/v1/roles","status":201}
+{"duration_us":1475,"event":"http.request","method":"POST","request_id":"a3051564-2f9f-48a7-b120-2fb083ec9b25","route":"/v1/role-assignments","status":403}
+{"duration_us":1391,"event":"http.request","method":"POST","request_id":"b074c666-cf39-47a1-945c-d2fe824e1f8c","route":"/v1/memberships","status":201}
+{"duration_us":1339,"event":"http.request","method":"POST","request_id":"dc749044-2d5d-4830-b54e-e66d15a7d6eb","route":"/v1/role-assignments","status":201}
+{"duration_us":3069,"event":"http.request","method":"POST","request_id":"72bfc4b0-27ff-4754-9332-04da4bc1a881","route":"/v1/authorization/check","status":200}
+{"duration_us":8686,"event":"http.request","method":"POST","request_id":"15208b6e-bef7-4b65-9ad8-30d5f20b997b","route":"/v1/authorization/check","status":200}
+{"duration_us":5482,"event":"http.request","method":"POST","request_id":"9566aa27-0d87-455f-b69c-0ab78fe66da5","route":"/v1/authorization/check","status":200}
+{"duration_us":2196,"event":"http.request","method":"POST","request_id":"1c24feb7-8729-424c-b3ab-2cf790f182d1","route":"/v1/authorization/check","status":200}
+{"duration_us":244379,"event":"http.request","method":"POST","request_id":"37bc81d6-03c1-4e4f-91c9-15b3608e1583","route":"/v1/credentials/password","status":204}
+{"duration_us":228729,"event":"http.request","method":"POST","request_id":"7c747afb-7a68-43b8-a1e4-0f854dae09bb","route":"/v1/login","status":401}
+{"duration_us":4674,"event":"http.request","method":"POST","request_id":"c621a30f-2d13-43c6-9fc9-33fdc5bd44cd","route":"/v1/login","status":401}
+{"duration_us":2798,"event":"http.request","method":"POST","request_id":"d3159b1a-d0ea-4bd3-b4e2-1e4e2ec76cb7","route":"/v1/login","status":401}
+{"duration_us":233018,"event":"http.request","method":"POST","request_id":"5baa519d-256c-4a42-bded-535160e2d908","route":"/v1/login","status":200}
+{"duration_us":2062,"event":"http.request","method":"GET","request_id":"db136c8b-1544-4c28-9c7c-488b88596878","route":"/v1/me","status":200}
+{"duration_us":33,"event":"http.request","method":"POST","request_id":"adf94118-f490-4d1a-bcb0-4a61d7610e4f","route":"/v1/tenants","status":401}
+{"duration_us":3587,"event":"http.request","method":"POST","request_id":"1cf38912-8077-468e-a839-c2b54e2df16a","route":"/v1/logout","status":204}
+{"duration_us":811,"event":"http.request","method":"GET","request_id":"9a93e832-c8a6-4df7-8a72-f95b3b951260","route":"/v1/me","status":401}

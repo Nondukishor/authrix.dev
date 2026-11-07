@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-04",
+  "host": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "database": "Local Docker Compose PostgreSQL with disposable databases",
+  "commands": [
+    {
+      "command": "cargo fmt --all -- --check && cargo build --locked --offline --bins && cargo test --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "tests": 62,
+      "log": "pool-reconnect-rust.log"
+    },
+    {
+      "command": ".venv/bin/python scripts/operations_regression.py",
+      "exit_code": 0,
+      "log": "pool-reconnect.log"
+    }
+  ],
+  "checks": [
+    {
+      "check": "live API pool reconnects after backend termination",
+      "expected_status": 200,
+      "actual_status": 200,
+      "passed": true
+    },
+    {
+      "check": "terminated disposable pool backends",
+      "count": 2,
+      "passed": true
+    },
+    {
+      "check": "revocation survives failover",
+      "expected_status": 401,
+      "actual_status": 401,
+      "passed": true
+    }
+  ],
+  "limit": "Backend termination and pool reconnection on the same PostgreSQL primary. API pool behavior during a primary-to-standby endpoint switch is unverified."
+}

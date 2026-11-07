@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Run real API with an isolated database; verify SQLx migration tracking/restart.
+Development .env is read privately. No credentials or response tokens are logged.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import urllib.request
+from urllib.parse import urlsplit, urlunsplit
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT/'evidence/BASE-03'
+PREFIX = ['docker','compose','exec','-T','postgres','psql','-X','-U','identity','-v','ON_ERROR_STOP=1']
+
+def main():
+    global OUT
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8080, help='loopback API port for the disposable test process')
+    parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--oauth', action='store_true')
+    parser.add_argument('--oidc', action='store_true')
+    parser.add_argument('--tokens', action='store_true')
+    parser.add_argument('--mfa', action='store_true')
+    parser.add_argument('--security', action='store_true')
+    parser.add_argument('--authz', action='store_true')
+    parser.add_argument('--fed', action='store_true')
+    parser.add_argument('--ldap', action='store_true')
+    parser.add_argument('--saml', action='store_true')
+    parser.add_argument('--flows', action='store_true')
+    parser.add_argument('--console', action='store_true')
+    parser.add_argument('--kerberos', action='store_true')
+    parser.add_argument('--clients', action='store_true')
+    parser.add_argument('--scim', action='store_true')
+    parser.add_argument('--ext', action='store_true')
+    args=parser.parse_args()
+    test_origin=f'http://localhost:{args.port}'
+    os.environ['IDENTITY_TEST_ORIGIN']=f'http://127.0.0.1:{args.port}'
+    os.environ['BROWSER_ORIGIN']=test_origin
+    if args.saml: OUT=ROOT/'evidence/SAML-01'
+    if args.flows: OUT=ROOT/'evidence/FLOWS-01'
+    if args.console: OUT=ROOT/'evidence/ADMIN-01'
+    if args.ldap: OUT=ROOT/'evidence/LDAP-01'
+    if args.kerberos: OUT=ROOT/'evidence/KERB-01'
+    if args.clients: OUT=ROOT/'evidence/CLIENTS-01'
+    if args.scim: OUT=ROOT/'evidence/SCIM-01'
+    if args.ext: OUT=ROOT/'evidence/EXT-01'
+    if args.authz: OUT=ROOT/'evidence/AUTHZ-01'
+    if args.fed: OUT=ROOT/'evidence/FED-OIDC'
+    if args.mfa: OUT=ROOT/'evidence/MFA-01'
+    if args.security: OUT=ROOT/'evidence/SEC-01'
+    if args.smoke: OUT=ROOT/'evidence/BASE-04'
+    if args.oauth: OUT=ROOT/'evidence/OAUTH-01'
+    if args.oidc: OUT=ROOT/'evidence/OIDC-01'
+    if args.tokens: OUT=ROOT/'evidence/TOKENS-01'
+    OUT.mkdir(parents=True,exist_ok=True)
+    env=os.environ.copy()
+    for line in (ROOT/'.env').read_text().splitlines():
+        if line and not line.startswith('#') and '=' in line:
+            key,value=line.split('=',1)
+            env[key]=value
+    db='identity_runtime_'+uuid.uuid4().hex[:16]
+    url=urlsplit(env['DATABASE_URL']);env['DATABASE_URL']=urlunsplit(url._replace(path='/'+db))
+    if args.oidc:env['VERIFY_OIDC']='1'
+    env.update(BROWSER_ORIGIN=test_origin,LISTEN_ADDR=f'127.0.0.1:{args.port}',ALLOW_INSECURE_BROWSER_COOKIES='true')
+    if args.fed:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import fed_oidc_regression
+        env.update(fed_oidc_regression.prepare())
+    if args.saml:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import saml_regression
+        env.update(saml_regression.prepare())
+    if args.flows:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import flows_regression
+        try:env.update(flows_regression.prepare())
+        except BaseException:
+            flows_regression.cleanup()
+            raise
+    if args.ldap:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import ldap_regression
+        try:env.update(ldap_regression.prepare())
+        except BaseException:
+            ldap_regression.cleanup()
+            raise
+    if args.kerberos:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import kerberos_regression
+        try:env.update(kerberos_regression.prepare())
+        except BaseException:
+            kerberos_regression.cleanup()
+            raise
+    process=None
+    results=[]
+    def sql(source):
+        r=subprocess.run(PREFIX+['-d','postgres'],input=source,capture_output=True,text=True,cwd=ROOT)
+        assert r.returncode==0, r.stderr
+        return r.stdout
+    try:
+        sql(f'CREATE DATABASE {db};')
+        legacy_realm=None
+        for iteration in range(2):
+            with (OUT/f'api-start-{iteration+1}.log').open('w') as log:
+                process=subprocess.Popen([str(ROOT/'target/debug/identity-api')],env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+                for _ in range(100):
+                    if process.poll() is not None:
+                        raise AssertionError('API exited; inspect startup log')
+                    try:
+                        with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/health',timeout=1) as response:
+                            if response.status==200 and response.read()==b'ok':break
+                    except (OSError,TimeoutError):pass
+                    time.sleep(.2)
+                else:raise AssertionError('health timeout')
+                r=subprocess.run(PREFIX+['-d',db,'-At','-c','SELECT count(*) FROM _sqlx_migrations WHERE success;'],capture_output=True,text=True,cwd=ROOT)
+                expected=len(list((ROOT/'migrations').glob('*.sql')))
+                assert r.returncode==0 and r.stdout.strip()==str(expected), (
+                    f"migration tracking mismatch: expected {expected} successful migrations, "
+                    f"got {r.stdout.strip()!r}; stderr: {r.stderr.strip()}"
+                )
+                results.append(dict(command='API startup + GET /health + SQLx migration count',iteration=iteration+1,exit_code=0,migrations=expected))
+                if args.oidc and iteration == 0:
+                    # Simulate an existing Ed25519 realm at the 0018 transition.
+                    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+                    import secrets
+                    tenant=str(uuid.uuid4());legacy_realm=str(uuid.uuid4())
+                    key=Ed25519PrivateKey.generate()
+                    seed=key.private_bytes(serialization.Encoding.Raw,serialization.PrivateFormat.Raw,serialization.NoEncryption())
+                    public=key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
+                    iv=secrets.token_bytes(12)
+                    encrypted=iv+AESGCM(bytes.fromhex(env['OIDC_KEY_ENCRYPTION_KEY_HEX'])).encrypt(iv,seed,None)
+                    source=f"INSERT INTO tenants(id,slug) VALUES ('{tenant}','legacy-{tenant}'); INSERT INTO realms(id,tenant_id,name) VALUES ('{legacy_realm}','{tenant}','legacy'); INSERT INTO realm_signing_keys(id,realm_id,kid,encrypted_seed,public_key,state) VALUES ('{uuid.uuid4()}','{legacy_realm}','legacy-test',decode('{encrypted.hex()}','hex'),decode('{public.hex()}','hex'),'active');"
+                    r=subprocess.run(PREFIX+['-d',db],input=source,capture_output=True,text=True,cwd=ROOT)
+                    assert r.returncode==0, 'legacy fixture insertion failed'
+                if args.oidc and iteration == 1:
+                    with urllib.request.urlopen(f'http://127.0.0.1:8080/realms/{legacy_realm}/protocol/openid-connect/certs') as response:
+                        keys=json.load(response)['keys']
+                    assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
+                    results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext) and iteration == 1:
+
+                    if args.ext:scripts=["scripts/ext_regression.py","scripts/advanced_ext_regression.py"]
+                    elif args.console:scripts=[["node_modules/.bin/playwright","test"]]
+                    elif args.scim:scripts=["scripts/scim_regression.py"]
+                    elif args.clients:scripts=["scripts/clients_regression.py"]
+                    elif args.flows:scripts=["scripts/flows_regression.py"]
+                    elif args.saml:scripts=["scripts/saml_regression.py"]
+                    elif args.kerberos:scripts=["scripts/kerberos_regression.py"]
+                    elif args.ldap:scripts=["scripts/ldap_regression.py"]
+                    elif args.fed:scripts=["scripts/fed_oidc_regression.py"]
+                    elif args.authz:scripts=["scripts/authz_regression.py"]
+                    elif args.security:scripts=["scripts/security_regression.py"]
+                    elif args.mfa:scripts=["scripts/mfa_regression.py","scripts/mfa_browser.py"]
+                    elif args.tokens:scripts=["scripts/tokens_regression.py"]
+                    elif args.oauth or args.oidc:scripts=["scripts/oauth_regression.py"]
+                    else:scripts=["scripts/integration_smoke.py"]
+                    log=''
+                    for script in scripts:
+                        command=script if isinstance(script,list) else [sys.executable,script]
+                        r=subprocess.run(command,env=env,capture_output=True,text=True,cwd=ROOT)
+                        log+=r.stdout+r.stderr
+                        (OUT/'integration-smoke.log').write_text(log)
+                        results.append(dict(command=' '.join(script) if isinstance(script,list) else 'python3 '+script,exit_code=r.returncode))
+                        assert r.returncode==0, 'integration smoke failed; inspect log'
+                process.terminate();process.wait(timeout=10);process=None
+        print('PASS: API startup, all SQLx migrations tracked, repeated startup applies no duplicate migrations')
+    finally:
+        if process is not None:process.terminate();process.wait(timeout=10)
+        try:sql(f'DROP DATABASE {db};')
+        finally:
+            if args.ldap:ldap_regression.cleanup()
+            if args.kerberos:kerberos_regression.cleanup()
+            if args.flows:flows_regression.cleanup()
+        (OUT/'runtime-results.json').write_text(json.dumps(results,indent=2)+'\n')
+
+if __name__=='__main__':main()

@@ -1,0 +1,127 @@
+ Image identity-web Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 502B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 989B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22-alpine
+#3 DONE 5.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 160B done
+#4 DONE 0.0s
+
+#5 [dependencies 1/5] FROM docker.io/library/node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914
+#5 resolve docker.io/library/node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 125.63kB done
+#6 DONE 0.0s
+
+#7 [builder 3/7] COPY --from=dependencies /app/node_modules ./node_modules
+#7 CACHED
+
+#8 [builder 4/7] COPY --from=dependencies /app/web/node_modules ./web/node_modules
+#8 CACHED
+
+#9 [dependencies 2/5] WORKDIR /app
+#9 CACHED
+
+#10 [dependencies 3/5] COPY package.json package-lock.json ./
+#10 CACHED
+
+#11 [dependencies 4/5] COPY web/package.json ./web/package.json
+#11 CACHED
+
+#12 [dependencies 5/5] RUN npm ci --include=dev     && npm ls --workspace web typescript @types/node
+#12 CACHED
+
+#13 [builder 5/7] COPY package.json package-lock.json ./
+#13 CACHED
+
+#14 [builder 6/7] COPY web ./web
+#14 DONE 0.0s
+
+#15 [builder 7/7] RUN npm run build --workspace web
+#15 0.267 
+#15 0.267 > build
+#15 0.267 > next build
+#15 0.267 
+#15 0.504 ▲ Next.js 16.4.5 (Turbopack)
+#15 0.540 ✓ Running next.config.ts took 36ms
+#15 0.545 
+#15 0.560   Creating an optimized production build ...
+#15 1.838 ✓ Compiled successfully in 1276ms
+#15 1.839   Running TypeScript ...
+#15 3.478   Finished TypeScript in 1639ms ...
+#15 3.480   Collecting page data using 11 workers ...
+#15 3.943   Generating static pages using 11 workers (0/1) ...
+#15 3.987 ✓ Generating static pages using 11 workers (1/1) in 44ms
+#15 3.989   Finalizing page optimization ...
+#15 3.993 
+#15 3.994 Route (app)
+#15 3.994 ┌ ƒ /
+#15 3.994 ├ ƒ /_not-found
+#15 3.994 ├ ƒ /browser/denied
+#15 3.994 ├ ƒ /browser/login
+#15 3.994 ├ ƒ /browser/mfa
+#15 3.994 ├ ƒ /browser/passkeys
+#15 3.994 ├ ƒ /browser/reset-password
+#15 3.994 ├ ƒ /browser/reset-password/confirm
+#15 3.994 ├ ƒ /browser/signup
+#15 3.994 ├ ƒ /browser/verify-email
+#15 3.994 ├ ƒ /dashboard
+#15 3.994 ├ ƒ /plans
+#15 3.994 ├ ƒ /realms/[realm]/console/[kind]
+#15 3.994 ├ ƒ /signup/owner
+#15 3.994 └ ƒ /tenant-setup
+#15 3.994 
+#15 3.994 
+#15 3.994 ƒ Proxy (Middleware)
+#15 3.994 
+#15 3.994 ƒ  (Dynamic)  server-rendered on demand
+#15 3.994 
+#15 4.044 npm notice
+#15 4.044 npm notice New major version of npm available! 10.9.9 -> 12.2.2
+#15 4.044 npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2
+#15 4.044 npm notice To update run: npm install -g npm@12.2.2
+#15 4.044 npm notice
+#15 DONE 4.1s
+
+#16 [runtime 5/8] RUN npm ci --omit=dev --workspace web && npm cache clean --force
+#16 CACHED
+
+#17 [runtime 6/8] COPY --from=builder /app/web ./web
+#17 DONE 0.1s
+
+#18 [runtime 7/8] RUN chown -R node:node /app
+#18 DONE 6.0s
+
+#19 [runtime 8/8] WORKDIR /app/web
+#19 DONE 0.1s
+
+#20 exporting to image
+#20 exporting layers
+#20 exporting layers 9.3s done
+#20 exporting manifest sha256:33566537c9187ccaabdb457e5f38f06cf60511869bec9cc89226e67a40b10bf2 done
+#20 exporting config sha256:db666b6f05ca8505b5b671cadbad527b93f4c1c5c3d9367bd44343b377957eab done
+#20 exporting attestation manifest sha256:b99b5e4f3626ca202bd34c206b02d62427420c28cfd28ec9cf15480248703cc1 done
+#20 exporting manifest list sha256:631ea0e027d68c75ff93561df6f8487ac6b71320b1ae16d73ede3505281a0f58 done
+#20 naming to docker.io/library/identity-web:latest done
+#20 unpacking to docker.io/library/identity-web:latest
+#20 unpacking to docker.io/library/identity-web:latest 2.0s done
+#20 DONE 11.3s
+
+#21 resolving provenance for metadata file
+#21 DONE 0.0s
+ Image identity-web Built 
+ Container identity-web-1 Recreate 
+ Container identity-web-1 Recreated 
+ Container identity-web-1 Starting 
+ Container identity-web-1 Started 
+ Container identity-web-1 Waiting 
+ Container identity-web-1 Healthy 

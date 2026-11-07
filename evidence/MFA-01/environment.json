@@ -1,0 +1,13 @@
+{
+  "browser": "Google Chrome 156.0.8078.48 ",
+  "playwright": "1.64.1",
+  "webauthn": "Chrome CDP virtual authenticator (ctap2, internal, resident key, UV)",
+  "webauthn_origin": "http://localhost:8080",
+  "webauthn_rp_id": "localhost",
+  "database": "disposable PostgreSQL 17 per run",
+  "defects_found_by_real_browser": [
+    "login/consent pages used no-referrer, so Chrome sent Origin: null on form POST and every real browser login/consent returned 403",
+    "passkey-browser.js parsed JSON from the empty 201 registration response, so enrollment reported failure in the UI",
+    "login page HTML-escaped JSON inside a script element, corrupting returnTo so passkey sign-in never completed OAuth"
+  ]
+}

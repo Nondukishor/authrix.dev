@@ -1,0 +1,1040 @@
+[
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "password fixture",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "discovery",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "login",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "login",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "redirect",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PKCE",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "scope",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "nested URI",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "JAR unsupported",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "duplicate client",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "public with secret",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "login continuation",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "client binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "realm binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "no parameter overrides",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "duplicate reference",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PAR consent",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "PAR session binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "consent page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "approve",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "PAR replay",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PAR token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "PAR userinfo",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "expiring PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "expired PAR",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "disabled PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "disabled client",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "changed redirect PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "redirect removed after push",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "redirect",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PKCE",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "scope",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "nested URI",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "JAR unsupported",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "duplicate client",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "client authentication required",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "wrong client secret",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "two auth methods",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "post auth",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "login continuation",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "client binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "realm binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "no parameter overrides",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "duplicate reference",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PAR consent",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "PAR session binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "consent page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "approve",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "PAR replay",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "PAR token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "PAR userinfo",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "expiring PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "expired PAR",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "disabled PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "disabled client",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "changed redirect PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "redirect removed after push",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "denied PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "denied consent",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "consent page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "deny",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "denied reference replay",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "remote request URI refused",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "multi-scope PAR",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "multi-scope consent",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "consent page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "approve",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "multi-scope grant",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "multi-scope token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "device grant disabled by default",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device grant disabled confidential",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device scope restriction",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device authorization",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device browser login",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "device pending",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device polling backoff",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device client binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device realm binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device confirmation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device origin",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device CSRF",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device CSRF session binding",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device approval",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device CSRF replay",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device replay",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device JWKS",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device access",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device refresh",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device old access revoked",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device revocation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device revoked access",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device deny request",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device deny page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device denied",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device denied polling",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device expiring",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device expiry",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "expired user code",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device secret required",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device wrong secret",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device two auth methods",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device scope restriction",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device authorization",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device browser login",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "device pending",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device polling backoff",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device client binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device realm binding",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device confirmation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device origin",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device CSRF",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device CSRF session binding",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device approval",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device CSRF replay",
+    "expected_status": 403,
+    "actual_status": 403,
+    "passed": true
+  },
+  {
+    "check": "device replay",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device JWKS",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device access",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device refresh",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device old access revoked",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device revocation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device revoked access",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "device deny request",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device deny page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device denied",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device denied polling",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device expiring",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device expiry",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "expired user code",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device session revoked",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "second session page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "second session approval",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "revoke approving session",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "device revoked session",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device late action",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device late action page",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device late action approve",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device required action",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "device late required action",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device scope change request",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device scope change confirmation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "device scope changed after display",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device scope restored approval",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "create fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "device scope changed after approval",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device opt-in revoked",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "device policy restored",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device required action page request",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device page required action",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "device required action diverts browser",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "GET cannot approve device",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "extension grant fails closed",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "extension grant fails closed",
+    "expected_status": 400,
+    "actual_status": 400,
+    "passed": true
+  },
+  {
+    "check": "Chrome device request",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "Chrome device token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "device code lookup throttle",
+    "expected_status": 429,
+    "actual_status": 429,
+    "passed": true
+  }
+]

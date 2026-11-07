@@ -1,0 +1,21 @@
+{
+  "task": "SAAS-01",
+  "command": ".venv/bin/python scripts/runtime_regression.py --flows --port 8091",
+  "exit_code": 0,
+  "environment": {
+    "os": "macOS",
+    "api": "Rust identity-api binary",
+    "database": "Disposable PostgreSQL database on local Docker Compose PostgreSQL 17",
+    "email": "Disposable local Mailpit SMTP sink; no external email sent",
+    "port": 8091
+  },
+  "results": [
+    "API started twice against the disposable database; all 38 migrations were tracked and repeated startup did not duplicate migrations.",
+    "Self-service onboarding passed origin/input negatives, owner provisioning, pending-email idempotency, five-attempt email throttle, verification gating, and live scoped organization/user API checks.",
+    "Other required-action, verification, recovery, and broker-login regression cases passed."
+  ],
+  "detailed_log": "evidence/FLOWS-01/integration-smoke.log",
+  "limitations": [
+    "The Mailtrap sending domain remains unverified; live Mailtrap SMTP authentication and external delivery were not tested."
+  ]
+}

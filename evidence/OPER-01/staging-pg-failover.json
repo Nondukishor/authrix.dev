@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-04",
+  "host": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "postgres": "17.11",
+  "image_digest": "postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b",
+  "commands": [
+    {
+      "command": "sh scripts/staging_pg_failover.sh",
+      "exit_code": 0,
+      "log": "staging-pg-failover.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check && cargo test --workspace --all-targets --locked --offline",
+      "exit_code": 0,
+      "passed": 62,
+      "log": "staging-pg-rust.log"
+    }
+  ],
+  "checks": [
+    "Read-write client rejects standby with read-only diagnostic",
+    "Promotion guard rejects a live primary",
+    "Acknowledged remote_apply revocation reaches standby",
+    "Same libpq writer connection string reconnects after promotion",
+    "Revocation survives and promoted database accepts writes"
+  ],
+  "limits": [
+    "Two disposable containers on one Docker host",
+    "Manual stop and promotion",
+    "Synthetic session rows and fresh libpq connections",
+    "Deployment topology and application connection-pool recovery unverified"
+  ]
+}

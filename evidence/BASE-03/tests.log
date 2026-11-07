@@ -1,0 +1,30 @@
+
+running 12 tests
+test required_actions::tests::allowlist ... ok
+test browser::tests::safe_return_urls ... ok
+test assurance::tests::weaker_session_denied ... ok
+test federation_saml::tests::xml_is_escaped ... ok
+test oauth::tests::pkce_rfc7636_vector ... ok
+test oauth::tests::redirects_are_exact ... ok
+test federation_admin::tests::rejects_secret_in_provider_metadata ... ok
+test mfa::tests::rfc4226_test_vectors ... ok
+test oidc::tests::encrypt_round_trip ... ok
+test federation_admin::tests::accepts_public_oidc_config ... ok
+test federation_admin::tests::rejects_missing_client_and_unsafe_issuer ... ok
+test oidc::tests::signing_and_public_key_identifier ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test extended_tests::reparent_rejects_cycles_and_cross_tenant ... ok
+test tests::local_role_does_not_inherit ... ok
+test extended_tests::revoked_membership_and_disabled_user_deny_access ... ok
+test tests::deep_org_roles_are_scoped_and_cross_tenant_denied ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s
+     Running unittests src/main.rs (target/debug/deps/identity_api-435df203a919c862)
+     Running unittests src/lib.rs (target/debug/deps/identity_domain-0bfa35e895417ac8)

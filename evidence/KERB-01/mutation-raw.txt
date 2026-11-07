@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/kerberos_regression.py", line 256, in <module>
+    main()
+    ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/kerberos_regression.py", line 187, in main
+    assert neg(ticket('svc/host.docker.internal', work / 'svc.keytab', SERVICE))[0] == 401, 'service account as a user'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: service account as a user

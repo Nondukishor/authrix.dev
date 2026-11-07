@@ -1,0 +1,47 @@
+{
+  "task": "SAAS-01",
+  "cause": "The API allowed only BROWSER_ORIGIN=http://localhost:3000, but opening the app at http://127.0.0.1:3000 sends that exact Origin value, so login POSTs were rejected with 403.",
+  "change": {
+    "api": "Added an exact comma-separated BROWSER_ORIGINS allowlist in addition to the required canonical BROWSER_ORIGIN.",
+    "local_compose": "Configured http://127.0.0.1:3000 as an additional loopback origin in the ignored local .env.",
+    "security": "No wildcard or origin normalization; unsafe return URLs and non-allowlisted origins still fail."
+  },
+  "live_proxy_checks": [
+    {
+      "origin": "http://localhost:3000",
+      "login_response": 401,
+      "meaning": "Origin and return URL checks passed; the diagnostic account was intentionally nonexistent."
+    },
+    {
+      "origin": "http://127.0.0.1:3000",
+      "login_response": 401,
+      "meaning": "Origin and return URL checks passed; the diagnostic account was intentionally nonexistent."
+    },
+    {
+      "origin": "http://evil.example",
+      "login_response": 403,
+      "meaning": "Untrusted origin rejected."
+    },
+    {
+      "origin": "http://127.0.0.1:3000",
+      "return_url": "https://evil.example/",
+      "login_response": 403,
+      "meaning": "Unsafe return URL rejected."
+    }
+  ],
+  "tests": {
+    "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo fmt --all -- --check && PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+    "exit_code": 0,
+    "api_tests_passed": 60,
+    "playwright_command": "WEB_TEST_PORT=3101 npm run test:web",
+    "playwright_exit_code": 0,
+    "playwright_tests_passed": 8,
+    "onboarding_command": ".venv/bin/python scripts/runtime_regression.py --flows --port 8092",
+    "onboarding_exit_code": 0
+  },
+  "docker": {
+    "api_rebuilt": true,
+    "postgres_api_and_web_healthy": true,
+    "secret_values_recorded": false
+  }
+}

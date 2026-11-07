@@ -1,0 +1,121 @@
+# Keycloak compatibility
+
+This is the comparison inventory for one pinned Keycloak release. It is not a claim that this server replaces that release, speaks its admin API, or holds an OIDC or SAML certification.
+
+## Pin
+
+| | |
+|---|---|
+| Version | `26.4.2` |
+| Git tag | `26.4.2` |
+| Git commit | `60dc235ca35db219c25f4ae601d5b91a9a7d31ee` |
+| Image | `quay.io/keycloak/keycloak:26.4.2` |
+| Image digest | `sha256:3617b09bb4b7510a8d8d9b9fc5707399e2d70688dbcc2f8fb013a144829be1b9` |
+| Image created | 2025-10-23T07:02:18Z |
+| Feature list | `common/src/main/java/org/keycloak/common/Profile.java at tag 26.4.2` |
+| Digest observed | 2026-11-02 |
+
+The image pin is a written reference. The SAML and external-OIDC suites start `target/debug/reference_idp` and do not pull or run that image.
+
+## How to read a row
+
+- **interoperated** means a disposable suite talked to the pinned image. No current row uses it.
+- **local** means the behavior is implemented and tested on this server, including the Rust reference IdP.
+- **absent** means it is not implemented.
+
+Every row states the difference. An interoperated or local row also cites evidence that is in this repository.
+
+Unlimited-depth organizations are an intentional product extension. They are not Keycloak's realm organizations.
+
+## Server features
+
+These are the features declared in the pinned `Profile.java`, in that file's order.
+
+| Feature | Keycloak type | Here | Evidence | Difference |
+|---|---|---|---|---|
+| Authorization Service | DEFAULT | absent |  | Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets. |
+| Account Management REST API | DEFAULT | absent |  | There is no Account Management REST API. The account console is a separate local page. |
+| Account Console version 3 | DEFAULT | absent |  | The account pages are this server's own shell. They are not Account Console version 3. |
+| Fine-Grained Admin Permissions | PREVIEW | absent |  | Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model. |
+| Fine-Grained Admin Permissions version 2 | DEFAULT | local | `evidence/ADMIN-01/regressions.json` | Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI. |
+| Admin API | DEFAULT | absent |  | The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer. |
+| New Admin Console | DEFAULT | absent |  | The admin console is this server's own shell. It is not the Keycloak admin console. |
+| New Login Theme | DEFAULT | absent |  | Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped. |
+| Legacy Login Theme | DEPRECATED | absent |  | Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped. |
+| WYSIWYG theme configuration tool | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Docker Registry protocol | DISABLED_BY_DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Ability for admins to impersonate users | DEFAULT | absent |  | Token exchange refuses impersonation. An administrator cannot sign in as another user. |
+| Write custom authenticators using JavaScript | PREVIEW | absent |  | Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected. |
+| Token Exchange Service | PREVIEW | absent |  | The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile. |
+| Standard Token Exchange version 2 | DEFAULT | local | `evidence/EXT-01/regressions.json` | Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain. |
+| External to Internal Token Exchange version 2 | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| W3C Web Authentication (WebAuthn) | DEFAULT | local | `evidence/MFA-01/regressions.json` | WebAuthn registration and assertion were tested locally with a software authenticator. A Keycloak WebAuthn ceremony was not part of the suite. |
+| Client configuration policies | DEFAULT | absent |  | A scope can require a role. That is not Keycloak client policies, executors, or profiles. |
+| OpenID Connect Client Initiated Backchannel Authentication (CIBA) | DEFAULT | local | `evidence/EXT-01/regressions.json` | CIBA is poll-only. The user approves in this server's browser with password and TOTP. There is no ping or push backchannel. |
+| OAuth 2.0 Pushed Authorization Requests (PAR) | DEFAULT | local | `evidence/EXT-01/regressions.json` | PAR stores the authorize request for a confidential client. Request-object JWTs and remote request URIs are rejected. |
+| Dynamic OAuth 2.0 scopes | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Client Secret Rotation | PREVIEW | absent |  | A confidential client secret is returned once at registration. There is no scheduled secret rotation. |
+| Step-up Authentication | DEFAULT | local | `evidence/MFA-01/regressions.json` | Step-up raises ACR to loa:2 with an enrolled factor and, in the browser, retires that browser's lower-assurance session. Keycloak's step-up condition API is not implemented. |
+| Authenticates client based on assertions issued by identity provider | PREVIEW | absent |  | Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted. |
+| SPIFFE trust relationship provider | PREVIEW | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Kubernetes service accounts trust relationship provider | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Kerberos | DEFAULT | local | `evidence/KERB-01/regressions.json` | SPNEGO is accepted with MIT GSSAPI against a disposable MIT KDC. It is not Keycloak's Kerberos user federation, and a domain-joined browser was not tested. |
+| Recovery codes | DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Update Email Action | DEFAULT | absent |  | The profile form can store an email address. It does not use Keycloak's pending-email verification action. |
+| FIPS 140-2 mode | DISABLED_BY_DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| OAuth 2.0 Demonstrating Proof-of-Possession at the Application Layer | DEFAULT | local | `evidence/EXT-01/regressions.json` | DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included. |
+| OAuth 2.0 Device Authorization Grant | DEFAULT | local | `evidence/EXT-01/regressions.json` | Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page. |
+| Transient users for brokering | EXPERIMENTAL | absent |  | An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created. |
+| Multi-site support | DISABLED_BY_DEFAULT | absent |  | A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented. |
+| Store all session data, work cache and login failure data in an external Infinispan cluster. | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Client Types | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Hostname Options V2 | DEFAULT | absent |  | The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented. |
+| Persistent online user sessions across restarts and upgrades | DEFAULT | local | `evidence/OPER-01/regressions.json` | Sessions are PostgreSQL rows. A disposable exercise served one session from a second API process and again after a snapshot restore. That is not Keycloak's Infinispan persistent-session feature, and production database failover is not evidenced. |
+| Support for the OID4VCI protocol as part of OID4VC. | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| OpenTelemetry Tracing | DEFAULT | absent |  | Request logs are one JSON line and /v1/ops/metrics is a process-local counter. There is no OpenTelemetry export. |
+| declarative ui spi | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Organization support within realms | DEFAULT | local | `evidence/AUTHZ-01/regressions.json` | Organizations are an unlimited-depth tree inside a tenant, with local or subtree role scope. That is an intentional extension, not Keycloak realm organizations, domains, or organization identity providers. |
+| Passkeys | DEFAULT | local | `evidence/MFA-01/regressions.json` | Passkey registration and sign-in were tested in Chrome with a software authenticator. Conditional UI and a Keycloak passkey ceremony were not tested. |
+| Passkeys conditional UI authenticator | DEPRECATED | absent |  | Passkeys are an explicit ceremony. The deprecated conditional-UI authenticator is not implemented. |
+| Collect metrics based on user events | DEFAULT | absent |  | Metrics count HTTP status classes. They do not count user events. |
+| IPA-Tuura user federation provider | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Logout all sessions logs out only regular sessions | DEPRECATED | absent |  | A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag. |
+| Rolling Updates | DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Rolling Updates for patch releases | PREVIEW | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+| Workflows | EXPERIMENTAL | absent |  | Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph. |
+| Mapped Diagnostic Context (MDC) information in logs | PREVIEW | absent |  | Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging. |
+| TiDB database type | EXPERIMENTAL | absent |  | The only tested database is PostgreSQL. |
+| Instagram Identity Broker | DEPRECATED | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
+
+## Always-on product areas
+
+These are product areas that Keycloak provides without a feature flag in that file.
+
+| Area | Here | Evidence | Difference |
+|---|---|---|---|
+| Realms | local | `evidence/BASE-04/regressions.json` | A realm belongs to a tenant. There is no realm import, export, or theme. |
+| Users and credentials | local | `evidence/BASE-04/regressions.json` | Username and email are unique inside a tenant. The password rule is 12 to 1024 bytes. There is no configurable user profile or password policy. |
+| Groups, roles, and composites | local | `evidence/AUTHZ-01/regressions.json` | Groups form a tree, and roles can be composite or inherited from an ancestor group. This is not the Keycloak group-path or realm/client role admin model. |
+| OAuth authorization code | local | `evidence/OAUTH-01/regressions.json` | Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not. |
+| OIDC provider | local | `evidence/OIDC-01/regressions.json`<br>`evidence/TOKENS-01/regressions.json` | Discovery, RS256 JWKS overlap, ID-token claims, and UserInfo are checked with an independent library. This is not an OIDF certification, and Keycloak was not the relying party. |
+| SAML service provider | local | `evidence/SAML-01/regressions.json`<br>`evidence/SAML-01/saml-runtime.json` | The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference. |
+| SAML single logout | local | `evidence/SAML-02/regressions.json`<br>`evidence/SAML-02/saml-runtime.json` | The Rust reference IdP completes a front-channel logout chain for one SessionIndex. SOAP back-channel logout is not implemented. |
+| SAML SP key rollover | local | `evidence/SAML-03/regressions.json`<br>`evidence/SAML-03/saml-runtime.json` | The Rust reference IdP keeps the last signing certificate, matching the Keycloak 26.4.2 importer. Keys are deployment-wide files, metadata is unsigned, and a single-certificate IdP must re-import when the signing key is promoted. |
+| External OIDC broker | local | `evidence/FED-OIDC/regressions.json`<br>`evidence/FED-OIDC/environment.json` | The Rust reference IdP is the upstream issuer for authorization code, PKCE, a refused unlinked user, and RP-initiated logout. Back-channel logout and email linking are not implemented. |
+| First broker login | local | `evidence/FED-OIDC/environment.json`<br>`evidence/FLOWS-01/regressions.json` | An unlinked upstream user gets a browser link step and no session. The link step is password plus TOTP. There are no identity-provider mappers and email is not trusted. |
+| LDAP federation | local | `evidence/LDAP-01/regressions.json` | Read-only LDAPS sync was tested with disposable OpenLDAP. It is not Keycloak's LDAP provider, and a live Active Directory was not used. |
+| Sessions and logout | local | `evidence/MFA-01/regressions.json` | Sessions last one hour and can be listed, revoked one by one, or revoked together. Browser logout revokes bound tokens. This is not Keycloak's SSO session admin model. |
+| Client scopes and protocol mappers | local | `evidence/CLIENTS-01/regressions.json` | Mappers are user_property and realm_roles. Consent and a role policy are enforced in the signed ID token and again at UserInfo. Script mappers are not available. |
+| Authentication flows | local | `evidence/FLOWS-01/regressions.json` | OTP, verify-email, terms, and recovery are realm policy flags. They are enforced at the OAuth authorize and token endpoints, not through a Keycloak flow editor. |
+| Required actions | local | `evidence/FLOWS-01/regressions.json` | The actions are UPDATE_PASSWORD, CONFIGURE_TOTP, UPDATE_PROFILE, VERIFY_EMAIL, and TERMS_AND_CONDITIONS. There is no required-action SPI. |
+| Admin console | local | `evidence/ADMIN-01/regressions.json` | The admin console accepts only a browser session and organization-scoped admin permissions. Provisioning stays on the operator API. The Keycloak admin console is not reproduced. |
+| Account console | local | `evidence/ADMIN-01/regressions.json` | The account console edits the signed-in user's profile, password, sessions, passkeys, and links. It is not the Keycloak account console. |
+| Events and auditing | local | `evidence/SEC-01/regressions.json`<br>`evidence/OPER-01/audit-checks.json` | New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser. |
+| Brute-force protection | local | `evidence/BASE-04/regressions.json` | Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode. |
+| Themes | absent |  | Pages use this server's fixed markup. Keycloak themes cannot be installed. |
+| Realm import and export | absent |  | There is no realm import, export, or migration from a Keycloak database. |
+| SCIM | local | `evidence/SCIM-01/regressions.json` | Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification. |
+
+## Re-check
+
+`python3 scripts/check_keycloak_matrix.py` fails if a pinned feature is missing, a cited file is missing, a row has no difference, or this page drifts from `evidence/COMPAT-01/matrix.json`.

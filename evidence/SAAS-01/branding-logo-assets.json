@@ -1,0 +1,52 @@
+{
+  "task": "SAAS-01",
+  "feature": "Realm sign-in PNG logo assets",
+  "date": "2026-11-07",
+  "status": "verified slice; overall SAAS-01 remains in progress",
+  "implementation": [
+    "Migration 0051 adds realm-scoped PNG asset storage and a realm branding reference.",
+    "Workspace owners can upload and clear the realm logo. Upload accepts only non-interlaced 8-bit RGBA PNG, up to 1 MiB and 2048 by 2048 pixels, with PNG CRC and bounded zlib image-data validation.",
+    "The same-origin dashboard preview and login page display the stored logo. The public asset route serves only the image referenced by an enabled realm, with a fixed image/png type, nosniff, restrictive CSP, and short bounded caching.",
+    "Upload, replacement, and removal are audited. Replaced orphan assets are deleted. Application and organization branding overrides inherit the realm logo."
+  ],
+  "verification": {
+    "commands": [
+      {
+        "command": "cargo fmt --all -- --check",
+        "result": "passed"
+      },
+      {
+        "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked",
+        "result": "passed"
+      },
+      {
+        "command": "npm run typecheck",
+        "working_directory": "web",
+        "result": "passed"
+      },
+      {
+        "command": "npx next build --webpack",
+        "working_directory": "web",
+        "result": "passed"
+      },
+      {
+        "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+        "result": "passed",
+        "summary": "Disposable PostgreSQL/API regressions passed for owner authorization, foreign-tenant denial, SVG rejection, corrupt CRC rejection, oversized dimension rejection, asset bytes and security headers, branding inheritance, removal and audit. Nine general Playwright tests passed; the live dashboard upload/preview and live HTTPS sign-in image checks passed in dedicated runs."
+      },
+      {
+        "command": "python3 -m py_compile scripts/environment_regression.py",
+        "result": "passed"
+      }
+    ]
+  },
+  "security_notes": [
+    "Uploaded content is decoded as standard base64, constrained to a PNG signature and IHDR profile, all chunk checksums are checked, zlib decompression is bounded to the declared dimensions, and PNG row filters are checked.",
+    "The asset is served with a server-selected image/png content type, X-Content-Type-Options: nosniff, and Content-Security-Policy: default-src 'none'; sandbox.",
+    "The disposable API fixture used synthetic test identities and a generated 1 by 1 PNG. No customer identities or external services were used."
+  ],
+  "remaining": [
+    "Additional image formats and per-application or per-organization custom logos are not supported; those scopes inherit the realm PNG.",
+    "Verified custom-domain DNS/TLS workflows, buyer-managed SAML/LDAP setup, billing and entitlements, Docker deployment verification, and broader SAAS-01 acceptance remain open."
+  ]
+}

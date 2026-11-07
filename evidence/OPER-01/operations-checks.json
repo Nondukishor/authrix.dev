@@ -1,0 +1,205 @@
+[
+  {
+    "check": "synthetic fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "synthetic fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "synthetic fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "recovery credential",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "synthetic fixture",
+    "expected_status": 201,
+    "actual_status": 201,
+    "passed": true
+  },
+  {
+    "check": "node A login",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "node B shares session",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "metrics require operator",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "user cannot scrape global metrics",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "operator metrics",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "trace correlation",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "API node failover",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "live API pool reconnects after backend termination",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "terminated disposable pool backends",
+    "count": 2,
+    "passed": true
+  },
+  {
+    "check": "revoke before backup",
+    "expected_status": 204,
+    "actual_status": 204,
+    "passed": true
+  },
+  {
+    "check": "revocation survives failover",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "active recovery session",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery authorize",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "recovery consent",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery consent approve",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "recovery code",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "recovered private key signs",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery public keys",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "consistent custom-format backup",
+    "exit_code": 0
+  },
+  {
+    "check": "backup catalog validation",
+    "exit_code": 0
+  },
+  {
+    "check": "truncated archive rejected",
+    "exit_code": 1,
+    "expected_failure": true
+  },
+  {
+    "check": "restore into empty disposable database",
+    "exit_code": 0
+  },
+  {
+    "check": "restored revocation remains denied",
+    "expected_status": 401,
+    "actual_status": 401,
+    "passed": true
+  },
+  {
+    "check": "restored live session",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "restored access token",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery authorize",
+    "expected_status": 303,
+    "actual_status": 303,
+    "passed": true
+  },
+  {
+    "check": "recovered private key signs",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery public keys",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "new grants after recovery",
+    "expected_status": 200,
+    "actual_status": 200,
+    "passed": true
+  },
+  {
+    "check": "recovery measurements",
+    "backup_sha256": "f39f809e6ca84e230dfab237361ef8d0311cb5e8baf2f76e82f24c437072bf12",
+    "restore_to_serving_seconds": 0.659,
+    "exercise_seconds": 4.06,
+    "archive_removed_on_exit": true
+  }
+]

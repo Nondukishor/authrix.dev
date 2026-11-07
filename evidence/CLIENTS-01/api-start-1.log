@@ -1,0 +1,4 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":70,"event":"http.request","method":"GET","request_id":"10b3122e-124a-41ad-9a2d-e6365288d369","route":"/health","status":200}

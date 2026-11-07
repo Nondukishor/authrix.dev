@@ -1,0 +1,3 @@
+PASS: independent PyJWT/cryptography signature, issuer/audience/nonce/time/AMR/ACR and JWKS validation with negatives
+PASS: public/confidential S256, consent/CSRF, state, redirect, scope, client-auth negatives, code replay, refresh rotation/replay and revocation
+Exit code: 0

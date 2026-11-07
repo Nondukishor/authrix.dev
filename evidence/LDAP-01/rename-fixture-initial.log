@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/ldap_regression.py", line 205, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/ldap_regression.py", line 165, in main
+    run_directory('ldapmodify','dn: uid=user0,dc=example,dc=test\nchangetype: modify\nreplace: uid\nuid: renamed\n\n')
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/ldap_regression.py", line 125, in run_directory
+    assert r.returncode==0,f'{binary} fixture operation failed (exit {r.returncode}); no credentials logged'
+           ^^^^^^^^^^^^^^^
+AssertionError: ldapmodify fixture operation failed (exit 64); no credentials logged

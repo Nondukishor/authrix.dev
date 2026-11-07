@@ -1,0 +1,43 @@
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":53,"event":"http.request","method":"GET","request_id":"fcad6dd7-e57c-415d-8d8f-2aabc9f363b4","route":"/health","status":200}
+{"duration_us":2248,"event":"http.request","method":"POST","request_id":"ee8b619e-6ae9-4103-ad72-88f6460c5e71","route":"/v1/tenants","status":201}
+{"duration_us":16463,"event":"http.request","method":"POST","request_id":"d5cd3005-7dc9-4d4b-a8c9-14ede49e11db","route":"/v1/realms","status":201}
+{"duration_us":1366,"event":"http.request","method":"POST","request_id":"38da9cbc-9b67-4f3c-88f0-6cc9632a8673","route":"/v1/users","status":201}
+{"duration_us":234875,"event":"http.request","method":"POST","request_id":"ca16bf9e-f0b8-4dce-997d-baf6388cb978","route":"/v1/credentials/password","status":204}
+{"duration_us":234085,"event":"http.request","method":"POST","request_id":"42030e80-91a4-462e-9eb3-15ec852133e9","route":"/v1/login","status":200}
+{"duration_us":230184,"event":"http.request","method":"POST","request_id":"ba233d92-8282-4bc1-afaf-95cfc966f558","route":"/v1/clients","status":201}
+{"duration_us":223225,"event":"http.request","method":"POST","request_id":"d11ba894-7300-40ca-a768-d0c6bb8ce718","route":"/v1/clients","status":201}
+{"duration_us":2062,"event":"http.request","method":"POST","request_id":"dd7c810c-7bc2-4a80-b71b-eca1d81417de","route":"/v1/clients","status":201}
+{"duration_us":12292,"event":"http.request","method":"GET","request_id":"fc412afb-53a6-4f98-945b-377814520aec","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":5056,"event":"http.request","method":"GET","request_id":"1b7e061d-7502-4a59-8bd1-fe000034e5a9","route":"/browser/consent","status":200}
+{"duration_us":35647,"event":"http.request","method":"POST","request_id":"5450a617-0ab4-4555-85a2-34637f9b338d","route":"/browser/consent","status":303}
+{"duration_us":7449,"event":"http.request","method":"GET","request_id":"e94f7654-6ff2-491b-b863-1413de4e60c5","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":246934,"event":"http.request","method":"POST","request_id":"e0dccdc4-1d30-489c-9b0c-3b66c2b52426","route":"/realms/{realm_id}/protocol/openid-connect/token","status":200}
+{"duration_us":228382,"event":"http.request","method":"POST","request_id":"f280768d-e234-4e49-962a-80bc59e0c3f2","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":234678,"event":"http.request","method":"POST","request_id":"27ce6424-6bcb-4d33-b9bb-ebc1554d4c11","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":232893,"event":"http.request","method":"POST","request_id":"fcc8c463-08c5-4369-a540-f059e83464e8","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":1978,"event":"http.request","method":"POST","request_id":"3665d792-1992-4598-809e-8e37dc3ec7e4","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":401}
+{"duration_us":639,"event":"http.request","method":"POST","request_id":"cadad5a4-fc06-4eb8-9de1-78537454ff8f","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":401}
+{"duration_us":227590,"event":"http.request","method":"POST","request_id":"0ffb4cfa-47aa-439e-86de-a7797480bb47","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":401}
+{"duration_us":940,"event":"http.request","method":"POST","request_id":"7471c355-6a43-4168-9041-77bec484046d","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":401}
+{"duration_us":227033,"event":"http.request","method":"POST","request_id":"194328b8-7f7d-4f18-ace8-059b5f1bd542","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":227466,"event":"http.request","method":"POST","request_id":"436fa500-76ba-4b4d-a8f4-322147ad6202","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":227925,"event":"http.request","method":"POST","request_id":"bbe41369-8cea-4931-b164-246a1295bfba","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":231181,"event":"http.request","method":"POST","request_id":"80297897-ecb0-46cc-acab-6ee7758552cc","route":"/realms/{realm_id}/protocol/openid-connect/revoke","status":200}
+{"duration_us":226779,"event":"http.request","method":"POST","request_id":"3c94ad02-af34-48bf-84d8-b7c5e00bb0bb","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":226035,"event":"http.request","method":"POST","request_id":"1c9aeedc-840b-49d7-be57-f23a4d5156b1","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":6463,"event":"http.request","method":"GET","request_id":"645cd8ed-68e0-47ab-9188-a6c58d544f30","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":236388,"event":"http.request","method":"POST","request_id":"a64965b2-3335-4ea0-98ae-25588836ca64","route":"/realms/{realm_id}/protocol/openid-connect/token","status":200}
+{"duration_us":234156,"event":"http.request","method":"POST","request_id":"2c870044-57c5-433d-849b-5c73c3832d1e","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":232358,"event":"http.request","method":"POST","request_id":"ee5abf4e-6d95-4517-a729-9271503c0352","route":"/realms/{realm_id}/protocol/openid-connect/token/introspect","status":200}
+{"duration_us":3771,"event":"http.request","method":"GET","request_id":"a18e0ca2-26b4-4882-a001-fef21ba003be","route":"/realms/{realm_id}/protocol/openid-connect/userinfo","status":401}
+{"duration_us":12,"event":"http.request","method":"POST","request_id":"91e09670-190e-4fc8-9f83-a2ae0c0326cb","route":"/v1/realms/{realm_id}/signing-keys/rotate","status":401}
+{"duration_us":38784,"event":"http.request","method":"POST","request_id":"56c97b46-7118-4080-8f4e-e7f720d5ec54","route":"/v1/realms/{realm_id}/signing-keys/rotate","status":200}
+{"duration_us":3021,"event":"http.request","method":"GET","request_id":"1a099a65-eda8-460c-8834-c0b74ad71ec8","route":"/realms/{realm_id}/protocol/openid-connect/certs","status":200}
+{"duration_us":6711,"event":"http.request","method":"GET","request_id":"6900fbd0-42cd-478a-82cc-d325bbec73b2","route":"/realms/{realm_id}/protocol/openid-connect/auth","status":303}
+{"duration_us":239631,"event":"http.request","method":"POST","request_id":"b73eedfb-1ec4-43e8-a330-4f75d36c0c1b","route":"/realms/{realm_id}/protocol/openid-connect/token","status":200}
+{"duration_us":2811,"event":"http.request","method":"GET","request_id":"c854cd4d-9a68-4688-95c1-419f083614c2","route":"/realms/{realm_id}/protocol/openid-connect/certs","status":200}
+{"duration_us":26675,"event":"http.request","method":"POST","request_id":"3b608143-88de-4ef8-8941-06cf937bc4ef","route":"/v1/realms/{realm_id}/signing-keys/rotate","status":200}
+{"duration_us":1223,"event":"http.request","method":"GET","request_id":"5682d42d-61c8-49c7-ac9a-9f2c05b3c802","route":"/realms/{realm_id}/protocol/openid-connect/certs","status":200}

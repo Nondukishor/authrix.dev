@@ -1,0 +1,12 @@
+.env
+.env
+.env.*
+!.env.example
+.git
+.venv
+node_modules
+web/node_modules
+web/.next
+target
+test-results
+playwright-report

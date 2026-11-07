@@ -1,0 +1,44 @@
+{
+  "task": "SAAS-01",
+  "date": "2026-11-07",
+  "change": "After verified buyer email/password sign-in, route to a tenant-scoped workspace chooser. List enabled workspaces/environments for the authenticated tenant only; clicking a workspace opens its dashboard. Align the MUI Applications sidebar row and prevent its expanded submenu from overlapping later navigation rows.",
+  "security": {
+    "workspace_api": "Uses the existing browser session and tenant-scoped subscription read grant; returns enabled tenant realms only and does not return client credentials.",
+    "negative_cases": [
+      "Unauthenticated workspace-list request is denied.",
+      "A session for another tenant receives only that tenant\u2019s enabled workspaces.",
+      "Duplicate buyer email across workspaces fails closed without issuing a session."
+    ]
+  },
+  "verification": [
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "result": "Passed: buyer login and tenant-isolation checks, 17 disposable runtime/API regression groups, 12/12 general Playwright tests, live dashboard test, and live HTTPS authorization-code + PKCE test. Two live tests were conditionally skipped in the general suite and then each ran as a dedicated passing test."
+    },
+    {
+      "command": "WEB_TEST_PORT=3199 npx playwright test --grep \"owner dashboard reads scoped organization\" --reporter=line --timeout=60000",
+      "result": "Passed: 1 test. Reproduced submenu row overlap with Playwright pointer-interception diagnostics before setting the Applications group flexShrink to 0."
+    },
+    {
+      "command": "npm run typecheck:web",
+      "result": "Passed."
+    },
+    {
+      "command": "cargo fmt --all -- --check && PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked browser::tests::safe_return_urls",
+      "result": "Passed: formatting check and browser return URL unit test."
+    },
+    {
+      "command": "docker compose build web && docker compose up --detach --no-deps --wait web",
+      "result": "Passed: Next.js production image built and web container reported healthy."
+    },
+    {
+      "command": "docker compose ps --format json; curl -sS -o /dev/null -w \"web=%{http_code}\\n\" http://localhost:3000/workspaces",
+      "result": "All four Compose services reported healthy; /workspaces returned HTTP 200."
+    },
+    {
+      "method": "Visual inspection",
+      "result": "Rebuilt dashboard at the user\u2019s current workspace shows the MUI Drawer with aligned navigation rows and no Applications card border/misaligned spacing."
+    }
+  ],
+  "remaining_scope": "SAAS-01 remains in_progress. Paddle checkout is disabled pending sandbox credentials and price IDs, paid feature entitlements remain unimplemented/unverified, custom domains do not provision ingress/certificates, and production deployment/security acceptance remains open."
+}

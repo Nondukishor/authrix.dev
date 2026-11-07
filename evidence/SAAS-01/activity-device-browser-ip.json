@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-07",
+  "status": "verified",
+  "change": "Buyer Activity renders human-readable sign-in entries with actor, browser, device, client IP when trusted, and UTC-derived local time. Raw action codes and resource UUIDs are not rendered. Password, buyer-email, TOTP-completed, and browser passkey session creation use the metadata capture helper; non-browser/API sessions retain their existing audit details.",
+  "security": {
+    "tenant_scope": "Activity query remains constrained to the authenticated caller tenant and permission; disposable integration checks pass foreign tenant denial.",
+    "client_ip": "Only the single IP header named by TRUSTED_CLIENT_IP_HEADER is accepted and validated as an IP address. The integration test supplied a spoofed X-Forwarded-For value and confirmed it was ignored.",
+    "older_events": "Events without user-agent/IP metadata return null optional fields and are labeled as not recorded in the dashboard."
+  },
+  "commands": [
+    {
+      "command": "cargo fmt --all -- --check && PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked",
+      "result": "passed"
+    },
+    {
+      "command": "npm run typecheck && npx next build --webpack",
+      "working_directory": "web",
+      "result": "passed"
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "result": "passed",
+      "summary": "Disposable PostgreSQL/API checks passed buyer login metadata, trusted header selection, tenant/delegated permission isolation, and bounded metadata-only Activity. Playwright: 10 passed, 2 conditional cases skipped in the general run; live dashboard API and HTTPS test-login cases each passed."
+    },
+    {
+      "command": "./scripts/run-identity-docker.sh",
+      "result": "passed",
+      "summary": "API and web images rebuilt after the final backend change; Compose services healthy. http://localhost:8080/health and http://localhost:3000/buyer-login returned HTTP 200."
+    }
+  ],
+  "known_limit": "For client IP capture, configure TRUSTED_CLIENT_IP_HEADER only when the trusted ingress overwrites that header. Docker Compose defaults it to empty, so local sign-ins show IP unavailable unless explicitly configured."
+}

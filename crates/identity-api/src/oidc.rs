@@ -1,0 +1,448 @@
+//! Minimal OIDC provider surface. Review and conformance testing required before deployment.
+use super::*;
+use axum::extract::Path;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+#[cfg(test)]
+use ed25519_dalek::{Signer, SigningKey};
+use serde_json::{Value, json};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone)]
+pub(super) struct OidcConfig {
+    pub issuer_base: String,
+    encryption_key: [u8; 32],
+}
+impl OidcConfig {
+    pub fn from_env(key_override: Option<[u8; 32]>) -> Result<Self, String> {
+        let base = env::var("OIDC_ISSUER_BASE").map_err(|_| "OIDC_ISSUER_BASE missing")?;
+        if !base.starts_with("https://")
+            || base.ends_with('/')
+            || base.contains('?')
+            || base.contains('#')
+        {
+            return Err("OIDC_ISSUER_BASE must be canonical HTTPS URL".into());
+        }
+        let key = if let Some(key) = key_override {
+            key
+        } else {
+            let secret = env::var("OIDC_KEY_ENCRYPTION_KEY_HEX")
+                .map_err(|_| "OIDC_KEY_ENCRYPTION_KEY_HEX missing")?;
+            let raw = hex::decode(secret).map_err(|_| "invalid OIDC encryption key")?;
+            let key: [u8; 32] = raw
+                .try_into()
+                .map_err(|_| "OIDC encryption key must contain 32 bytes")?;
+            key
+        };
+        Ok(Self {
+            issuer_base: base,
+            encryption_key: key,
+        })
+    }
+    pub fn issuer(&self, realm: Uuid) -> String {
+        format!("{}/realms/{}", self.issuer_base, realm)
+    }
+}
+impl OidcConfig {
+    pub(crate) fn encrypt_provider_secret(
+        &self,
+        realm: Uuid,
+        provider: Uuid,
+        secret: &str,
+    ) -> Result<Vec<u8>, ApiError> {
+        if secret.is_empty() || secret.len() > 4096 {
+            return Err(invalid("invalid provider secret"));
+        }
+        let cipher = Aes256Gcm::new_from_slice(&self.encryption_key).map_err(|_| key_error())?;
+        let mut nonce = [0u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        let aad = format!("identity-federation-client-secret:v1:{realm}:{provider}");
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                aes_gcm::aead::Payload {
+                    msg: secret.as_bytes(),
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| key_error())?;
+        let mut output = Vec::with_capacity(1 + nonce.len() + ciphertext.len());
+        output.push(1);
+        output.extend_from_slice(&nonce);
+        output.extend_from_slice(&ciphertext);
+        Ok(output)
+    }
+
+    pub(crate) fn decrypt_provider_secret(
+        &self,
+        realm: Uuid,
+        provider: Uuid,
+        encrypted: &[u8],
+    ) -> Result<String, ApiError> {
+        if encrypted.len() < 30 || encrypted.len() > 4125 || encrypted[0] != 1 {
+            return Err(key_error());
+        }
+        let cipher = Aes256Gcm::new_from_slice(&self.encryption_key).map_err(|_| key_error())?;
+        let aad = format!("identity-federation-client-secret:v1:{realm}:{provider}");
+        let plaintext = cipher
+            .decrypt(
+                Nonce::from_slice(&encrypted[1..13]),
+                aes_gcm::aead::Payload {
+                    msg: &encrypted[13..],
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| key_error())?;
+        String::from_utf8(plaintext).map_err(|_| key_error())
+    }
+}
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
+use rand::RngCore;
+fn encrypted_seed(config: &OidcConfig, seed: &[u8]) -> Result<Vec<u8>, ApiError> {
+    let cipher = Aes256Gcm::new_from_slice(&config.encryption_key).map_err(|_| key_error())?;
+    let mut iv = [0u8; 12];
+    rand::rngs::OsRng.fill_bytes(&mut iv);
+    let mut result = iv.to_vec();
+    result.extend(
+        cipher
+            .encrypt(Nonce::from_slice(&iv), seed)
+            .map_err(|_| key_error())?,
+    );
+    Ok(result)
+}
+fn decrypted_seed(config: &OidcConfig, data: &[u8]) -> Result<Vec<u8>, ApiError> {
+    if data.len() < 28 {
+        return Err(key_error());
+    }
+    let cipher = Aes256Gcm::new_from_slice(&config.encryption_key).map_err(|_| key_error())?;
+    let bytes = cipher
+        .decrypt(Nonce::from_slice(&data[..12]), &data[12..])
+        .map_err(|_| key_error())?;
+    Ok(bytes)
+}
+fn key_error() -> ApiError {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "signing key unavailable".into(),
+    )
+}
+fn kid_for(public: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(&Sha256::digest(public)[..12])
+}
+async fn new_rsa_key() -> Result<(Vec<u8>, Vec<u8>), ApiError> {
+    tokio::task::spawn_blocking(|| {
+        let key = openssl::rsa::Rsa::generate(2048).map_err(|_| key_error())?;
+        Ok((
+            key.private_key_to_der().map_err(|_| key_error())?,
+            key.public_key_to_der().map_err(|_| key_error())?,
+        ))
+    })
+    .await
+    .map_err(|_| key_error())?
+}
+pub(super) async fn ensure_key(pool: &PgPool, c: &OidcConfig, realm: Uuid) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    // Serialize initialization and rotation through the owning realm row.
+    let exists = sqlx::query("SELECT id FROM realms WHERE id=$1 FOR UPDATE")
+        .bind(realm)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    if exists.is_none() {
+        return Err((StatusCode::NOT_FOUND, "realm not found".into()));
+    }
+    let active =
+        sqlx::query("SELECT id,encrypted_seed,public_key FROM realm_signing_keys WHERE realm_id=$1 AND state='active' AND algorithm='RS256'")
+            .bind(realm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    if let Some(row) = &active {
+        let private = decrypted_seed(
+            c,
+            &row.try_get::<Vec<u8>, _>("encrypted_seed")
+                .map_err(db_error)?,
+        )?;
+        let key = openssl::rsa::Rsa::private_key_from_der(&private).map_err(|_| key_error())?;
+        if key.public_key_to_der().map_err(|_| key_error())?
+            != row.try_get::<Vec<u8>, _>("public_key").map_err(db_error)?
+        {
+            return Err(key_error());
+        }
+    }
+    if active.is_none() {
+        sqlx::query("UPDATE realm_signing_keys SET state='retiring',publish_until=now()+interval '20 minutes' WHERE realm_id=$1 AND state='active'")
+            .bind(realm).execute(&mut *tx).await.map_err(db_error)?;
+        let (private, public) = new_rsa_key().await?;
+        sqlx::query("INSERT INTO realm_signing_keys(id,realm_id,kid,encrypted_seed,public_key,state,algorithm) VALUES($1,$2,$3,$4,$5,'active','RS256')")
+            .bind(Uuid::new_v4()).bind(realm).bind(kid_for(&public)).bind(encrypted_seed(c,&private)?).bind(public)
+            .execute(&mut *tx).await.map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(())
+}
+pub(super) async fn rotate(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+) -> Result<Json<Value>, ApiError> {
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let found = sqlx::query("SELECT id FROM realms WHERE id=$1 AND enabled FOR UPDATE")
+        .bind(realm)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    if found.is_none() {
+        return Err((StatusCode::NOT_FOUND, "realm not found".into()));
+    }
+    // Keep previously issued 15-minute ID tokens verifiable, with clock-skew margin.
+    sqlx::query("UPDATE realm_signing_keys SET state='retiring',publish_until=now()+interval '20 minutes' WHERE realm_id=$1 AND state='active'").bind(realm).execute(&mut *tx).await.map_err(db_error)?;
+    let (private, public) = new_rsa_key().await?;
+    let kid = kid_for(&public);
+    sqlx::query("INSERT INTO realm_signing_keys(id,realm_id,kid,encrypted_seed,public_key,state,algorithm) VALUES($1,$2,$3,$4,$5,'active','RS256')")
+        .bind(Uuid::new_v4()).bind(realm).bind(&kid).bind(encrypted_seed(&s.oidc,&private)?).bind(public)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(json!({"active_kid":kid,"rollover_seconds":1200})))
+}
+fn now() -> Result<u64, &'static str> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| "invalid clock")
+}
+#[cfg(test)]
+fn sign_jwt(key: &SigningKey, kid: &str, claims: &Value) -> Result<String, &'static str> {
+    let h = json!({"alg":"EdDSA","typ":"JWT","kid":kid});
+    let data = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&h).map_err(|_| "header")?),
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(|_| "claims")?)
+    );
+    let signature = key.sign(data.as_bytes());
+    Ok(format!(
+        "{}.{}",
+        data,
+        URL_SAFE_NO_PAD.encode(signature.to_bytes())
+    ))
+}
+pub(super) struct IdentityClaims<'a> {
+    pub user: Uuid,
+    pub client: &'a str,
+    pub nonce: Option<&'a str>,
+    pub auth_time: u64,
+    pub amr: &'a [String],
+    pub acr: &'a str,
+    pub session_hash: &'a [u8],
+}
+pub(super) async fn id_token(
+    pool: &PgPool,
+    c: &OidcConfig,
+    realm: Uuid,
+    claims: IdentityClaims<'_>,
+    extra: &serde_json::Map<String, serde_json::Value>,
+) -> Result<String, ApiError> {
+    let IdentityClaims {
+        user,
+        client,
+        nonce,
+        auth_time,
+        amr,
+        acr,
+        session_hash,
+    } = claims;
+    let row = sqlx::query(
+        "SELECT kid,encrypted_seed FROM realm_signing_keys WHERE realm_id=$1 AND state='active' AND algorithm='RS256'",
+    )
+    .bind(realm)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(key_error)?;
+    let seed = decrypted_seed(
+        c,
+        &row.try_get::<Vec<u8>, _>("encrypted_seed")
+            .map_err(db_error)?,
+    )?;
+    let t = now().map_err(|_| key_error())?;
+    let mut claims = json!({"iss":c.issuer(realm),"sub":user.to_string(),"aud":client,"iat":t,"exp":t+900,"auth_time":auth_time,"amr":amr,"acr":acr,"sid":rp_logout::sid(session_hash)});
+    if let Some(n) = nonce {
+        claims["nonce"] = json!(n);
+    }
+    if let Some(obj) = claims.as_object_mut() {
+        for (key, value) in extra {
+            if !matches!(
+                key.as_str(),
+                "iss"
+                    | "sub"
+                    | "aud"
+                    | "exp"
+                    | "iat"
+                    | "auth_time"
+                    | "nonce"
+                    | "amr"
+                    | "acr"
+                    | "azp"
+                    | "sid"
+            ) {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    header.kid = Some(row.try_get::<String, _>("kid").map_err(db_error)?);
+    jsonwebtoken::encode(
+        &header,
+        &claims,
+        &jsonwebtoken::EncodingKey::from_rsa_der(&seed),
+    )
+    .map_err(|_| key_error())
+}
+async fn active_realm(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
+    let row = sqlx::query("SELECT id FROM realms WHERE id=$1 AND enabled")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_error)?;
+    if row.is_some() {
+        Ok(())
+    } else {
+        Err((StatusCode::NOT_FOUND, "realm not found".into()))
+    }
+}
+pub(super) async fn discovery(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+) -> Result<Json<Value>, ApiError> {
+    active_realm(&s.pool, realm).await?;
+    let issuer = s.oidc.issuer(realm);
+    let (scopes, claims) = client_scopes::discovery_lists(&s.pool, realm).await?;
+    Ok(Json(json!({
+     "issuer":issuer,
+     "authorization_endpoint":format!("{issuer}/protocol/openid-connect/auth"),
+     "token_endpoint":format!("{issuer}/protocol/openid-connect/token"),
+     "pushed_authorization_request_endpoint":format!("{issuer}/protocol/openid-connect/ext/par/request"),
+     "require_pushed_authorization_requests":false,
+     "device_authorization_endpoint":format!("{issuer}/protocol/openid-connect/auth/device"),
+     "end_session_endpoint":format!("{issuer}/protocol/openid-connect/logout"),
+     "revocation_endpoint":format!("{issuer}/protocol/openid-connect/revoke"),
+     "introspection_endpoint":format!("{issuer}/protocol/openid-connect/token/introspect"),
+     "introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post"],
+     "jwks_uri":format!("{issuer}/protocol/openid-connect/certs"),
+     "userinfo_endpoint":format!("{issuer}/protocol/openid-connect/userinfo"),
+     "response_types_supported":["code"],
+     "grant_types_supported":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange"],
+     "subject_types_supported":["public"],
+     "id_token_signing_alg_values_supported":["RS256"],
+     "scopes_supported":scopes,
+     "token_endpoint_auth_methods_supported":["none","client_secret_basic","client_secret_post"],
+     "code_challenge_methods_supported":["S256"],
+     "dpop_signing_alg_values_supported":["ES256"],
+     "backchannel_authentication_endpoint":format!("{issuer}/protocol/openid-connect/ext/ciba/auth"),
+     "backchannel_token_delivery_modes_supported":["poll"],
+     "backchannel_user_code_parameter_supported":false,
+     "claims_supported":claims,
+     "response_modes_supported":["query"]
+    })))
+}
+pub(super) async fn jwks(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+) -> Result<Json<Value>, ApiError> {
+    active_realm(&s.pool, realm).await?;
+    let rows=sqlx::query("SELECT kid,public_key,algorithm FROM realm_signing_keys WHERE realm_id=$1 AND (state='active' OR (state='retiring' AND publish_until>now())) ORDER BY created_at DESC")
+ .bind(realm).fetch_all(&s.pool).await.map_err(db_error)?;
+    let keys: Result<Vec<Value>, ApiError> = rows.into_iter().map(|r| {
+        let kid: String = r.try_get("kid").map_err(db_error)?;
+        let public: Vec<u8> = r.try_get("public_key").map_err(db_error)?;
+        let algorithm: String = r.try_get("algorithm").map_err(db_error)?;
+        if algorithm == "RS256" {
+            let key = openssl::rsa::Rsa::public_key_from_der(&public).map_err(|_| key_error())?;
+            Ok(json!({"kty":"RSA","alg":"RS256","use":"sig","kid":kid,
+                "n":URL_SAFE_NO_PAD.encode(key.n().to_vec()),"e":URL_SAFE_NO_PAD.encode(key.e().to_vec())}))
+        } else {
+            Ok(json!({"kty":"OKP","crv":"Ed25519","alg":"EdDSA","use":"sig","kid":kid,"x":URL_SAFE_NO_PAD.encode(public)}))
+        }
+    }).collect();
+    Ok(Json(json!({"keys":keys?})))
+}
+pub(super) async fn userinfo(
+    method: axum::http::Method,
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    active_realm(&s.pool, realm).await?;
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| {
+            h.strip_prefix("Bearer ")
+                .or_else(|| h.strip_prefix("DPoP "))
+        })
+        .filter(|x| x.len() == 96)
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
+    let hash = Sha256::digest(token.as_bytes()).to_vec();
+    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.tenant_id,t.client_pk,t.scope FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.enabled JOIN oauth_clients own_client ON own_client.id=t.client_pk AND own_client.realm_id=t.realm_id AND own_client.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now())")
+ .bind(hash).bind(realm).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid_token".into()))?;
+    let bound: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
+    let scheme = headers
+        .get(AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|v| v.starts_with("DPoP "));
+    if bound.is_some() != scheme {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_token".into()));
+    }
+    if bound.is_some() {
+        let proof = dpop::check(
+            &s,
+            realm,
+            &headers,
+            method.as_str(),
+            "userinfo",
+            Some(token),
+        )
+        .await
+        .map_err(|(_, e)| (StatusCode::UNAUTHORIZED, e))?;
+        dpop::require(bound.as_deref(), proof.as_deref())
+            .map_err(|(_, e)| (StatusCode::UNAUTHORIZED, e))?;
+    }
+    let scope: String = row.try_get("scope").map_err(db_error)?;
+    if !scope.split_ascii_whitespace().any(|x| x == "openid") {
+        return Err((StatusCode::FORBIDDEN, "insufficient_scope".into()));
+    }
+    let sub: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+    let client: Uuid = row.try_get("client_pk").map_err(db_error)?;
+    let extra = client_scopes::claims(&s.pool, realm, client, tenant, sub, &scope, false).await?;
+    let mut body = json!({"sub": sub.to_string()});
+    if let Some(obj) = body.as_object_mut() {
+        for (key, value) in extra {
+            if key != "sub" {
+                obj.insert(key, value);
+            }
+        }
+    }
+    Ok(Json(body))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signing_and_public_key_identifier() {
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let kid = kid_for(&key.verifying_key().to_bytes());
+        let jwt = sign_jwt(&key, &kid, &json!({"sub":"test"})).unwrap();
+        assert_eq!(jwt.split('.').count(), 3);
+    }
+    #[test]
+    fn encrypt_round_trip() {
+        let config = OidcConfig {
+            issuer_base: "https://identity.example".into(),
+            encryption_key: [4u8; 32],
+        };
+        let mut cipher = encrypted_seed(&config, &[7u8; 32]).unwrap();
+        assert_eq!(decrypted_seed(&config, &cipher).unwrap(), [7u8; 32]);
+        cipher[12] ^= 1;
+        assert!(decrypted_seed(&config, &cipher).is_err());
+        assert!(decrypted_seed(&config, &[0; 12]).is_err());
+    }
+}

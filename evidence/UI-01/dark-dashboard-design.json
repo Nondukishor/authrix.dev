@@ -1,0 +1,46 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-07",
+  "scope": "Complete the Next.js frontend's Material UI migration and style the buyer dashboard to match the provided dark analytics dashboard reference.",
+  "design": {
+    "dashboard": "Scoped near-black canvas, dark MUI application bar and workspace navigation, charcoal selected states, blue accents, subdued borders, readable light typography, dark cards and SVG charts.",
+    "analytics": "Retained API-backed Users, Applications, APIs, Connections, daily active users, D1/D7 retention, signups, failed logins, and the filterable workspace activity table.",
+    "tailwind": "Removed Tailwind dependency, PostCSS configuration, import, utility class usage, and temporary migration script."
+  },
+  "checks": [
+    {
+      "command": "npm run typecheck:web",
+      "exit_code": 0,
+      "summary": "TypeScript check passed."
+    },
+    {
+      "command": "cd web && npx next build --webpack",
+      "exit_code": 0,
+      "summary": "Optimized Next.js production build passed for all app routes."
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "summary": "17 API/runtime checks, 11 general browser tests, live dashboard browser test, and live HTTPS PKCE login test passed. Two conditional live tests ran in their dedicated suite phases."
+    },
+    {
+      "command": "./scripts/run-identity-docker.sh",
+      "exit_code": 0,
+      "summary": "Rust API and Next.js Docker images built; PostgreSQL, identity API, web, and mail services reported healthy."
+    },
+    {
+      "command": "HTTP checks for /, /dashboard, /health, and /api-backend/health",
+      "exit_code": 0,
+      "summary": "All four endpoints returned HTTP 200."
+    },
+    {
+      "command": "rg -n -i 'tailwind|@theme|@apply|className=' web --glob '!node_modules/**' --glob '!*.map'; rg -n -i 'tailwind' package.json package-lock.json web/package.json",
+      "exit_code": 1,
+      "summary": "No Tailwind utilities, config/runtime references, or className utility markup remain in frontend source and dependency manifests."
+    }
+  ],
+  "visual_review": "Reviewed the rebuilt Docker workspace shell at /dashboard. The local review used an unknown realm and therefore showed the sign-in state; signed-in metrics and chart data were exercised by the live dashboard browser regression.",
+  "remaining": [
+    "OAuth consent, required-action, first-broker-login, device/CIBA approval, and RP-initiated logout remain Rust-rendered; UI-01 is still implemented_unverified."
+  ]
+}

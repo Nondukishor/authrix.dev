@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-07",
+  "environment": "macOS arm64, disposable PostgreSQL 18, local Rust API, Next.js and Playwright Chromium",
+  "checks": {
+    "cargo fmt --all -- --check": "Passed",
+    "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo build -p identity-api --locked": "Passed",
+    "cd web && npm run typecheck": "Passed",
+    "cd web && npx next build --webpack": "Passed; Turbopack's default build could not bind an internal local port in this environment",
+    "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 -u scripts/environment_regression.py --web": "Passed branding authorization, validation, login-config integration, audit attribution, full buyer API regressions, 9 general browser tests, one live dashboard browser test, and one live HTTPS login test; two conditional browser tests skipped"
+  },
+  "implemented": [
+    "Realm-scoped login brand name, welcome message, and primary color stored by migration 0047",
+    "Workspace owner-only read and update API with same-transaction user audit event",
+    "Strict brand text length and six-digit hex validation; no custom HTML, CSS, logo URL, or executable asset field",
+    "Next.js sign-in config reads the authorized realm's branding and applies it to the real login shell and primary action",
+    "Buyer dashboard editor and live preview; button foreground is selected for readable contrast",
+    "Positive, invalid-value, delegated-role denial, foreign-tenant denial, persistence, login-config and audit regression coverage"
+  ],
+  "scope_remaining": "Application and organization branding precedence, custom assets and accessibility audit tooling, verified custom domains, and provider connections remain incomplete. SAAS-01 is still in progress."
+}
