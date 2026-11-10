@@ -140,7 +140,7 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 |---|---|---|
 | Hooks at pre-registration, post-registration, post-login, credentials-exchange, password-reset, post-change-password, send-phone-message | Partial | GAP-HOOKS (2026-11-08): signed HTTPS webhooks per environment for pre-registration, post-registration, post-login (custom claims), post-change-password (covers reset) and credentials-exchange (RFC 8693). Fail closed, per-hook timeout and audit log. See `docs/HOOKS.md`. No send-phone-message (no SMS provider) and no code sandbox |
 | Add custom claims to tokens in post-login | Partial | Protocol mappers (CLIENTS-01) cover static mappings, not code |
-| Forms (progressive profiling, custom prompts mid-login) | Partial | Required actions (FLOWS-01). No form builder |
+| Forms (progressive profiling, custom prompts mid-login) | Partial | Declarative hosted forms shown after sign-in, with a dashboard builder (`forms.rs`, 2026-11-11). No sign-up forms, conditional logic or multi-step flows; answers are not mapped to profile attributes |
 | Marketplace / integrations | Missing | P3 |
 | Actions library / versioning / logs | Partial | Per-hook delivery log (`GET …/hooks/{id}/deliveries`). No library or versioning |
 
@@ -221,7 +221,7 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 26. Push MFA app, Duo.
 27. Access Control edge rules (IP/geo/ASN, monitor mode).
 28. MRRT, Google One Tap, anonymous sessions, Cross App Access (ID-JAG).
-29. Forms builder, marketplace and integrations catalog.
+29. Forms conditional logic and sign-up forms, marketplace and integrations catalog.
 30. JWE-encrypted ID tokens, an in-app production readiness check, and a custom error page.
 
 ### Open items still in TASKS.md

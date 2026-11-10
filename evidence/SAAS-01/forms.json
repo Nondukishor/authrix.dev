@@ -1,0 +1,48 @@
+{
+  "date": "2026-11-11",
+  "scope": "Buyer dashboard Actions > Forms: hosted, declarative sign-in forms (owner management API, sign-in gate step, dashboard builder).",
+  "implemented": [
+    "Migration 0071: realm_forms (versioned field schema per environment) and user_form_responses (one current answer per user and form).",
+    "Owner API under /realms/{realm}/buyer-api/forms: list, create, update, delete and responses; requires browser session, request Origin, admin:authentication:manage and the caller's tenant; mutations audited.",
+    "Sign-in gate: an enabled, unanswered form adds COMPLETE_FORM as the last required action, so authorize, code exchange and refresh are refused until it is answered on the hosted page.",
+    "Field types text, email, phone, number, date, select and checkbox; answers validated server-side and stored under declared keys only; owner-supplied text HTML-escaped.",
+    "Changing fields increases the form version and asks users again; renaming does not. A page rendered for an older version cannot answer the current one.",
+    "Workspace operators are not asked, so an owner can always edit or turn off a form.",
+    "Dashboard Forms page replaces the Planned placeholder: builder dialog with field editor, on/off switch, responses table, delete."
+  ],
+  "verification": [
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked",
+      "result": "passed; 101 tests including forms schema, answer validation, HTML escaping and gate ordering"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --forms --port <free>",
+      "result": "passed against a disposable database with 71 migrations; checks in evidence/SAAS-01/forms/forms-runtime.json (management authorization and schema negatives; gate, Origin/CSRF/action-binding and invalid-answer negatives; versions; tenant isolation; audit without answer values)"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --flows --port <free>",
+      "result": "passed; existing required-action, recovery, onboarding and first-broker-login suites unaffected"
+    },
+    {
+      "command": "pnpm typecheck && pnpm lint (apps/dashboard)",
+      "result": "passed"
+    },
+    {
+      "command": "WEB_TEST_PORT=<free> pnpm exec playwright test e2e/ui.spec.mjs -g 'owner dashboard reads scoped'",
+      "result": "passed; mocked-API browser flow covers empty state, client-side duplicate-key rejection, create payload, turn on, edit to version 2, responses table and delete"
+    },
+    {
+      "command": "docker compose build identity-saas dashboard && docker compose up -d identity-saas dashboard",
+      "result": "passed; services healthy, 71 migrations applied, realm_forms and user_form_responses present, unauthenticated forms API returns 401, Forms dashboard route returns 200"
+    }
+  ],
+  "known_limits": [
+    "cargo clippy -D warnings fails on scim.rs fetch (too many arguments); not introduced by this change.",
+    "Full Playwright suite was not rerun; only the changed owner-dashboard test.",
+    "Forms run at sign-in only (after authentication, before tokens); there is no sign-up-time form, conditional logic, hidden field or multi-step flow.",
+    "Enabling a form or changing its fields also blocks refresh and device/CIBA grants for users who have not answered until they sign in interactively.",
+    "Answers are stored per form, not copied into user profile attributes (GAP-USER-META is still open) and not added to tokens.",
+    "The hosted form page is Rust-rendered like the other required-action pages (UI-01 migration pending).",
+    "The versioned action library remains planned."
+  ]
+}
