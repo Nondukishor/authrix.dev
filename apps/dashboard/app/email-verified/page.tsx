@@ -18,8 +18,8 @@ export default async function EmailVerifiedPage({ searchParams }: Props) {
   const buyerMode = query.mode !== "browser";
   const returnTo = typeof query.return_to === "string" ? query.return_to : "";
   const loginHref = buyerMode
-    ? "/buyer-login"
-    : `/browser/login?${new URLSearchParams({ return_to: returnTo })}`;
+    ? "/login"
+    : `/login?${new URLSearchParams({ return_to: returnTo })}`;
 
   return (
     <Box component="main" sx={{ minHeight: "100vh", bgcolor: "background.default", display: "grid", placeItems: "center", p: 2 }}>

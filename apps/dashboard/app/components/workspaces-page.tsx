@@ -180,7 +180,7 @@ export function WorkspacesPage({ workspaceId }: { workspaceId?: string }) {
         </Typography>
       </Box>
       {loading ? <Box role="status" sx={{ display: "flex", alignItems: "center", gap: 1.5, color: identityColors.muted }}><CircularProgress size={20} />{tx("Loading your workspaces…")}</Box> : null}
-      {error ? <Alert severity="error" role="alert" action={<Button color="inherit" component={Link} href="/buyer-login">{tx("Sign in")}</Button>}>{tx(error)}</Alert> : null}
+      {error ? <Alert severity="error" role="alert" action={<Button color="inherit" component={Link} href="/login">{tx("Sign in")}</Button>}>{tx(error)}</Alert> : null}
       {!workspaceId && data?.workspaces.length === 0 ? <Alert severity="info" action={<Button component={Link} href={landingUrl("/pricing")} color="inherit" startIcon={<AddRounded />}>{tx("Create workspace")}</Button>}>{tx("No workspaces are available for this account yet. Choose a plan to create one.")}</Alert> : null}
       {!workspaceId && data && data.workspaces.length > 0 ? <Box component="section" aria-label={tx("Available workspaces")} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 2 }}>
         {data.workspaces.map(workspace => <Card key={workspace.id} variant="outlined" sx={{ bgcolor: identityColors.paper, color: identityColors.ink, borderColor: identityColors.border, transition: "border-color 160ms, transform 160ms", "&:hover": { borderColor: identityColors.primary, transform: "translateY(-2px)" } }}>

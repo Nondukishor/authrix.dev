@@ -1,0 +1,35 @@
+{
+  "task": "UI-01",
+  "change": "Moved the pricing grid's four-column layout to the large breakpoint so all four plans fit on one row at a 1280px desktop viewport while retaining two columns on tablets and one column on mobile.",
+  "environment": {
+    "os": "macOS",
+    "node": "v22.23.2",
+    "pnpm": "11.5.2",
+    "browser": "Playwright Chromium"
+  },
+  "checks": [
+    {
+      "command": "LANDING_TEST_PORT=3007 pnpm --filter @identity/landing exec playwright test e2e/landing.spec.mjs",
+      "result": "passed: 7 tests; pricing regression verified four computed desktop grid columns and four horizontally ordered plan cards at 1280px; existing mobile coverage passed"
+    },
+    {
+      "command": "pnpm --filter @identity/landing run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm --filter @identity/landing exec eslint app/pricing/page.tsx e2e/landing.spec.mjs",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm exec prettier --check apps/landing/app/pricing/page.tsx apps/landing/e2e/landing.spec.mjs",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "limits": [
+    "Pricing values and MAU amounts remain proposals and are not billable or enforced."
+  ]
+}

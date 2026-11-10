@@ -1,0 +1,43 @@
+{
+  "task": "UI-01",
+  "change": "Refreshed the pricing hero and featured Essentials card; made the global Sign up and plan CTA text/background colors explicit and added an automated WCAG AA contrast assertion for all five CTAs.",
+  "environment": {
+    "os": "macOS",
+    "node": "v22.23.2",
+    "pnpm": "11.5.2",
+    "browser": "Playwright Chromium"
+  },
+  "checks": [
+    {
+      "command": "LANDING_TEST_PORT=3006 pnpm --filter @identity/landing exec playwright test e2e/landing.spec.mjs",
+      "result": "passed: 7 tests including mobile and desktop pricing routes in English and Bengali"
+    },
+    {
+      "command": "pnpm --filter @identity/landing --filter @identity/ui run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm --filter @identity/landing exec eslint app/pricing/page.tsx app/components/site-chrome.tsx e2e/landing.spec.mjs && pnpm --filter @identity/ui exec eslint src/components/pricing-card.tsx",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm exec prettier --check apps/landing/app/pricing/page.tsx apps/landing/app/components/site-chrome.tsx packages/ui/src/components/pricing-card.tsx apps/landing/e2e/landing.spec.mjs",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "contrast": {
+    "acceptance": "All five pricing and signup CTAs render with foreground/background contrast of at least 4.5:1.",
+    "signup_button_colors": {
+      "foreground": "#102B20",
+      "background": "#ADEBC7",
+      "ratio": 9.5
+    }
+  },
+  "limits": [
+    "Prices and MAU values remain proposed and non-billable; existing page disclosure is unchanged."
+  ]
+}

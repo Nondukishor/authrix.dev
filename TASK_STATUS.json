@@ -566,7 +566,9 @@
         "evidence/UI-01/profile-avatar-desktop-navigation.json",
         "evidence/UI-01/shared-green-theme.json",
         "evidence/UI-01/sidebar-collapse.json",
-        "evidence/UI-01/sidebar-top-alignment.json"
+        "evidence/UI-01/sidebar-top-alignment.json",
+        "evidence/UI-01/pricing-page-contrast-refresh.json",
+        "evidence/UI-01/pricing-four-column-desktop.json"
       ],
       "known_limits": [
         "The full npm test console integration suite did not run because its fixed port 8080 was already served by the running Docker Compose API.",
@@ -627,7 +629,8 @@
         "evidence/SAAS-01/workspace-creation-dialog.json",
         "evidence/SAAS-01/workspace-environment-hierarchy.json",
         "evidence/SAAS-01/email-verification-success.json",
-        "evidence/SAAS-01/actions-console.json"
+        "evidence/SAAS-01/actions-console.json",
+        "evidence/SAAS-01/unified-login-page.json"
       ],
       "known_limits": [
         "Local Stalwart SMTP delivery is verified with authenticated TLS and a pinned development CA. Public recipient receipt and domain/DNS-backed delivery remain unverified.",

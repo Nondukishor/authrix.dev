@@ -38,43 +38,94 @@ export function PricingCard({
         flexDirection: "column",
         overflow: "visible",
         borderRadius: 3,
-        borderColor: plan.featured ? "secondary.main" : "divider",
+        borderColor: plan.featured ? identityColors.secondary : "divider",
         borderWidth: plan.featured ? 2 : 1,
+        bgcolor: plan.featured ? identityColors.forest : "background.paper",
+        backgroundImage: plan.featured ? identityColors.environmentGradient : "none",
+        color: plan.featured ? identityColors.paper : identityColors.ink,
         boxShadow: plan.featured ? identityColors.shadowFeatured : undefined,
         mt: plan.featured ? 1 : 0,
+        transition: "transform 160ms ease, box-shadow 160ms ease",
+        "&:hover": {
+          transform: "translateY(-3px)",
+          boxShadow: plan.featured ? identityColors.shadowRaised : identityColors.shadowCard,
+        },
       }}
     >
       {plan.featured ? (
         <Chip
           label={featuredLabel}
-          color="secondary"
-          sx={{ position: "absolute", top: -15, left: 20, color: identityColors.ink }}
+          sx={{
+            position: "absolute",
+            top: -15,
+            left: 20,
+            bgcolor: identityColors.secondary,
+            color: identityColors.ink,
+          }}
         />
       ) : null}
       <CardContent sx={{ p: 3, flex: 1 }}>
-        <Typography variant="body2" color="secondary.dark" sx={{ fontWeight: 700 }}>
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 700, color: plan.featured ? identityColors.mint : "secondary.dark" }}
+        >
           {plan.audience}
         </Typography>
-        <Typography id={titleId} component="h3" variant="h3" sx={{ mt: 1.5, fontSize: "1.55rem" }}>
+        <Typography
+          id={titleId}
+          component="h3"
+          variant="h3"
+          sx={{
+            mt: 1.5,
+            fontSize: "1.55rem",
+            color: plan.featured ? identityColors.paper : identityColors.ink,
+          }}
+        >
           {plan.name}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1, minHeight: 48 }}>
+        <Typography
+          variant="body2"
+          sx={{
+            mt: 1,
+            minHeight: 48,
+            color: plan.featured ? identityColors.onDark : "text.secondary",
+          }}
+        >
           {plan.description}
         </Typography>
-        <Box sx={{ my: 2.5, pt: 2, borderTop: 1, borderColor: "divider" }}>
-          <Typography variant="h3" component="p" sx={{ fontSize: "2rem" }}>
+        <Box
+          sx={{
+            my: 2.5,
+            pt: 2,
+            borderTop: 1,
+            borderColor: plan.featured ? identityColors.onDarkDivider : "divider",
+          }}
+        >
+          <Typography
+            variant="h3"
+            component="p"
+            sx={{ fontSize: "2rem", color: plan.featured ? identityColors.paper : identityColors.ink }}
+          >
             {plan.price}
             {plan.period ? (
               <Box
                 component="span"
-                sx={{ ml: 0.75, color: "text.secondary", fontSize: ".82rem", fontWeight: 500 }}
+                sx={{
+                  ml: 0.75,
+                  color: plan.featured ? identityColors.onDarkMuted : "text.secondary",
+                  fontSize: ".82rem",
+                  fontWeight: 500,
+                }}
               >
                 {plan.period}
               </Box>
             ) : null}
           </Typography>
           {plan.note ? (
-            <Typography variant="overline" color="text.secondary">
+            <Typography
+              variant="overline"
+              sx={{ color: plan.featured ? identityColors.onDarkMuted : "text.secondary" }}
+            >
               {plan.note}
             </Typography>
           ) : null}
@@ -84,8 +135,17 @@ export function PricingCard({
           >
             {plan.features.map((feature) => (
               <Box component="li" key={feature} sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
-                <CheckRounded color="success" fontSize="small" sx={{ mt: 0.2 }} aria-hidden="true" />
-                <Typography variant="body2">{feature}</Typography>
+                <CheckRounded
+                  fontSize="small"
+                  sx={{ mt: 0.2, color: plan.featured ? identityColors.mint : identityColors.success }}
+                  aria-hidden="true"
+                />
+                <Typography
+                  variant="body2"
+                  sx={{ color: plan.featured ? identityColors.onDark : identityColors.ink }}
+                >
+                  {feature}
+                </Typography>
               </Box>
             ))}
           </Box>
@@ -96,7 +156,18 @@ export function PricingCard({
           href={ctaHref}
           fullWidth
           variant={plan.featured ? "contained" : "outlined"}
-          color={plan.featured ? "primary" : "inherit"}
+          color={plan.featured ? "secondary" : "inherit"}
+          sx={{
+            minHeight: 44,
+            fontWeight: 650,
+            color: plan.featured ? identityColors.ink : identityColors.ink,
+            borderColor: plan.featured ? identityColors.secondary : identityColors.border,
+            bgcolor: plan.featured ? identityColors.secondary : "transparent",
+            "&:hover": {
+              bgcolor: plan.featured ? identityColors.mint : identityColors.hover,
+              borderColor: plan.featured ? identityColors.mint : identityColors.primary,
+            },
+          }}
         >
           {ctaLabel}
         </Button>

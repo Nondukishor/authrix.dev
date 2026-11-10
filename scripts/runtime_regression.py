@@ -40,12 +40,14 @@ def main():
     parser.add_argument('--email-mfa', action='store_true')
     parser.add_argument('--scim', action='store_true')
     parser.add_argument('--ext', action='store_true')
+    parser.add_argument('--forms', action='store_true')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     os.environ['IDENTITY_TEST_ORIGIN']=f'http://127.0.0.1:{args.port}'
     os.environ['BROWSER_ORIGIN']=test_origin
     if args.saml: OUT=ROOT/'evidence/SAML-01'
     if args.flows: OUT=ROOT/'evidence/FLOWS-01'
+    if args.forms: OUT=ROOT/'evidence/SAAS-01/forms'
     if args.console: OUT=ROOT/'evidence/ADMIN-01'
     if args.ldap: OUT=ROOT/'evidence/LDAP-01'
     if args.kerberos: OUT=ROOT/'evidence/KERB-01'
@@ -147,7 +149,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms) and iteration == 1:
 
                     if args.ext:scripts=["scripts/ext_regression.py","scripts/advanced_ext_regression.py"]
                     elif args.console:scripts=[["node_modules/.bin/playwright","test"]]
@@ -157,6 +159,7 @@ def main():
                     elif args.recovery_codes:scripts=["scripts/recovery_codes_regression.py"]
                     elif args.email_mfa:scripts=["scripts/email_mfa_regression.py"]
                     elif args.flows:scripts=["scripts/flows_regression.py"]
+                    elif args.forms:scripts=["scripts/forms_regression.py"]
                     elif args.saml:scripts=["scripts/saml_regression.py"]
                     elif args.kerberos:scripts=["scripts/kerberos_regression.py"]
                     elif args.ldap:scripts=["scripts/ldap_regression.py"]

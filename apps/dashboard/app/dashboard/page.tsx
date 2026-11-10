@@ -24,7 +24,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           <Typography component="h1" variant="h2" sx={{ mt: 1.5 }}>{tx("Choose your workspace")}</Typography>
           <Typography color="text.secondary" sx={{ mt: 1.5 }}>
             {tx("Sign in to see the workspaces available to your account, or start a new workspace.")}</Typography>
-          <Button variant="contained" fullWidth sx={{ mt: 3 }} href="/buyer-login">
+          <Button variant="contained" fullWidth sx={{ mt: 3 }} href="/login">
             {tx("Sign in and choose a workspace")}</Button>
           <Button variant="outlined" fullWidth sx={{ mt: 1.5 }} href={landingUrl("/pricing")}>
             {tx("View plans")}</Button>

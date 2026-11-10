@@ -5,6 +5,7 @@ function isNextPage(pathname: string, method: string): boolean {
   if (
     pathname === "/tenant-setup" ||
     pathname === "/signup/owner" ||
+    pathname === "/login" ||
     pathname === "/buyer-login" ||
     pathname === "/workspaces" ||
     pathname === "/dashboard" ||

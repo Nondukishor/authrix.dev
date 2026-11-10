@@ -12,12 +12,14 @@ use rand::{RngCore, rngs::OsRng};
 
 pub(crate) const LOA2: &str = "urn:identity:loa:2";
 /// Execution order, following Keycloak's default required-action priorities.
-const ORDER: [&str; 5] = [
+/// Hosted forms come last: they collect details, they are not an authentication step.
+const ORDER: [&str; 6] = [
     "TERMS_AND_CONDITIONS",
     "UPDATE_PASSWORD",
     "CONFIGURE_TOTP",
     "UPDATE_PROFILE",
     "VERIFY_EMAIL",
+    forms::ACTION,
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -193,6 +195,7 @@ struct UserState {
     totp: bool,
     terms_accepted: bool,
     has_role: bool,
+    form_pending: bool,
     stored: Vec<String>,
 }
 fn evaluate(p: &Policy, u: &UserState, acr: &str) -> Gate {
@@ -213,6 +216,9 @@ fn evaluate(p: &Policy, u: &UserState, acr: &str) -> Gate {
     if p.terms_required && !u.terms_accepted {
         need.push("TERMS_AND_CONDITIONS");
     }
+    if u.form_pending {
+        need.push(forms::ACTION);
+    }
     let ordered: Vec<&'static str> = ORDER.into_iter().filter(|a| need.contains(a)).collect();
     if ordered.is_empty() {
         Gate::Open
@@ -230,8 +236,8 @@ pub(crate) async fn gate(
 ) -> Result<Gate, ApiError> {
     let p = policy(pool, realm).await?;
     let roles: &[Uuid] = if p.otp == "role" { &p.otp_roles } else { &[] };
-    let r = sqlx::query("SELECT u.email IS NOT NULL AS has_email,u.email_verified,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp,EXISTS(SELECT 1 FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.action='TERMS_AND_CONDITIONS' AND a.completed_at IS NOT NULL) AS terms_accepted,ARRAY(SELECT a.action::text FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.completed_at IS NULL) AS stored,EXISTS(SELECT 1 FROM unnest($3::uuid[]) AS r(id) WHERE user_has_role(u.tenant_id,u.id,r.id)) AS has_role FROM users u WHERE u.tenant_id=$1 AND u.id=$2 AND u.enabled")
-        .bind(tenant).bind(user).bind(roles).fetch_optional(pool).await.map_err(db_error)?
+    let r = sqlx::query(&format!("SELECT u.email IS NOT NULL AS has_email,u.email_verified,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp,EXISTS(SELECT 1 FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.action='TERMS_AND_CONDITIONS' AND a.completed_at IS NOT NULL) AS terms_accepted,ARRAY(SELECT a.action::text FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.completed_at IS NULL) AS stored,EXISTS(SELECT 1 FROM unnest($3::uuid[]) AS r(id) WHERE user_has_role(u.tenant_id,u.id,r.id)) AS has_role,EXISTS(SELECT 1 FROM realm_forms f WHERE f.tenant_id=u.tenant_id AND f.realm_id=$4 AND {}) AS form_pending FROM users u WHERE u.tenant_id=$1 AND u.id=$2 AND u.enabled", forms::UNANSWERED))
+        .bind(tenant).bind(user).bind(roles).bind(realm).fetch_optional(pool).await.map_err(db_error)?
         .ok_or((StatusCode::UNAUTHORIZED, "login_required".into()))?;
     let state = UserState {
         has_email: r.try_get("has_email").map_err(db_error)?,
@@ -239,6 +245,7 @@ pub(crate) async fn gate(
         totp: r.try_get("totp").map_err(db_error)?,
         terms_accepted: r.try_get("terms_accepted").map_err(db_error)?,
         has_role: r.try_get("has_role").map_err(db_error)?,
+        form_pending: r.try_get("form_pending").map_err(db_error)?,
         stored: r.try_get("stored").map_err(db_error)?,
     };
     Ok(evaluate(&p, &state, acr))
@@ -411,7 +418,16 @@ pub(crate) async fn actions_page(
         Gate::StepUp => return Ok(Redirect::to(&step_up_url(&q.return_to)).into_response()),
         Gate::Actions(list) => list[0],
     };
+    let mut form_name = None;
     let body = match action {
+        forms::ACTION => {
+            let Some(form) = forms::pending(&s.pool, c.tenant, c.realm, c.user).await? else {
+                return Ok(actions_redirect(&q.return_to).into_response());
+            };
+            let body = forms::render(&form);
+            form_name = Some(form.name);
+            body
+        }
         "UPDATE_PASSWORD" => {
             if directory_managed(&s.pool, c.tenant, c.user).await? {
                 return Ok((
@@ -477,6 +493,7 @@ pub(crate) async fn actions_page(
         "CONFIGURE_TOTP" => "Set up two-factor authentication",
         "UPDATE_PROFILE" => "Update profile",
         "VERIFY_EMAIL" => "Verify your email",
+        forms::ACTION => form_name.as_deref().unwrap_or("Additional information"),
         _ => "Terms and conditions",
     };
     Ok(page(
@@ -524,6 +541,9 @@ pub(crate) struct ActionForm {
     first_name: Option<String>,
     last_name: Option<String>,
     decision: Option<String>,
+    /// Hosted-form inputs (`form_id`, `form_version`, `f_<key>`); read only by `forms`.
+    #[serde(flatten)]
+    extra: std::collections::HashMap<String, String>,
 }
 pub(crate) async fn actions_post(
     State(s): State<Shared>,
@@ -666,6 +686,24 @@ pub(crate) async fn actions_post(
             }
             _ => return Err(invalid("invalid decision")),
         },
+        forms::ACTION => {
+            let Some(form) = forms::pending(&s.pool, c.tenant, c.realm, c.user).await? else {
+                return Ok(next);
+            };
+            // The page was rendered from another form or version: show the current one.
+            if f.extra.get("form_id") != Some(&form.id.to_string())
+                || f.extra.get("form_version") != Some(&form.version.to_string())
+            {
+                return Ok(next);
+            }
+            let answers = forms::answers(&form.fields, &f.extra).map_err(|label| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("\"{label}\" is missing or not valid"),
+                )
+            })?;
+            forms::submit(&mut tx, c.tenant, c.user, &form, answers).await?;
+        }
         _ => return Err(invalid("unsupported action")),
     }
     complete(&mut tx, c.tenant, c.user, &f.action).await?;
@@ -706,6 +744,7 @@ mod tests {
             totp: false,
             terms_accepted: true,
             has_role: false,
+            form_pending: false,
             stored: Vec::new(),
         }
     }
@@ -775,6 +814,18 @@ mod tests {
                 "UPDATE_PROFILE",
                 "VERIFY_EMAIL"
             ])
+        );
+    }
+    #[test]
+    fn flows_pending_form_is_the_last_action() {
+        let u = UserState {
+            form_pending: true,
+            stored: vec!["UPDATE_PROFILE".into()],
+            ..state()
+        };
+        assert_eq!(
+            evaluate(&Policy::default(), &u, LOA2),
+            Gate::Actions(vec!["UPDATE_PROFILE", forms::ACTION])
         );
     }
     #[test]

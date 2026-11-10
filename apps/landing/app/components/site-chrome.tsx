@@ -1,6 +1,7 @@
 import { getText } from "@identity/i18n/server";
 import { SiteFooter } from "@identity/ui/components/site-footer";
 import { SiteHeader } from "@identity/ui/components/site-header";
+import { identityColors } from "@identity/ui/tokens";
 import { dashboardUrl } from "@identity/ui/utils/urls";
 import { Button } from "@mui/material";
 import type { ReactNode } from "react";
@@ -20,10 +21,22 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
         ]}
         actions={
           <>
-            <Button href={dashboardUrl("/buyer-login")} color="inherit">
+            <Button href={dashboardUrl("/login")} color="inherit">
               {tx("Log in")}
             </Button>
-            <Button href="/pricing" variant="contained">
+            <Button
+              href="/pricing"
+              variant="contained"
+              color="secondary"
+              sx={{
+                minHeight: 44,
+                px: 2.5,
+                fontWeight: 700,
+                color: identityColors.ink,
+                bgcolor: identityColors.secondary,
+                "&:hover": { bgcolor: identityColors.mint },
+              }}
+            >
               {tx("Sign up")}
             </Button>
           </>
@@ -31,7 +44,9 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
       />
       {children}
       <SiteFooter
-        note={tx("Authentication and access management for applications, organizations, and customer-facing products.")}
+        note={tx(
+          "Authentication and access management for applications, organizations, and customer-facing products.",
+        )}
         groups={[
           {
             title: tx("Product"),
@@ -53,7 +68,7 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
             title: tx("Get started"),
             links: [
               { label: tx("Create a workspace"), href: "/pricing" },
-              { label: tx("Sign in"), href: dashboardUrl("/buyer-login") },
+              { label: tx("Sign in"), href: dashboardUrl("/login") },
             ],
           },
         ]}

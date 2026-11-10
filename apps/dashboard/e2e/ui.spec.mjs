@@ -276,13 +276,21 @@ test('existing buyers sign in with email and password', async ({ page }) => {
     await route.fulfill({ status: 401, contentType: 'text/plain', body: 'invalid credentials' });
   });
   await page.goto('/buyer-login');
+  await expect(page).toHaveURL('/login');
   await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
   await page.getByLabel('Work email').fill('buyer@example.test');
-  await page.getByLabel('Password').fill('Buyer-password-fixture-123!');
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill('Buyer-password-fixture-123!');
   await page.getByRole('button', { name: 'Sign in and choose workspace' }).click();
   await expect(page.getByText('invalid credentials', { exact: true })).toBeVisible();
   expect(new URLSearchParams(submitted).get('email')).toBe('buyer@example.test');
   expect(new URLSearchParams(submitted).get('password')).toBe('Buyer-password-fixture-123!');
+});
+
+test('realm sign-in entry uses the unified page and retains its return target', async ({ page }) => {
+  const returnTo = '/realms/11111111-2222-4333-8444-555555555555/console/account';
+  await page.goto(`/browser/login?return_to=${encodeURIComponent(returnTo)}`);
+  await expect(page).toHaveURL(`/login?return_to=${encodeURIComponent(returnTo)}`);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
 test('buyers create project workspaces then add and enter environments', async ({ page }) => {
@@ -374,7 +382,7 @@ test('a refused session refresh leaves the user signed out', async ({ page }) =>
   });
   await page.goto('/workspaces');
   await expect(page.getByRole('alert').filter({ hasText: 'Sign in required.' })).toBeVisible();
-  await expect(page.getByRole('alert').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/buyer-login');
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   expect(refreshes).toBe(1);
 });
 
@@ -433,7 +441,7 @@ test('owner signup creates a workspace through the onboarding API and requires e
   await expect(page).not.toHaveURL(/Demo%20Owner|demo-owner|Example%20Workspace|NotARealPassword/);
   await expect(page.getByRole('link', { name: 'Continue to sign in' })).toHaveAttribute(
     'href',
-    new RegExp(`/browser/login\\?return_to=.*${realm}`),
+    new RegExp(`/login\\?return_to=.*${realm}`),
   );
 });
 
@@ -442,7 +450,7 @@ test('email verification completion gives workspace owners an explicit sign-in a
 
   await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('Your email address is verified');
-  await expect(page.getByRole('link', { name: 'Log in to your workspace' })).toHaveAttribute('href', '/buyer-login');
+  await expect(page.getByRole('link', { name: 'Log in to your workspace' })).toHaveAttribute('href', '/login');
 });
 
 test('email verification completion keeps a validated application sign-in return target', async ({ page }) => {
@@ -452,7 +460,7 @@ test('email verification completion keeps a validated application sign-in return
   await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Continue to sign in' })).toHaveAttribute(
     'href',
-    `/browser/login?return_to=${encodeURIComponent(returnTo)}`,
+    `/login?return_to=${encodeURIComponent(returnTo)}`,
   );
 });
 
@@ -523,6 +531,29 @@ test('owner dashboard reads scoped organization and user data from the identity 
     }
     if (request.method() === 'DELETE') {
       managedHooks = managedHooks.filter(hook => hook.id !== id);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
+  let managedForms = [];
+  const formRequests = [];
+  await page.route('**/api-backend/realms/*/buyer-api/forms**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/forms')[1] || '';
+    if (request.method() !== 'GET') formRequests.push({ method: request.method(), body: request.postDataJSON() });
+    if (!path && request.method() === 'GET') return route.fulfill({ json: managedForms });
+    if (!path && request.method() === 'POST') {
+      managedForms = [{ id: 'form-one', ...request.postDataJSON(), version: 1, enabled: false, responses: 0, created_at: '2026-11-10T00:00:00Z', updated_at: '2026-11-10T00:00:00Z' }];
+      return route.fulfill({ status: 201, json: managedForms[0] });
+    }
+    if (path.endsWith('/responses')) return route.fulfill({ json: [{ user_id: 'user-one', username: 'jordan', form_version: 2, answers: { job_title: 'Engineer', terms: true }, submitted_at: '2026-11-10T01:00:00Z' }] });
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON();
+      managedForms = managedForms.map(form => ({ ...form, ...body, version: form.version + (body.fields ? 1 : 0) }));
+      return route.fulfill({ json: managedForms[0] });
+    }
+    if (request.method() === 'DELETE') {
+      managedForms = [];
       return route.fulfill({ status: 204, body: '' });
     }
     return route.fulfill({ status: 404, body: 'not found' });
@@ -879,7 +910,7 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await expect(page.getByText('Customer Portal / Stage', { exact: true })).toBeVisible();
   await page.goto(`/dashboard?realm=${realm}&section=actions`);
   await expect(page.getByRole('heading', { name: 'Signed webhook triggers' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Actions submenu' }).getByText('Planned')).toHaveCount(2);
+  await expect(page.getByRole('group', { name: 'Actions submenu' }).getByText('Planned')).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'No webhook triggers configured' })).toBeVisible();
   await page.getByRole('button', { name: 'Add first trigger' }).click();
   await page.getByRole('combobox', { name: 'Trigger' }).click();
@@ -909,6 +940,60 @@ test('owner dashboard reads scoped organization and user data from the identity 
   const deleteDialog = page.getByRole('dialog', { name: 'Delete webhook trigger?' });
   await deleteDialog.getByRole('button', { name: 'Delete trigger' }).click();
   await expect(page.getByRole('heading', { name: 'No webhook triggers configured' })).toBeVisible();
+  await page.goto(`/dashboard?realm=${realm}&section=action-forms`);
+  await expect(page.getByRole('heading', { name: 'Hosted sign-in forms' })).toBeVisible();
+  await expect(page.getByText('Planned — not yet available')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create first form' }).click();
+  const formDialog = page.getByRole('dialog', { name: 'Create form' });
+  await formDialog.getByLabel('Form name').fill('Profile details');
+  await formDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(formDialog).toBeVisible();
+  await formDialog.getByRole('group', { name: 'Field 1' }).getByLabel('Label').fill('Job title');
+  await expect(formDialog.getByRole('group', { name: 'Field 1' }).getByLabel('Key')).toHaveValue('job_title');
+  await formDialog.getByRole('button', { name: 'Add field' }).click();
+  const secondField = formDialog.getByRole('group', { name: 'Field 2' });
+  await secondField.getByLabel('Label').fill('Team');
+  await secondField.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Select' }).click();
+  await secondField.getByLabel('Key').fill('job_title');
+  await secondField.getByLabel('Options (one per line)').fill('Sales\nEngineering');
+  await formDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(formDialog.getByRole('alert')).toHaveText('Each field needs its own key.');
+  await secondField.getByLabel('Key').fill('team');
+  await secondField.getByLabel('Required').check();
+  await formDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Form created. Turn it on when it is ready for users.');
+  expect(formRequests.at(-1)).toEqual({ method: 'POST', body: { name: 'Profile details', description: '', fields: [
+    { key: 'job_title', label: 'Job title', type: 'text', required: false },
+    { key: 'team', label: 'Team', type: 'select', required: true, options: ['Sales', 'Engineering'] },
+  ] } });
+  const formCard = page.getByRole('article', { name: 'Profile details' });
+  await expect(formCard).toContainText('Version 1');
+  await formCard.getByRole('switch', { name: 'Turn on Profile details' }).click();
+  await expect(page.getByRole('status')).toHaveText('Form turned on. Users are asked at their next sign-in.');
+  expect(formRequests.at(-1)).toEqual({ method: 'PATCH', body: { enabled: true } });
+  await formCard.getByRole('button', { name: 'Edit' }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit form' });
+  await expect(editDialog.getByText('Changing its fields asks every user again')).toBeVisible();
+  await editDialog.getByRole('button', { name: 'Remove: Field 2' }).click();
+  await editDialog.getByRole('button', { name: 'Add field' }).click();
+  await editDialog.getByRole('group', { name: 'Field 2' }).getByLabel('Label').fill('I accept the terms');
+  await editDialog.getByRole('group', { name: 'Field 2' }).getByLabel('Key').fill('terms');
+  await editDialog.getByRole('group', { name: 'Field 2' }).getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Checkbox' }).click();
+  await editDialog.getByLabel('Must be ticked to continue').check();
+  await editDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Form saved.');
+  await expect(formCard).toContainText('Version 2');
+  await expect(formCard).toContainText('Job title, I accept the terms *');
+  await formCard.getByRole('button', { name: 'Responses' }).click();
+  const answers = page.getByRole('region', { name: 'Responses: Profile details' });
+  await expect(answers.getByRole('row').nth(1)).toContainText('jordan');
+  await expect(answers.getByRole('row').nth(1)).toContainText('Engineer');
+  await expect(answers.getByRole('row').nth(1)).toContainText('Yes');
+  await formCard.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete form?' }).getByRole('button', { name: 'Delete form' }).click();
+  await expect(page.getByRole('heading', { name: 'No forms yet' })).toBeVisible();
   await page.goto(`/dashboard?realm=${realm}&section=settings`);
   await expect(page.getByRole('heading', { name: 'Workspace environments', level: 1 })).toBeVisible();
   await expect(page.getByText('Current environment: Development')).toBeVisible();

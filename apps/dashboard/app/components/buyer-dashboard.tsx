@@ -13,6 +13,7 @@ import { ApplicationIntegration } from "./application-integration";
 import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analytics";
 import { ActionsPreview } from "./actions-preview";
 import { ActionsConsole } from "./actions-console";
+import { FormsConsole } from "./forms-console";
 import { ApplicationsPage } from "./applications";
 import { OrganizationsPage, type OrganizationNode } from "./organizations";
 import { InviteUser } from "./invite-user";
@@ -203,7 +204,6 @@ const sectionGroups: { label: string; sections: Section[] }[] = [
   { label: "WORKSPACE", sections: ["marketplace", "extensions", "settings", "billing"] },
 ];
 const planned: Partial<Record<Section, string>> = {
-  "action-forms": "Hosted form workflows are not available yet.",
   "action-library": "A versioned action library is not available yet.",
   streams: "Signed event delivery to approved destinations is planned.",
   monitoring: "Authentication metrics, thresholds, and alert routing are planned.",
@@ -926,7 +926,7 @@ export function BuyerDashboard({
               sx={{ mt: 2 }}
               href={
                 requiresSignIn
-                  ? `/browser/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`
+                  ? `/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`
                   : "/workspaces"
               }
             >
@@ -1426,7 +1426,7 @@ export function BuyerDashboard({
                 component={Link}
                 variant="contained"
                 sx={{ mt: 2 }}
-                href={`/browser/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`}
+                href={`/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`}
               >
                 {tx("Sign in")}
               </Button>
@@ -1491,7 +1491,7 @@ function Body({
     return <SecuritySettings realm={realm} summary={data.summary} sectionHref={sectionHref} />;
   if (section === "branding") return <BrandingSettings realm={realm} />;
   if (section === "actions") return <ActionsConsole realm={realm} />;
-  if (section === "action-forms") return <ActionsPreview view="forms" sectionHref={sectionHref} />;
+  if (section === "action-forms") return <FormsConsole realm={realm} />;
   if (section === "action-library") return <ActionsPreview view="library" sectionHref={sectionHref} />;
   const plannedDetail = planned[section];
   if (plannedDetail) return <Locked title={tx(sections[section])} detail={tx(plannedDetail)} />;

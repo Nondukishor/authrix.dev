@@ -183,7 +183,7 @@ export default function HomePage() {
         <Box sx={{ borderBottom: `1px solid ${identityColors.primary}` }}>
           <Container maxWidth="xl" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", minHeight: 40, gap: 2 }}>
             <Typography variant="caption" sx={{ color: identityColors.onDark, fontSize: ".78rem" }}>{tx("Build your next product with Identity")}</Typography>
-            <Button href={dashboardUrl("/buyer-login")} color="inherit" size="small" sx={{ textTransform: "none", minHeight: 36 }}>{tx("Log in ")}<ArrowForwardRounded sx={{ ml: 1, fontSize: 15 }} /></Button>
+            <Button href={dashboardUrl("/login")} color="inherit" size="small" sx={{ textTransform: "none", minHeight: 36 }}>{tx("Log in ")}<ArrowForwardRounded sx={{ ml: 1, fontSize: 15 }} /></Button>
           </Container>
         </Box>
         <Container maxWidth="xl">
@@ -394,7 +394,7 @@ export default function HomePage() {
             </Box>
             <Stack direction={{ xs: "column", sm: "row", md: "column" }} spacing={1.25} sx={{ flexShrink: 0, width: { xs: "100%", sm: "auto", md: 240 } }}>
               <Button href="/pricing" variant="contained" color="secondary" size="large" endIcon={<ArrowForwardRounded />}>{tx("Create a workspace")}</Button>
-              <Button href={dashboardUrl("/buyer-login")} variant="outlined" color="inherit" size="large" sx={{ borderColor: identityColors.onDarkBorder }}>{tx("Sign in")}</Button>
+              <Button href={dashboardUrl("/login")} variant="outlined" color="inherit" size="large" sx={{ borderColor: identityColors.onDarkBorder }}>{tx("Sign in")}</Button>
             </Stack>
           </Box>
         </Paper>
@@ -405,7 +405,7 @@ export default function HomePage() {
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.2fr 1fr 1fr" }, gap: 3, py: 4 }}>
             <Box><BrandMark /><Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, maxWidth: 360 }}>{tx("Authentication and access management for applications, organizations, and customer-facing products.")}</Typography></Box>
             <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{tx("Explore")}</Typography><Stack direction="row" useFlexGap spacing={1.5} sx={{ mt: 1, flexWrap: "wrap" }}><Link href="#platform">{tx("Platform")}</Link><Link href="#environments">{tx("Environments")}</Link><Link href="#developers">{tx("Developers")}</Link></Stack></Box>
-            <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{tx("Get started")}</Typography><Stack direction="row" useFlexGap spacing={1.5} sx={{ mt: 1, flexWrap: "wrap" }}><Link href="/pricing">{tx("Create a workspace")}</Link><Link href={dashboardUrl("/buyer-login")}>{tx("Sign in")}</Link><Link href={dashboardUrl("/swagger-ui/")}>{tx("API documentation")}</Link></Stack></Box>
+            <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{tx("Get started")}</Typography><Stack direction="row" useFlexGap spacing={1.5} sx={{ mt: 1, flexWrap: "wrap" }}><Link href="/pricing">{tx("Create a workspace")}</Link><Link href={dashboardUrl("/login")}>{tx("Sign in")}</Link><Link href={dashboardUrl("/swagger-ui/")}>{tx("API documentation")}</Link></Stack></Box>
           </Box>
           <Divider />
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", py: 2 }}>{tx("Email verification is required for new workspace owners. Checkout and plan-based entitlements are not active yet.")}</Typography>

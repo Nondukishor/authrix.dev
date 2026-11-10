@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 const realm = '11111111-2222-4333-8444-555555555555';
-const routes = ['/buyer-login', '/signup/owner?plan=essentials', '/workspaces', `/workspaces/${realm}`, '/dashboard', '/dashboard/test-login', '/tenant-setup', '/email-verified', '/browser/login', '/browser/signup', '/browser/reset-password', '/browser/reset-password/confirm', '/browser/verify-email', '/browser/mfa', '/browser/passkeys', '/browser/denied', `/realms/${realm}/console/account`, `/realms/${realm}/console/admin`];
+const routes = ['/login', '/buyer-login', '/signup/owner?plan=essentials', '/workspaces', `/workspaces/${realm}`, '/dashboard', '/dashboard/test-login', '/tenant-setup', '/email-verified', '/browser/login', '/browser/signup', '/browser/reset-password', '/browser/reset-password/confirm', '/browser/verify-email', '/browser/mfa', '/browser/passkeys', '/browser/denied', `/realms/${realm}/console/account`, `/realms/${realm}/console/admin`];
 
 for (const locale of ['en', 'bn']) {
   test(`all frontend routes retain the green theme and fit mobile and desktop in ${locale}`, async ({ page, context, baseURL }, testInfo) => {
@@ -30,7 +30,7 @@ for (const locale of ['en', 'bn']) {
 }
 
 test('language changes persist across navigation and reload without changing form input or callback URLs', async ({ page, context }) => {
-  await page.goto('/buyer-login');
+  await page.goto('/login');
   await page.getByRole('textbox', { name: 'Work email', exact: true }).fill('locale-check@example.test');
   await page.getByRole('combobox', { name: 'Language', exact: true }).click();
   await page.getByRole('option', { name: 'বাংলা', exact: true }).click();

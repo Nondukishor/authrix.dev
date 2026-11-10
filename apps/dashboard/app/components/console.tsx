@@ -223,7 +223,7 @@ export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }
         if (reason instanceof ConsoleError && reason.status === 401) {
           // Full navigation drops client state before re-authenticating.
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-          window.location.assign(`/browser/login?${new URLSearchParams({ return_to: here })}`);
+          window.location.assign(`/login?${new URLSearchParams({ return_to: here })}`);
           return;
         }
         if (

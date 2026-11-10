@@ -22,22 +22,17 @@ import PeopleAltRounded from "@mui/icons-material/PeopleAltRounded";
 import InsightsRounded from "@mui/icons-material/InsightsRounded";
 import DynamicFormRounded from "@mui/icons-material/DynamicFormRounded";
 import LibraryBooksRounded from "@mui/icons-material/LibraryBooksRounded";
-import AccountCircleRounded from "@mui/icons-material/AccountCircleRounded";
 import GavelRounded from "@mui/icons-material/GavelRounded";
-import TextFieldsRounded from "@mui/icons-material/TextFieldsRounded";
-import VerifiedUserRounded from "@mui/icons-material/VerifiedUserRounded";
-import RuleRounded from "@mui/icons-material/RuleRounded";
 import CodeRounded from "@mui/icons-material/CodeRounded";
 import InventoryRounded from "@mui/icons-material/InventoryRounded";
-import PaletteRounded from "@mui/icons-material/PaletteRounded";
 
 /**
- * Design previews for the planned Actions capability (Triggers, Forms, Library).
+ * Design previews for the planned Actions capability (Triggers, Library).
  * Nothing here executes, stores, or submits anything: each view explains the intended model
  * and links to controls that exist today.
  */
 
-export type ActionsView = "triggers" | "forms" | "library";
+export type ActionsView = "triggers" | "library";
 type LinkTarget =
   | "authentication"
   | "security"
@@ -107,31 +102,6 @@ const triggers: { icon: ReactNode; name: string; when: string; uses: string[] }[
   },
 ];
 
-const formUses: Item[] = [
-  {
-    icon: <AccountCircleRounded />,
-    title: "Progressive profiling",
-    detail: "Ask for a job title or phone number on a later sign-in instead of at sign-up.",
-  },
-  {
-    icon: <TextFieldsRounded />,
-    title: "Custom sign-up fields",
-    detail: "Collect workspace-specific details while the account is being created.",
-  },
-  {
-    icon: <GavelRounded />,
-    title: "Consent and policy capture",
-    detail: "Record acceptance of a new policy version before the user continues.",
-  },
-  {
-    icon: <VerifiedUserRounded />,
-    title: "Verification prompts",
-    detail: "Confirm a detail such as a recovery email before sensitive changes.",
-  },
-];
-
-const fieldTypes = ["Text", "Email", "Phone", "Select", "Checkbox", "Date", "Hidden"];
-
 const libraryKinds: Item[] = [
   {
     icon: <CodeRounded />,
@@ -165,24 +135,6 @@ const triggerSafeguards: Item[] = [
     icon: <ShieldRounded />,
     title: "Secrets stay server-side",
     detail: "Credentials an action needs would be stored encrypted and never shown in the browser.",
-  },
-];
-
-const formSafeguards: Item[] = [
-  {
-    icon: <RuleRounded />,
-    title: "Validated on the server",
-    detail: "Every submitted value would be checked server-side, never trusted from the browser.",
-  },
-  {
-    icon: <LockRounded />,
-    title: "Hosted pages only",
-    detail: "Forms would render on the workspace's hosted login pages, inside the same session checks.",
-  },
-  {
-    icon: <AccountCircleRounded />,
-    title: "Schema-bound storage",
-    detail: "Answers would map to declared profile attributes instead of free-form data.",
   },
 ];
 
@@ -261,42 +213,6 @@ const views: Record<
       },
     ],
   },
-  forms: {
-    icon: <DynamicFormRounded />,
-    headline: "Collect what you need, when you need it",
-    intro:
-      "Forms will add hosted, no-code steps to identity flows — so you can ask users for extra details or consent at the right moment instead of all at sign-up.",
-    flowTitle: "Where a form appears",
-    flowDetail: "Example: after sign-in, a form asks for a missing profile detail before tokens are issued.",
-    flowLabel: "Sign-in flow with a profile form step",
-    flow: [
-      { label: "User signs in" },
-      { label: "Credentials and MFA verified" },
-      { label: "Form: complete profile", highlight: true },
-      { label: "Tokens issued" },
-    ],
-    safeguards: formSafeguards,
-    today: [
-      {
-        target: "authentication",
-        icon: <GavelRounded />,
-        title: "Authentication",
-        detail: "Require terms acceptance or a verified email at sign-in",
-      },
-      {
-        target: "branding",
-        icon: <PaletteRounded />,
-        title: "Branding",
-        detail: "Customize how hosted sign-in pages look",
-      },
-      {
-        target: "actions",
-        icon: <BoltRounded />,
-        title: "Triggers",
-        detail: "See where forms and actions plug into flows",
-      },
-    ],
-  },
   library: {
     icon: <LibraryBooksRounded />,
     headline: "Every action, versioned in one place",
@@ -318,13 +234,13 @@ const views: Record<
         target: "actions",
         icon: <BoltRounded />,
         title: "Triggers",
-        detail: "Planned points in a flow where actions run",
+        detail: "Signed webhooks at fixed points in a flow",
       },
       {
         target: "action-forms",
         icon: <DynamicFormRounded />,
         title: "Forms",
-        detail: "Planned hosted steps that collect details",
+        detail: "Hosted steps that collect details at sign-in",
       },
       {
         target: "activity",
@@ -792,65 +708,6 @@ function TriggerCards() {
   );
 }
 
-function FormUses() {
-  const tx = useText();
-  return (
-    <Box component="section" aria-labelledby="actions-form-uses">
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 2,
-          flexWrap: "wrap",
-        }}
-      >
-        <SectionHeading
-          id="actions-form-uses"
-          title={tx("What forms are for")}
-          detail={tx("Short, focused steps — each form asks only for what the flow needs.")}
-        />
-        <PlannedChip />
-      </Box>
-      <ItemCards items={formUses} />
-      <Box sx={{ ...card, boxShadow: "none", mt: 2, p: 2.25 }}>
-        <Typography
-          component="h3"
-          sx={{
-            fontSize: 11.5,
-            fontWeight: 700,
-            letterSpacing: ".06em",
-            textTransform: "uppercase",
-            color: identityColors.muted,
-          }}
-        >
-          {tx("Planned field types")}
-        </Typography>
-        <Box component="ul" sx={{ ...plainList, mt: 1.25, display: "flex", flexWrap: "wrap", gap: 1 }}>
-          {fieldTypes.map((field) => (
-            <Box
-              component="li"
-              key={field}
-              sx={{
-                px: 1.25,
-                py: 0.5,
-                borderRadius: "8px",
-                border: `1px solid ${identityColors.border}`,
-                bgcolor: identityColors.surface,
-                fontSize: 13,
-                fontWeight: 550,
-                color: identityColors.ink,
-              }}
-            >
-              {tx(field)}
-            </Box>
-          ))}
-        </Box>
-      </Box>
-    </Box>
-  );
-}
-
 function LibraryContents() {
   const tx = useText();
   return (
@@ -908,7 +765,6 @@ function LibraryContents() {
 
 const viewSections: Record<ActionsView, () => ReactNode> = {
   triggers: () => <TriggerCards />,
-  forms: () => <FormUses />,
   library: () => <LibraryContents />,
 };
 

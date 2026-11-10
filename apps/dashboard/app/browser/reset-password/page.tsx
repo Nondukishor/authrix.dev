@@ -37,7 +37,7 @@ export default async function ResetPasswordPage({ searchParams }: Props) {
       <Box component="p" sx={{"mt":3,"borderTopWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"pt":2.5,"textAlign":"center","fontSize":"0.875rem","color":identityColors.muted}}>
         <Box component="a"
           sx={{"fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}}
-          href={`/browser/login?${new URLSearchParams({ return_to: returnTo })}`}
+          href={`/login?${new URLSearchParams({ return_to: returnTo })}`}
         >
           {tx("Back to sign in")}</Box>
       </Box>

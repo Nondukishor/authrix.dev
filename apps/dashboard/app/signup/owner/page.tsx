@@ -69,7 +69,7 @@ export default async function OwnerSignupPage({ searchParams }: Props) {
             {tx("Joining an existing organization? Ask its administrator for your sign-in link.")}</Box>
           <Box component="p" sx={{"mt":1.5,"textAlign":"center","fontSize":"0.875rem","color":identityColors.muted}}>
             {tx("Already have a workspace?")}{tx(" ")}
-            <Box component="a" sx={{"fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}} href="/buyer-login">
+            <Box component="a" sx={{"fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}} href="/login">
               {tx("Sign in as its owner")}</Box>
           </Box>
           <Box component="p" sx={{"mt":2.5,"textAlign":"center","fontSize":"0.75rem","color":identityColors.muted}}>

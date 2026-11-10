@@ -49,7 +49,7 @@ export default async function SignupPage({ searchParams }: Props) {
             {tx("Already registered?")}{tx(" ")}
             <Box component="a"
               sx={{"fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}}
-              href={`/browser/login?${new URLSearchParams({ return_to: returnTo })}`}
+              href={`/login?${new URLSearchParams({ return_to: returnTo })}`}
             >
               {tx("Sign in")}</Box>
           </Box>
@@ -62,7 +62,7 @@ export default async function SignupPage({ searchParams }: Props) {
           {returnTo ? (
             <Box component="a"
               sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}}
-              href={`/browser/login?${new URLSearchParams({ return_to: returnTo })}`}
+              href={`/login?${new URLSearchParams({ return_to: returnTo })}`}
             >
               {tx("Back to sign in")}</Box>
           ) : null}

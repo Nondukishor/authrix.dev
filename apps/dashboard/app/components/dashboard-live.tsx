@@ -117,7 +117,7 @@ export function DashboardLive({ realm }: { realm: string }) {
   }, [load]);
 
   const signInReturn = `/dashboard?realm=${realm}`;
-  const loginHref = `/browser/login?${new URLSearchParams({ return_to: signInReturn })}`;
+  const loginHref = `/login?${new URLSearchParams({ return_to: signInReturn })}`;
   const navigation: DashboardSection[] = ["Overview", "Users", "Organizations", "Access"];
 
   return (

@@ -21,6 +21,7 @@ mod federation_saml;
 mod federation_saml_slo;
 mod first_broker_login;
 mod flows;
+mod forms;
 mod hooks;
 mod kms;
 mod login_security;
@@ -1279,6 +1280,18 @@ async fn main() {
         .route(
             "/realms/{realm_id}/buyer-api/application-metadata",
             post(buyer::import_application_metadata),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/forms",
+            get(forms::list).post(forms::create),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/forms/{form_id}",
+            axum::routing::patch(forms::update).delete(forms::delete),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/forms/{form_id}/responses",
+            get(forms::responses),
         )
         .route(
             "/realms/{realm_id}/buyer-api/hooks",

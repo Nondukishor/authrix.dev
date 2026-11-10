@@ -87,7 +87,7 @@ export function OwnerSignupForm({ plan, planName }: { plan: string; planName: st
         <Box component="p" sx={{"mt":1.5,"fontSize":"0.875rem","lineHeight":"1.5rem","color":identityColors.muted}}>
           {tx("We sent a verification link to the address you entered. Verify it before signing in to manage your workspace.")}</Box>
         <Box sx={{ mt: 2.5, display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1.25, alignItems: "stretch" }}>
-          <Button href={`/browser/login?${new URLSearchParams({ return_to: returnTo })}`} variant="contained" sx={{ flex: 1, minHeight: 42 }}>
+          <Button href={`/login?${new URLSearchParams({ return_to: returnTo })}`} variant="contained" sx={{ flex: 1, minHeight: 42 }}>
             {tx("Continue to sign in")}</Button>
           <Button disabled={pending} onClick={resendVerification} type="button" variant="outlined" sx={{ flex: 1, minHeight: 42 }}>
             {pending ? tx("Sending…") : tx("Resend verification link")}
