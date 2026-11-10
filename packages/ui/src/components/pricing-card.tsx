@@ -43,13 +43,12 @@ export function PricingCard({
         bgcolor: plan.featured ? identityColors.forest : "background.paper",
         backgroundImage: plan.featured ? identityColors.environmentGradient : "none",
         color: plan.featured ? identityColors.paper : identityColors.ink,
-        boxShadow: plan.featured ? identityColors.shadowFeatured : undefined,
-        mt: plan.featured ? 1 : 0,
-        transition: "transform 160ms ease, box-shadow 160ms ease",
+        boxShadow: plan.featured ? identityColors.shadowFeatured : identityColors.shadowCard,
+        transition: "box-shadow 180ms ease, border-color 180ms ease",
         "&:hover": {
-          transform: "translateY(-3px)",
           boxShadow: plan.featured ? identityColors.shadowRaised : identityColors.shadowCard,
         },
+        "@media (prefers-reduced-motion: reduce)": { transition: "none" },
       }}
     >
       {plan.featured ? (
@@ -67,7 +66,13 @@ export function PricingCard({
       <CardContent sx={{ p: 3, flex: 1 }}>
         <Typography
           variant="body2"
-          sx={{ fontWeight: 700, color: plan.featured ? identityColors.mint : "secondary.dark" }}
+          sx={{
+            minHeight: 40,
+            display: "flex",
+            alignItems: "center",
+            fontWeight: 700,
+            color: plan.featured ? identityColors.mint : "secondary.dark",
+          }}
         >
           {plan.audience}
         </Typography>
@@ -104,7 +109,12 @@ export function PricingCard({
           <Typography
             variant="h3"
             component="p"
-            sx={{ fontSize: "2rem", color: plan.featured ? identityColors.paper : identityColors.ink }}
+            sx={{
+              fontSize: "2rem",
+              lineHeight: 1.2,
+              fontVariantNumeric: "tabular-nums",
+              color: plan.featured ? identityColors.paper : identityColors.ink,
+            }}
           >
             {plan.price}
             {plan.period ? (
@@ -123,8 +133,14 @@ export function PricingCard({
           </Typography>
           {plan.note ? (
             <Typography
-              variant="overline"
-              sx={{ color: plan.featured ? identityColors.onDarkMuted : "text.secondary" }}
+              variant="body2"
+              sx={{
+                display: "block",
+                mt: 0.5,
+                fontSize: ".8rem",
+                fontWeight: 600,
+                color: plan.featured ? identityColors.onDarkMuted : "text.secondary",
+              }}
             >
               {plan.note}
             </Typography>

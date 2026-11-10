@@ -568,7 +568,9 @@
         "evidence/UI-01/sidebar-collapse.json",
         "evidence/UI-01/sidebar-top-alignment.json",
         "evidence/UI-01/pricing-page-contrast-refresh.json",
-        "evidence/UI-01/pricing-four-column-desktop.json"
+        "evidence/UI-01/pricing-four-column-desktop.json",
+        "evidence/UI-01/pricing-professional-refresh.json",
+        "evidence/UI-01/unified-marketing-language-navigation.json"
       ],
       "known_limits": [
         "The full npm test console integration suite did not run because its fixed port 8080 was already served by the running Docker Compose API.",

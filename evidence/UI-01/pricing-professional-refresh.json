@@ -1,0 +1,35 @@
+{
+  "task": "UI-01",
+  "change": "Refined pricing page hierarchy with a centered, more compact hero; tightened the checkout disclosure; aligned the four plan cards and price typography; and removed card hover movement to keep the grid visually stable.",
+  "environment": {
+    "os": "macOS",
+    "node": "v22.23.2",
+    "pnpm": "11.5.2",
+    "browser": "Playwright Chromium"
+  },
+  "checks": [
+    {
+      "command": "LANDING_TEST_PORT=3008 pnpm --filter @identity/landing exec playwright test e2e/landing.spec.mjs",
+      "result": "passed: 7 tests; pricing regression verified four aligned cards at 1280px and two columns at 1024px; mobile and localized route checks passed"
+    },
+    {
+      "command": "pnpm --filter @identity/landing --filter @identity/ui run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm --filter @identity/landing exec eslint app/pricing/page.tsx && pnpm --filter @identity/ui exec eslint src/components/pricing-card.tsx",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm exec prettier --check apps/landing/app/pricing/page.tsx packages/ui/src/components/pricing-card.tsx",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "limits": [
+    "The plan prices and MAU values remain proposals; checkout is not enabled and no payment is taken."
+  ]
+}

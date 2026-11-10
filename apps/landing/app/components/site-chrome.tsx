@@ -1,14 +1,16 @@
 import { getText } from "@identity/i18n/server";
+import { LanguageSwitcher } from "@identity/ui/components/language-switcher";
 import { SiteFooter } from "@identity/ui/components/site-footer";
 import { SiteHeader } from "@identity/ui/components/site-header";
 import { identityColors } from "@identity/ui/tokens";
 import { dashboardUrl } from "@identity/ui/utils/urls";
 import { Button } from "@mui/material";
+import { getLocale } from "next-intl/server";
 import type { ReactNode } from "react";
 
 /** Header + footer for pricing and documentation pages. */
 export async function SiteChrome({ children }: { children: ReactNode }) {
-  const tx = await getText();
+  const [tx, locale] = await Promise.all([getText(), getLocale()]);
   return (
     <>
       <SiteHeader
@@ -19,6 +21,7 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
           { label: tx("Pricing"), href: "/pricing" },
           { label: tx("Documentation"), href: "/docs" },
         ]}
+        languageControl={<LanguageSwitcher locale={locale} inline />}
         actions={
           <>
             <Button href={dashboardUrl("/login")} color="inherit">

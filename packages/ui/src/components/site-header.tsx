@@ -13,12 +13,14 @@ export function SiteHeader({
   homeLabel = "Identity home",
   brandLabel,
   nav = [],
+  languageControl,
   actions,
 }: {
   homeHref?: string;
   homeLabel?: string;
   brandLabel?: string;
   nav?: NavItem[];
+  languageControl?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
@@ -26,7 +28,7 @@ export function SiteHeader({
       position="sticky"
       color="inherit"
       elevation={0}
-      sx={{ top: 48, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}
+      sx={{ top: 0, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}
     >
       <Container maxWidth="xl">
         <Toolbar disableGutters sx={{ minHeight: 68, gap: 2 }}>
@@ -51,7 +53,8 @@ export function SiteHeader({
               ))}
             </Box>
           ) : null}
-          <Stack direction="row" spacing={1} sx={{ ml: "auto", alignItems: "center" }}>
+          <Stack direction="row" spacing={1} sx={{ ml: "auto", alignItems: "center", minWidth: 0 }}>
+            {languageControl}
             {actions}
           </Stack>
         </Toolbar>

@@ -1,5 +1,4 @@
 import "@identity/ui/globals.css";
-import { LanguageBarSpacer, LanguageSwitcher } from "@identity/ui/components/language-switcher";
 import { ThemeProvider } from "@identity/ui/components/theme-provider";
 import { siteUrls } from "@identity/ui/utils/urls";
 import type { Metadata, Viewport } from "next";
@@ -24,11 +23,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html lang={locale} data-scroll-behavior="smooth">
       <body>
         <NextIntlClientProvider>
-          <ThemeProvider locale={locale}>
-            <LanguageBarSpacer />
-            {children}
-            <LanguageSwitcher locale={locale} />
-          </ThemeProvider>
+          <ThemeProvider locale={locale}>{children}</ThemeProvider>
         </NextIntlClientProvider>
       </body>
     </html>

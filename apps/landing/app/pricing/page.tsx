@@ -95,19 +95,19 @@ export default async function PricingPage() {
   return (
     <SiteChrome>
       <Box component="main" sx={{ bgcolor: "background.default" }}>
-        <Container maxWidth="xl" sx={{ pt: { xs: 4, md: 6 }, pb: 9 }}>
+        <Container maxWidth="xl" sx={{ pt: { xs: 3, md: 5 }, pb: 9 }}>
           <Box
             sx={{
               position: "relative",
               overflow: "hidden",
-              maxWidth: 1240,
+              maxWidth: 1160,
               mx: "auto",
-              px: { xs: 3, sm: 5, md: 7 },
-              py: { xs: 4, md: 6 },
+              px: { xs: 3, sm: 5, md: 8 },
+              py: { xs: 4, md: 5.5 },
               borderRadius: { xs: 3, md: 5 },
               color: identityColors.paper,
               background: identityColors.ctaGradient,
-              boxShadow: identityColors.shadowRaised,
+              boxShadow: identityColors.shadowPanel,
               "&::after": {
                 content: '""',
                 position: "absolute",
@@ -122,17 +122,21 @@ export default async function PricingPage() {
               },
             }}
           >
-            <Box sx={{ position: "relative", zIndex: 1, maxWidth: 760 }}>
-              <Typography variant="overline" sx={{ color: identityColors.mint }}>
-                {tx("Plans for your product")}
-              </Typography>
+            <Box
+              sx={{
+                position: "relative",
+                zIndex: 1,
+                maxWidth: 820,
+                mx: "auto",
+                textAlign: "center",
+              }}
+            >
               <Typography
                 component="h1"
                 variant="h1"
                 sx={{
-                  mt: 1.5,
                   color: identityColors.paper,
-                  fontSize: { xs: "2.5rem", sm: "3rem", md: "3.65rem" },
+                  fontSize: { xs: "2.25rem", sm: "2.75rem", md: "3.25rem" },
                   textWrap: "balance",
                 }}
               >
@@ -140,8 +144,9 @@ export default async function PricingPage() {
               </Typography>
               <Typography
                 sx={{
-                  mt: 2,
-                  maxWidth: 690,
+                  mt: 1.75,
+                  maxWidth: 700,
+                  mx: "auto",
                   color: identityColors.onDark,
                   fontSize: { xs: "1rem", md: "1.12rem" },
                   lineHeight: 1.7,
@@ -159,11 +164,12 @@ export default async function PricingPage() {
             severity="warning"
             variant="outlined"
             sx={{
-              maxWidth: 1100,
+              maxWidth: 1080,
               mx: "auto",
-              mt: 3,
+              mt: 2.5,
               bgcolor: identityColors.warningLight,
-              "& .MuiAlert-message": { lineHeight: 1.7 },
+              borderRadius: 2,
+              "& .MuiAlert-message": { fontSize: { xs: ".875rem", md: ".9375rem" }, lineHeight: 1.65 },
             }}
           >
             <strong>{tx("Checkout setup is incomplete:")}</strong>{" "}
@@ -184,7 +190,7 @@ export default async function PricingPage() {
               },
               gap: { xs: 2, md: 2.5 },
               alignItems: "stretch",
-              mt: 4,
+              mt: 3,
             }}
           >
             {plans.map((plan) => (
