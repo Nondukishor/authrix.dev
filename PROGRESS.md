@@ -758,3 +758,8 @@
 - Verification: Rust tests (101), `--forms` and `--flows` disposable regressions, dashboard typecheck/ESLint, focused owner-dashboard Playwright, Docker build/health with 71 migrations all passed. Evidence: `evidence/SAAS-01/forms.json`.
 - Host Rust builds work with `PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig`; the earlier libgssapi blocker was the macOS GSS headers being picked up instead of MIT Kerberos.
 - Known risks: strict Clippy fails on the existing `scim.rs` `fetch` signature; full Playwright suite not rerun; enabling or changing a form blocks non-interactive grants for users who have not answered; answers are not mapped to profile attributes or token claims. SAAS-01 stays `in_progress`.
+
+#### 2026-11-11 — SAAS-01 webhook template library
+- Replaced the empty Library preview with five templates backed by the existing signed-webhook owner API. The page shows configured/disabled state, explains blocking versus asynchronous delivery, and links to trigger management. Template setup validates HTTPS in the browser and leaves the server's tenant authorization, SSRF checks, encrypted secret storage, and one-time secret response authoritative.
+- Focused dashboard Playwright covers catalog visibility, successful configuration, one-time secret display, configured state, and rejecting an HTTP URL without sending a request. Typecheck, lint, formatting, and browser results are recorded in `evidence/SAAS-01/action-library-webhook-catalog.json`.
+- No arbitrary code or third-party packages are executed. Versioned sandboxed actions remain unavailable pending review and verified execution controls.

@@ -633,7 +633,8 @@
         "evidence/SAAS-01/email-verification-success.json",
         "evidence/SAAS-01/actions-console.json",
         "evidence/SAAS-01/unified-login-page.json",
-        "evidence/SAAS-01/forms.json"
+        "evidence/SAAS-01/forms.json",
+        "evidence/SAAS-01/action-library-webhook-catalog.json"
       ],
       "known_limits": [
         "Local Stalwart SMTP delivery is verified with authenticated TLS and a pinned development CA. Public recipient receipt and domain/DNS-backed delivery remain unverified.",
@@ -645,7 +646,7 @@
         "Sign-in Activity captures client IP only when TRUSTED_CLIENT_IP_HEADER names an ingress-overwritten header; the default Compose configuration leaves this unset. Existing events without metadata remain labeled as not recorded.",
         "Activity sign-in history is derived from retained session.started audit events. Signup creation times and failed-password-login aggregates begin at migration 0056; existing users remain unbackfilled and buyer email-discovery throttles are not attributed to a tenant chart.",
         "Users, organizations, roles and memberships are isolated per environment (ENV-ISO-01, implemented; browser and LDAP/SAML/Kerberos regressions still pending). The workspace owner role spans every project workspace of the tenant. Audit events and the Activity feed remain tenant-wide.",
-        "Hosted forms run at sign-in only; answers are stored per form and are not mapped to profile attributes or token claims. The versioned action library remains planned."
+        "Hosted forms run at sign-in only; answers are stored per form and are not mapped to profile attributes or token claims. The Action Library currently configures signed webhook templates only; arbitrary versioned action code remains unavailable until a reviewed sandbox runtime and its permission, timeout, egress, logging, and rollback controls are verified."
       ]
     },
     {

@@ -512,12 +512,14 @@ test('owner dashboard reads scoped organization and user data from the identity 
   }));
   await page.route('**/api-backend/realms/*/buyer-api/application-scopes', route => route.fulfill({ json: [] }));
   let managedHooks = [];
+  const hookCreateRequests = [];
   await page.route('**/api-backend/realms/*/buyer-api/hooks**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split('/buyer-api/hooks')[1] || '';
     if (!path && request.method() === 'GET') return route.fulfill({ json: managedHooks });
     if (!path && request.method() === 'POST') {
       const body = request.postDataJSON();
+      hookCreateRequests.push(body);
       const hook = { id: 'hook-one', ...body, enabled: true, created_at: '2026-11-09T00:00:00Z', updated_at: '2026-11-09T00:00:00Z' };
       managedHooks = [hook];
       return route.fulfill({ status: 201, json: { hook, secret: 'whsec_test_once' } });
@@ -908,19 +910,39 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await page.getByRole('menuitem', { name: 'Stage', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`realm=${second}&section=users`));
   await expect(page.getByText('Customer Portal / Stage', { exact: true })).toBeVisible();
+  await page.goto(`/dashboard?realm=${realm}&section=action-library`);
+  await expect(page.getByRole('heading', { name: 'Webhook template library' })).toBeVisible();
+  const templateRegion = page.getByRole('region', { name: 'Available webhook templates' });
+  await expect(templateRegion.getByRole('article')).toHaveCount(5);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(await templateRegion.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await templateRegion.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const registrationTemplate = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'Before registration' }),
+  });
+  await registrationTemplate.getByRole('button', { name: 'Configure template' }).click();
+  const configureDialog = page.getByRole('dialog', { name: 'Configure before registration webhook' });
+  await configureDialog.getByLabel('HTTPS endpoint URL').fill('http://hooks.example.test/identity');
+  await configureDialog.getByRole('button', { name: 'Create webhook' }).click();
+  await expect(configureDialog.getByRole('alert')).toHaveText('Enter a valid public HTTPS endpoint URL without embedded credentials.');
+  expect(hookCreateRequests).toHaveLength(0);
+  await configureDialog.getByLabel('HTTPS endpoint URL').fill('https://hooks.example.test/identity');
+  await configureDialog.getByLabel('Timeout (milliseconds)').fill('2500');
+  await configureDialog.getByRole('button', { name: 'Create webhook' }).click();
+  const librarySecretDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
+  await expect(librarySecretDialog.getByLabel('Signing secret (shown once)')).toHaveValue('whsec_test_once');
+  expect(hookCreateRequests).toEqual([
+    { trigger: 'pre_registration', url: 'https://hooks.example.test/identity', timeout_ms: 2500 },
+  ]);
+  await librarySecretDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(registrationTemplate.getByText('Configured')).toBeVisible();
+
   await page.goto(`/dashboard?realm=${realm}&section=actions`);
   await expect(page.getByRole('heading', { name: 'Signed webhook triggers' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Actions submenu' }).getByText('Planned')).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'No webhook triggers configured' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add first trigger' }).click();
-  await page.getByRole('combobox', { name: 'Trigger' }).click();
-  await page.getByRole('option', { name: 'Before registration' }).click();
-  await page.getByLabel('HTTPS endpoint URL').fill('https://hooks.example.test/identity');
-  await page.getByLabel('Timeout (milliseconds)').fill('2500');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const secretDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
-  await expect(secretDialog.getByLabel('Signing secret (shown once)')).toHaveValue('whsec_test_once');
-  await secretDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('group', { name: 'Actions submenu' }).getByText('Planned')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Before registration' })).toBeVisible();
   await page.getByRole('switch', { name: 'Disable Before registration' }).click();
   await expect(page.getByRole('status')).toHaveText('Trigger disabled.');

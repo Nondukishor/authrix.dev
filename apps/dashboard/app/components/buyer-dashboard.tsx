@@ -11,7 +11,7 @@ import Link from "next/link";
 import { contrastTextColor } from "./auth-shell";
 import { ApplicationIntegration } from "./application-integration";
 import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analytics";
-import { ActionsPreview } from "./actions-preview";
+import { ActionsLibrary } from "./actions-library";
 import { ActionsConsole } from "./actions-console";
 import { FormsConsole } from "./forms-console";
 import { ApplicationsPage } from "./applications";
@@ -204,7 +204,6 @@ const sectionGroups: { label: string; sections: Section[] }[] = [
   { label: "WORKSPACE", sections: ["marketplace", "extensions", "settings", "billing"] },
 ];
 const planned: Partial<Record<Section, string>> = {
-  "action-library": "A versioned action library is not available yet.",
   streams: "Signed event delivery to approved destinations is planned.",
   monitoring: "Authentication metrics, thresholds, and alert routing are planned.",
   marketplace: "A curated integration catalog with permission and license review is planned.",
@@ -1492,7 +1491,7 @@ function Body({
   if (section === "branding") return <BrandingSettings realm={realm} />;
   if (section === "actions") return <ActionsConsole realm={realm} />;
   if (section === "action-forms") return <FormsConsole realm={realm} />;
-  if (section === "action-library") return <ActionsPreview view="library" sectionHref={sectionHref} />;
+  if (section === "action-library") return <ActionsLibrary realm={realm} sectionHref={sectionHref} />;
   const plannedDetail = planned[section];
   if (plannedDetail) return <Locked title={tx(sections[section])} detail={tx(plannedDetail)} />;
   if (
