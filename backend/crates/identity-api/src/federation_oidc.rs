@@ -197,19 +197,99 @@ async fn enforce_application_assignment(
     }
     Ok(())
 }
-async fn provider(
+/// A brokered connection: custom OIDC, or a social preset (`social.rs`).
+struct Provider {
+    id: Uuid,
+    tenant: Uuid,
+    /// Canonical issuer (OIDC) or provider identifier (OAuth 2.0); stored on account links.
+    issuer: String,
+    client_id: String,
+    preset: Option<social::Preset>,
+    apple_team_id: Option<String>,
+    apple_key_id: Option<String>,
+}
+impl Provider {
+    /// The issuer that discovery and ID tokens must match (differs only under the test origin).
+    fn effective_issuer(&self) -> Result<String, ApiError> {
+        match self.preset {
+            Some(preset) => social::effective(preset, &self.issuer),
+            None => Ok(self.issuer.clone()),
+        }
+    }
+    fn scope(&self) -> &'static str {
+        self.preset
+            .map_or("openid profile email", social::Preset::scope)
+    }
+    fn oauth2(&self) -> Option<(social::Preset, social::OAuth2Endpoints)> {
+        let preset = self.preset?;
+        Some((preset, preset.oauth2_endpoints()?))
+    }
+}
+async fn provider(s: &AppState, realm: Uuid, alias: &str) -> Result<Provider, ApiError> {
+    let row=sqlx::query("SELECT p.id,r.tenant_id,p.configuration FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol IN ('oidc','oauth2') AND p.enabled AND r.enabled")
+ .bind(realm).bind(alias).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::NOT_FOUND,"identity provider unavailable".into()))?;
+    let configuration: Value = row.try_get("configuration").map_err(db_error)?;
+    let text = |key: &str| configuration[key].as_str().map(str::to_owned);
+    let preset = match configuration["preset"].as_str() {
+        Some(value) => {
+            Some(social::Preset::parse(value).ok_or(invalid("unknown connection preset"))?)
+        }
+        None => None,
+    };
+    Ok(Provider {
+        id: row.try_get("id").map_err(db_error)?,
+        tenant: row.try_get("tenant_id").map_err(db_error)?,
+        issuer: text("issuer").ok_or(invalid("provider issuer not configured"))?,
+        client_id: text("client_id").ok_or(invalid("provider client not configured"))?,
+        preset,
+        apple_team_id: text("apple_team_id"),
+        apple_key_id: text("apple_key_id"),
+    })
+}
+/// Token request authenticated the way the provider expects.
+async fn token_request(
     s: &AppState,
     realm: Uuid,
     alias: &str,
-) -> Result<(Uuid, Uuid, String, String), ApiError> {
-    let row=sqlx::query("SELECT p.id,r.tenant_id,p.configuration->>'issuer' issuer,p.configuration->>'client_id' client_id FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol='oidc' AND p.enabled AND r.enabled")
- .bind(realm).bind(alias).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::NOT_FOUND,"identity provider unavailable".into()))?;
-    Ok((
-        row.try_get("id").map_err(db_error)?,
-        row.try_get("tenant_id").map_err(db_error)?,
-        row.try_get("issuer").map_err(db_error)?,
-        row.try_get("client_id").map_err(db_error)?,
-    ))
+    p: &Provider,
+    url: &str,
+    mut form: Vec<(&'static str, String)>,
+) -> Result<reqwest::Response, ApiError> {
+    let secret = secret(s, realm, p.id, alias).await?;
+    let auth = p
+        .preset
+        .map_or(social::TokenAuth::Basic, social::Preset::token_auth);
+    let request = client()?
+        .post(url)
+        .header(axum::http::header::ACCEPT, "application/json");
+    let request = match auth {
+        social::TokenAuth::Basic => request.basic_auth(&p.client_id, Some(secret)),
+        social::TokenAuth::Post => {
+            form.push(("client_id", p.client_id.clone()));
+            form.push(("client_secret", secret));
+            request
+        }
+        social::TokenAuth::AppleJwt => {
+            let (Some(team), Some(key)) = (&p.apple_team_id, &p.apple_key_id) else {
+                return Err(invalid("Apple team and key IDs are not configured"));
+            };
+            let jwt = social::apple_client_secret(
+                &secret,
+                team,
+                key,
+                &p.client_id,
+                &p.effective_issuer()?,
+            )?;
+            form.push(("client_id", p.client_id.clone()));
+            form.push(("client_secret", jwt));
+            request
+        }
+    };
+    request
+        .form(&form)
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "token exchange unavailable".into()))
 }
 pub(crate) async fn start(
     Path((realm, alias)): Path<(Uuid, String)>,
@@ -221,10 +301,18 @@ pub(crate) async fn start(
     {
         return Err(invalid("invalid OAuth return URL"));
     }
-    let (pid, _, issuer, client_id) = provider(&s, realm, &alias).await?;
+    let p = provider(&s, realm, &alias).await?;
+    let pid = p.id;
     enforce_application_assignment(&s, realm, pid, &q.return_to).await?;
     let _secret = secret(&s, realm, pid, &alias).await?;
-    let d = discovery(&issuer).await?;
+    let authorization_endpoint = match p.oauth2() {
+        Some((preset, endpoints)) => social::effective(preset, endpoints.authorize)?,
+        None => {
+            discovery(&p.effective_issuer()?)
+                .await?
+                .authorization_endpoint
+        }
+    };
     let callback = callback_url(realm, &alias)?;
     let state = random_b64(32);
     let nonce = random_b64(32);
@@ -233,16 +321,25 @@ pub(crate) async fn start(
     sqlx::query("INSERT INTO federation_oidc_transactions(state_hash,realm_id,provider_id,nonce,verifier,return_to,browser_binding) VALUES($1,$2,$3,$4,$5,$6,$7)")
  .bind(Sha256::digest(state.as_bytes()).to_vec()).bind(realm).bind(pid).bind(&nonce).bind(&verifier).bind(&q.return_to)
  .bind(Sha256::digest(binding.as_bytes()).to_vec()).execute(&s.pool).await.map_err(db_error)?;
-    let mut u = remote_url(&d.authorization_endpoint)?;
-    u.query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", &client_id)
-        .append_pair("redirect_uri", &callback)
-        .append_pair("scope", "openid profile email")
-        .append_pair("state", &state)
-        .append_pair("nonce", &nonce)
-        .append_pair("code_challenge", &sha_b64(&verifier))
-        .append_pair("code_challenge_method", "S256");
+    let mut u = remote_url(&authorization_endpoint)?;
+    {
+        let mut query = u.query_pairs_mut();
+        query
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &p.client_id)
+            .append_pair("redirect_uri", &callback)
+            .append_pair("scope", p.scope())
+            .append_pair("state", &state)
+            .append_pair("code_challenge", &sha_b64(&verifier))
+            .append_pair("code_challenge_method", "S256");
+        // OAuth 2.0 presets have no ID token to carry a nonce.
+        if p.oauth2().is_none() {
+            query.append_pair("nonce", &nonce);
+        }
+        if p.preset == Some(social::Preset::Apple) {
+            query.append_pair("response_mode", "query");
+        }
+    }
     let mut response = Redirect::to(u.as_str()).into_response();
     response
         .headers_mut()
@@ -278,29 +375,47 @@ pub(crate) async fn callback(
             StatusCode::UNAUTHORIZED,
             "login not started in this browser".into(),
         ))?;
-    let (pid, tenant, issuer, client_id) = provider(&s, realm, &alias).await?;
+    let p = provider(&s, realm, &alias).await?;
+    let pid = p.id;
     let row=sqlx::query("DELETE FROM federation_oidc_transactions WHERE state_hash=$1 AND realm_id=$2 AND provider_id=$3 AND browser_binding=$4 AND expires_at>now() RETURNING nonce,verifier,return_to")
  .bind(Sha256::digest(state.as_bytes()).to_vec()).bind(realm).bind(pid).bind(Sha256::digest(binding.as_bytes()).to_vec())
  .fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"expired login state".into()))?;
     let nonce: String = row.try_get("nonce").map_err(db_error)?;
     let verifier: String = row.try_get("verifier").map_err(db_error)?;
     let ret: String = row.try_get("return_to").map_err(db_error)?;
-    let d = discovery(&issuer).await?;
-    let secret = secret(&s, realm, pid, &alias).await?;
     let callback = callback_url(realm, &alias)?;
+    let form = vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("code", code.to_owned()),
+        ("redirect_uri", callback),
+        ("code_verifier", verifier),
+    ];
+    if let Some((preset, endpoints)) = p.oauth2() {
+        let profile = oauth2_profile(&s, realm, &alias, &p, preset, &endpoints, form).await?;
+        return finish(
+            &s,
+            realm,
+            &alias,
+            &p,
+            Authenticated {
+                protocol: "oauth2",
+                subject: &profile.subject,
+                username: profile.username.as_deref(),
+                email: profile.email.as_deref(),
+                first_name: profile.first_name.as_deref(),
+                last_name: profile.last_name.as_deref(),
+                id_token: None,
+                upstream_sid: None,
+            },
+            &ret,
+        )
+        .await;
+    }
+    let issuer = p.effective_issuer()?;
+    let client_id = p.client_id.clone();
+    let d = discovery(&issuer).await?;
     let http = client()?;
-    let r = http
-        .post(&d.token_endpoint)
-        .basic_auth(&client_id, Some(secret))
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", callback.as_str()),
-            ("code_verifier", verifier.as_str()),
-        ])
-        .send()
-        .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "token exchange unavailable".into()))?;
+    let r = token_request(&s, realm, &alias, &p, &d.token_endpoint, form).await?;
     if !r.status().is_success() {
         return Err((
             StatusCode::UNAUTHORIZED,
@@ -363,25 +478,119 @@ pub(crate) async fn callback(
         .filter(|s| !s.is_empty() && s.len() <= 512)
         .ok_or(invalid("invalid external subject"))?;
     let upstream_sid = claims["sid"].as_str().filter(|s| s.len() <= 512);
+    finish(
+        &s,
+        realm,
+        &alias,
+        &p,
+        Authenticated {
+            protocol: "oidc",
+            subject: sub,
+            username: claims["preferred_username"].as_str(),
+            email: claims["email"].as_str(),
+            first_name: claims["given_name"].as_str(),
+            last_name: claims["family_name"].as_str(),
+            id_token: Some(&tokens.id_token),
+            upstream_sid,
+        },
+        &ret,
+    )
+    .await
+}
+
+/// Exchanges the code at the pinned token endpoint and reads the pinned profile endpoint.
+async fn oauth2_profile(
+    s: &AppState,
+    realm: Uuid,
+    alias: &str,
+    p: &Provider,
+    preset: social::Preset,
+    endpoints: &social::OAuth2Endpoints,
+    form: Vec<(&'static str, String)>,
+) -> Result<social::Profile, ApiError> {
+    let token_url = social::effective(preset, endpoints.token)?;
+    remote_url(&token_url)?;
+    let r = token_request(s, realm, alias, p, &token_url, form).await?;
+    let rejected = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            "identity provider token exchange failed".into(),
+        )
+    };
+    if !r.status().is_success() {
+        return Err(rejected());
+    }
+    // GitHub reports some failures as 200 with an `error` member.
+    let tokens: Value = bounded_json(r, "token").await?;
+    let access = tokens["access_token"]
+        .as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 4096)
+        .ok_or_else(rejected)?;
+    if tokens["token_type"]
+        .as_str()
+        .is_some_and(|t| !t.eq_ignore_ascii_case("bearer"))
+    {
+        return Err(rejected());
+    }
+    let profile_url = social::effective(preset, endpoints.profile)?;
+    let response = client()?
+        .get(remote_url(&profile_url)?)
+        .bearer_auth(access)
+        .header(axum::http::header::ACCEPT, "application/json")
+        .header(axum::http::header::USER_AGENT, "identity-broker")
+        .send()
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "provider profile unavailable".into(),
+            )
+        })?;
+    let profile: Value = bounded_json(response, "profile").await?;
+    social::oauth2_profile(preset, &profile)
+}
+
+/// An external identity that passed every protocol check.
+struct Authenticated<'a> {
+    protocol: &'static str,
+    subject: &'a str,
+    username: Option<&'a str>,
+    email: Option<&'a str>,
+    first_name: Option<&'a str>,
+    last_name: Option<&'a str>,
+    id_token: Option<&'a str>,
+    upstream_sid: Option<&'a str>,
+}
+
+/// Signs in the explicitly linked account, or starts first broker login. Never links by email.
+async fn finish(
+    s: &Shared,
+    realm: Uuid,
+    alias: &str,
+    p: &Provider,
+    a: Authenticated<'_>,
+    ret: &str,
+) -> Result<axum::response::Response, ApiError> {
+    let (pid, tenant, issuer) = (p.id, p.tenant, p.issuer.as_str());
     // Explicit link only: do not silently create or merge accounts by email.
     let linked=sqlx::query("SELECT l.user_id FROM external_identity_links l JOIN users u ON u.id=l.user_id AND u.tenant_id=l.tenant_id WHERE l.provider_id=$1 AND l.realm_id=$2 AND l.issuer=$3 AND l.external_sub=$4 AND l.tenant_id=$5 AND u.enabled")
- .bind(pid).bind(realm).bind(&issuer).bind(sub).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?;
+ .bind(pid).bind(realm).bind(issuer).bind(a.subject).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?;
     let Some(linked) = linked else {
         let (redirect, pending) = crate::first_broker_login::begin(
-            &s,
+            s,
             crate::first_broker_login::Unlinked {
                 realm,
                 provider: pid,
                 tenant,
-                protocol: "oidc",
-                issuer: &issuer,
-                subject: sub,
-                username: claims["preferred_username"].as_str(),
-                email: claims["email"].as_str(),
-                first_name: claims["given_name"].as_str(),
-                last_name: claims["family_name"].as_str(),
-                session_data: serde_json::json!({ "id_token": tokens.id_token, "sid": upstream_sid }),
-                return_to: &ret,
+                protocol: a.protocol,
+                issuer,
+                subject: a.subject,
+                username: a.username,
+                email: a.email,
+                first_name: a.first_name,
+                last_name: a.last_name,
+                session_data: serde_json::json!({ "id_token": a.id_token, "sid": a.upstream_sid }),
+                return_to: ret,
             },
         )
         .await?;
@@ -389,13 +598,13 @@ pub(crate) async fn callback(
         response.headers_mut().insert(SET_COOKIE, pending);
         response
             .headers_mut()
-            .append(SET_COOKIE, binding_cookie(realm, &alias, "", 0)?);
+            .append(SET_COOKIE, binding_cookie(realm, alias, "", 0)?);
         return Ok(response);
     };
     let user: Uuid = linked.try_get("user_id").map_err(db_error)?;
     let auth_version = current_auth_version(&s.pool, tenant, user).await?;
     let session = issue_session(
-        &s,
+        s,
         tenant,
         user,
         &assurance::Assurance {
@@ -405,25 +614,27 @@ pub(crate) async fn callback(
         auth_version,
     )
     .await?;
-    sqlx::query("INSERT INTO federation_oidc_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,id_token,upstream_sid) VALUES($1,$2,$3,$4,$5,$6,$7)")
- .bind(Sha256::digest(session.as_bytes()).to_vec()).bind(realm).bind(pid).bind(tenant).bind(user).bind(&tokens.id_token).bind(upstream_sid)
+    // Only OIDC sessions carry an upstream ID token for RP-initiated logout.
+    if let Some(id_token) = a.id_token {
+        sqlx::query("INSERT INTO federation_oidc_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,id_token,upstream_sid) VALUES($1,$2,$3,$4,$5,$6,$7)")
+ .bind(Sha256::digest(session.as_bytes()).to_vec()).bind(realm).bind(pid).bind(tenant).bind(user).bind(id_token).bind(a.upstream_sid)
  .execute(&s.pool).await.map_err(db_error)?;
+    }
     let suffix = if browser::secure_cookie() {
         "; Secure"
     } else {
         ""
     };
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
-    let mut response = Redirect::to(&ret).into_response();
+    let mut response = Redirect::to(ret).into_response();
     let h = response.headers_mut();
     h.insert(
         SET_COOKIE,
         HeaderValue::from_str(&format!(
-            "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{suffix}"
+            "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
         ))
         .map_err(|_| invalid("invalid cookie"))?,
     );
-    h.append(SET_COOKIE, binding_cookie(realm, &alias, "", 0)?);
+    h.append(SET_COOKIE, binding_cookie(realm, alias, "", 0)?);
     Ok(response)
 }
 
@@ -438,7 +649,9 @@ pub(crate) async fn logout_start(
         return Err((StatusCode::FORBIDDEN, "invalid origin".into()));
     }
     let (_, _, hash, _) = browser::browser_identity(&s, &headers).await?;
-    let (pid, _, issuer, client_id) = provider(&s, realm, &alias).await?;
+    let p = provider(&s, realm, &alias).await?;
+    let (pid, client_id) = (p.id, p.client_id.clone());
+    let issuer = p.effective_issuer()?;
     let row = sqlx::query(
         "DELETE FROM user_sessions ss USING federation_oidc_sessions f WHERE ss.token_hash=$1 AND f.session_hash=ss.token_hash AND f.realm_id=$2 AND f.provider_id=$3 RETURNING f.id_token",
     )
@@ -507,7 +720,7 @@ pub(crate) async fn logout_callback(
         .state
         .filter(|v| v.len() == 43)
         .ok_or(invalid("invalid state"))?;
-    let (pid, ..) = provider(&s, realm, &alias).await?;
+    let pid = provider(&s, realm, &alias).await?.id;
     sqlx::query("DELETE FROM federation_oidc_logout_transactions WHERE state_hash=$1 AND realm_id=$2 AND provider_id=$3 AND expires_at>now() RETURNING state_hash")
         .bind(Sha256::digest(state.as_bytes()).to_vec()).bind(realm).bind(pid)
         .fetch_optional(&s.pool).await.map_err(db_error)?
@@ -532,7 +745,7 @@ pub(crate) async fn link(
         return Err(invalid("invalid external subject"));
     }
     // OIDC providers are keyed by `issuer`, SAML providers by the IdP entity ID.
-    let row = sqlx::query("SELECT p.id,r.tenant_id,CASE p.protocol WHEN 'oidc' THEN p.configuration->>'issuer' ELSE p.configuration->>'idp_entity_id' END AS issuer FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol IN ('oidc','saml') AND p.enabled AND r.enabled")
+    let row = sqlx::query("SELECT p.id,r.tenant_id,CASE p.protocol WHEN 'saml' THEN p.configuration->>'idp_entity_id' ELSE p.configuration->>'issuer' END AS issuer FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol IN ('oidc','oauth2','saml') AND p.enabled AND r.enabled")
         .bind(q.realm_id).bind(&q.alias).fetch_optional(&s.pool).await.map_err(db_error)?
         .ok_or((StatusCode::NOT_FOUND, "identity provider unavailable".into()))?;
     let pid: Uuid = row.try_get("id").map_err(db_error)?;
@@ -542,7 +755,13 @@ pub(crate) async fn link(
     if tenant != q.tenant_id || issuer != q.issuer {
         return Err(invalid("realm or issuer mismatch"));
     }
-    sqlx::query("INSERT INTO external_identity_links(realm_id,provider_id,issuer,external_sub,tenant_id,user_id) SELECT $1,$2,$3,$4,$5,u.id FROM users u WHERE u.id=$6 AND u.tenant_id=$5 AND u.enabled")
+    let linked = sqlx::query("INSERT INTO external_identity_links(realm_id,provider_id,issuer,external_sub,tenant_id,user_id) SELECT $1,$2,$3,$4,$5,u.id FROM users u WHERE u.id=$6 AND u.tenant_id=$5 AND u.realm_id=$1 AND u.enabled")
  .bind(q.realm_id).bind(pid).bind(issuer).bind(q.external_sub).bind(tenant).bind(q.user_id).execute(&s.pool).await.map_err(db_error)?;
+    if linked.rows_affected() != 1 {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "user is not in this environment".into(),
+        ));
+    }
     Ok(StatusCode::CREATED)
 }

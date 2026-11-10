@@ -1,0 +1,63 @@
+import { getText } from "@identity/i18n/server";
+import { SiteFooter } from "@identity/ui/components/site-footer";
+import { SiteHeader } from "@identity/ui/components/site-header";
+import { dashboardUrl } from "@identity/ui/utils/urls";
+import { Button } from "@mui/material";
+import type { ReactNode } from "react";
+
+/** Header + footer for pricing and documentation pages. */
+export async function SiteChrome({ children }: { children: ReactNode }) {
+  const tx = await getText();
+  return (
+    <>
+      <SiteHeader
+        homeLabel={tx("Identity home")}
+        brandLabel={tx("Identity")}
+        nav={[
+          { label: tx("Product"), href: "/#platform" },
+          { label: tx("Pricing"), href: "/pricing" },
+          { label: tx("Documentation"), href: "/docs" },
+        ]}
+        actions={
+          <>
+            <Button href={dashboardUrl("/buyer-login")} color="inherit">
+              {tx("Log in")}
+            </Button>
+            <Button href="/pricing" variant="contained">
+              {tx("Sign up")}
+            </Button>
+          </>
+        }
+      />
+      {children}
+      <SiteFooter
+        note={tx("Authentication and access management for applications, organizations, and customer-facing products.")}
+        groups={[
+          {
+            title: tx("Product"),
+            links: [
+              { label: tx("Platform"), href: "/#platform" },
+              { label: tx("Pricing"), href: "/pricing" },
+              { label: tx("Environments"), href: "/#environments" },
+            ],
+          },
+          {
+            title: tx("Developers"),
+            links: [
+              { label: tx("Documentation"), href: "/docs" },
+              { label: tx("Quickstart"), href: "/docs/quickstart" },
+              { label: tx("API documentation"), href: dashboardUrl("/swagger-ui/") },
+            ],
+          },
+          {
+            title: tx("Get started"),
+            links: [
+              { label: tx("Create a workspace"), href: "/pricing" },
+              { label: tx("Sign in"), href: dashboardUrl("/buyer-login") },
+            ],
+          },
+        ]}
+      />
+    </>
+  );
+}

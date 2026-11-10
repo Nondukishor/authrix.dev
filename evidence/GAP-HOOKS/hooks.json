@@ -1,0 +1,63 @@
+{
+  "task": "GAP-HOOKS",
+  "date": "2026-11-08",
+  "environment": "macOS host; Rust 1.99.1 debug build; disposable Postgres.app cluster (hooks, environment suites); Docker Compose Postgres with throwaway databases (runtime suites); local self-signed HTTPS hook receiver on localhost",
+  "commands": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --workspace --all-targets",
+      "exit_code": 0,
+      "summary": "98 tests pass, including 5 in hooks::tests: signature/replay window, fail-closed decisions, reserved claims, public HTTPS targets, secret format"
+    },
+    {
+      "command": "PG_BIN=\u2026 python3 scripts/hooks_regression.py",
+      "exit_code": 0,
+      "log": "evidence/GAP-HOOKS/hooks-regression.log",
+      "summary": "7 PASS sections: management auth/CSRF/permission/tenant, SSRF and timeout validation, encrypted one-time secrets; pre-registration deny/timeout/5xx/malformed (no user) and post-registration notify; post-login deny/reserved/timeout/5xx/malformed with code consumed, custom claims in ID token, introspection and refresh; rotation, stale timestamp, tampered secret and internal-target denial; credentials-exchange deny and claims; post-change-password tenant isolation; per-hook audit without secrets"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --oauth",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --tokens",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --ext",
+      "exit_code": 0,
+      "summary": "includes device, CIBA and token exchange"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --clients",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 53600 --session",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --flows",
+      "exit_code": 0,
+      "summary": "includes reset, required actions and sign-up paths that now emit hooks"
+    },
+    {
+      "command": "PG_BIN=\u2026 python3 scripts/environment_regression.py",
+      "exit_code": 0
+    }
+  ],
+  "notes": [
+    "Runtime suites hard-code Origin http://localhost:8080, so the Compose identity-saas container was stopped for those runs and started again afterwards.",
+    "Notifications are single-attempt; durable retry/dead-letter delivery is GAP-LOGSTREAM scope.",
+    "credentials_exchange is wired to the RFC 8693 token-exchange grant; there is no client_credentials grant yet.",
+    "No dashboard UI for hooks yet; management is API-only.",
+    "The Docker images were not rebuilt; the running Compose API still serves the previous code."
+  ]
+}

@@ -3,13 +3,13 @@
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 34
+    "migrations": 61
   },
   {
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 2,
     "exit_code": 0,
-    "migrations": 34
+    "migrations": 61
   },
   {
     "command": "legacy Ed25519 to RS256 upgrade: JWKS overlap",

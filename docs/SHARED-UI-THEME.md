@@ -1,6 +1,6 @@
 # Shared identity UI theme
 
-`web/design-tokens.json` is the source for the emerald palette. `web/app/theme.ts` maps it to the root MUI ThemeProvider: primary, mint secondary, neutral surfaces, text, borders, and semantic feedback colors. All Next.js routes inherit this provider. Components and SVG charts read the same semantic colors through `web/app/design-tokens.ts`; the homepage no longer overrides MUI palette variables.
+`packages/ui/src/tokens/design-tokens.json` is the source for the emerald palette. `packages/ui/src/theme/theme.ts` maps it to the MUI theme that `@identity/ui/components/theme-provider` applies in both apps (`apps/landing`, `apps/dashboard`): primary, mint secondary, neutral surfaces, text, borders, and semantic feedback colors. Components and SVG charts read the same semantic colors through `@identity/ui/tokens`.
 
 Use MUI palette names in new `sx` styles (`primary.main`, `background.paper`, `text.secondary`, `divider`). For SVG, native inline styles, or branding defaults, import `identityColors`. Keep buyer-provided sign-in branding dynamic. Do not replace configured customer colors with platform defaults.
 

@@ -1,25 +1,18 @@
 [
   {
-    "command": "Disposable Docker API startup + GET /health + SQLx migration count",
+    "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 36
+    "migrations": 70
   },
   {
-    "command": ".venv/bin/python scripts/authz_regression.py",
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
     "exit_code": 0,
-    "result": "Delegated flow gating, role bounds, and tenant isolation passed."
+    "migrations": 70
   },
   {
-    "command": ".venv/bin/python scripts/security_regression.py",
-    "exit_code": 0
-  },
-  {
-    "command": ".venv/bin/python scripts/mfa_regression.py",
-    "exit_code": 0
-  },
-  {
-    "command": ".venv/bin/python scripts/mfa_browser.py",
+    "command": "python3 scripts/security_regression.py",
     "exit_code": 0
   }
 ]

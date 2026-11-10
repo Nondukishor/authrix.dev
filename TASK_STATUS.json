@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline": "Iteration 22: rust-identity-iteration22-saml-slo.zip",
   "meaning": "todo/in_progress/blocked/implemented_unverified/done",
-  "last_updated": "2026-11-07",
+  "last_updated": "2026-11-08",
   "tasks": [
     {
       "id": "BASE-01",
@@ -564,7 +564,9 @@
         "evidence/UI-01/common-mui-controls.json",
         "evidence/UI-01/default-mui-buttons.json",
         "evidence/UI-01/profile-avatar-desktop-navigation.json",
-        "evidence/UI-01/shared-green-theme.json"
+        "evidence/UI-01/shared-green-theme.json",
+        "evidence/UI-01/sidebar-collapse.json",
+        "evidence/UI-01/sidebar-top-alignment.json"
       ],
       "known_limits": [
         "The full npm test console integration suite did not run because its fixed port 8080 was already served by the running Docker Compose API.",
@@ -624,7 +626,8 @@
         "evidence/SAAS-01/workspace-environment-choices.json",
         "evidence/SAAS-01/workspace-creation-dialog.json",
         "evidence/SAAS-01/workspace-environment-hierarchy.json",
-        "evidence/SAAS-01/email-verification-success.json"
+        "evidence/SAAS-01/email-verification-success.json",
+        "evidence/SAAS-01/actions-console.json"
       ],
       "known_limits": [
         "Local Stalwart SMTP delivery is verified with authenticated TLS and a pinned development CA. Public recipient receipt and domain/DNS-backed delivery remain unverified.",
@@ -635,8 +638,173 @@
         "Buyer email/password login requires a verified email and exactly one active workspace account with buyer-dashboard permission. When the same email has buyer access in multiple workspaces, use the workspace-specific sign-in link. Email-based account discovery is throttled, while per-IP/global edge rate limiting remains a deployment requirement.",
         "Sign-in Activity captures client IP only when TRUSTED_CLIENT_IP_HEADER names an ingress-overwritten header; the default Compose configuration leaves this unset. Existing events without metadata remain labeled as not recorded.",
         "Activity sign-in history is derived from retained session.started audit events. Signup creation times and failed-password-login aggregates begin at migration 0056; existing users remain unbackfilled and buyer email-discovery throttles are not attributed to a tenant chart.",
-        "Project workspaces group separate environment realms and OAuth applications, but users, organizations, roles, and memberships remain tenant-wide. Environment-level identity-directory isolation is not implemented. The updated disposable environment regression is authored and syntax-checked but has not been run against the latest API binary."
+        "Users, organizations, roles and memberships are isolated per environment (ENV-ISO-01, implemented; browser and LDAP/SAML/Kerberos regressions still pending). The workspace owner role spans every project workspace of the tenant. Audit events and the Activity feed remain tenant-wide."
       ]
+    },
+    {
+      "id": "GAP-HOOKS",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01",
+        "FLOWS-01"
+      ],
+      "title": "Signed webhook extensibility hooks (pre/post-registration, post-login custom claims, post-change-password, credentials-exchange)",
+      "status": "done",
+      "acceptance": "HMAC-signed payloads with timestamp/replay window; per-hook timeout; pre-registration and post-login deny by default on error/timeout; custom claims cannot override reserved claims (iss, sub, aud, exp, nonce, acr, amr); per-hook audit log; tenant isolation and SSRF-guarded outbound targets; positive and negative tests.",
+      "evidence": [
+        "evidence/GAP-HOOKS/hooks.json",
+        "evidence/GAP-HOOKS/hooks-regression.log"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-08 (migration 0064, hooks.rs, docs/HOOKS.md). Known limits: notifications are single-attempt (retries are GAP-LOGSTREAM); credentials_exchange covers RFC 8693 token exchange only (no client_credentials grant); management is API-only; no send-phone-message trigger."
+    },
+    {
+      "id": "GAP-MFA-RECOVERY",
+      "priority": "P1",
+      "dependencies": [
+        "MFA-01"
+      ],
+      "title": "MFA recovery codes and email OTP factor",
+      "status": "done",
+      "acceptance": "Recovery codes hashed, single-use, shown once, regenerable with step-up, audited; email OTP is short-lived, single-use and rate-limited, with attempt limits; replay, expiry, brute-force and cross-user negative tests pass.",
+      "evidence": [
+        "evidence/MFA-01/recovery-codes.json",
+        "evidence/MFA-01/email-otp.json"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Recovery codes (migration 0060) and email one-time codes (migration 0061) implemented and verified 2026-11-08; 18/18 runtime regression suites pass. Known gap: first-broker-login still checks TOTP inline, so a federated user with only email codes is not challenged on that path."
+    },
+    {
+      "id": "GAP-BREACHED-PW",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "Breached-password detection and password complexity/history policy",
+      "status": "done",
+      "acceptance": "HIBP k-anonymity range check at signup, reset and password change (only a hash prefix leaves the server; fail open or closed per tenant policy, audited); configurable complexity and history N; tenant-scoped audited policy API; positive and negative tests.",
+      "evidence": [
+        "evidence/GAP-BREACHED-PW/password-policy.json",
+        "evidence/GAP-BREACHED-PW/password-policy-regression.log"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-08 (migration 0065, security_policy.rs, docs/PASSWORD-POLICY.md). Breach check is opt-in per tenant (default off). Not applied at login or to the operator bootstrap password endpoint; no dictionary/personal-info check."
+    },
+    {
+      "id": "GAP-PASSWORDLESS",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01",
+        "FLOWS-01"
+      ],
+      "title": "Passwordless email login connection (magic link / OTP)",
+      "status": "done",
+      "acceptance": "Single-use, short-lived, browser-bound links/codes; tied to the client and PKCE transaction; rate-limited per email fingerprint and IP; no account enumeration; correct amr claim; replay, expiry, cross-session and tenant negative tests pass.",
+      "evidence": [
+        "evidence/GAP-PASSWORDLESS/passwordless.json",
+        "evidence/GAP-PASSWORDLESS/passwordless-regression.log"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-08 (migration 0066, passwordless.rs, docs/PASSWORDLESS.md). Opt-in per realm; authorization requests with PKCE S256 only; per-IP limit needs TRUSTED_CLIENT_IP_HEADER; not for buyer dashboard sign-in."
+    },
+    {
+      "id": "GAP-SOCIAL",
+      "priority": "P1",
+      "dependencies": [
+        "FED-OIDC"
+      ],
+      "title": "Preset social providers (Google, Microsoft, Apple, GitHub, Facebook, LinkedIn)",
+      "status": "done",
+      "acceptance": "OIDC presets use validated discovery; OAuth2 (non-OIDC) adapters fetch the profile over pinned endpoints only; state, nonce and PKCE enforced; no auto-linking on email alone; tested against disposable mock providers, not real accounts.",
+      "evidence": [
+        "evidence/GAP-SOCIAL/social.json",
+        "evidence/GAP-SOCIAL/social-regression.log"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-08 against disposable mocks (migration 0067, social.rs, docs/SOCIAL-CONNECTIONS.md). Not tested against real providers; Microsoft single-tenant only; Apple without form_post."
+    },
+    {
+      "id": "GAP-BCL",
+      "priority": "P1",
+      "dependencies": [
+        "FED-OIDC",
+        "EXT-01"
+      ],
+      "title": "OIDC Back-Channel Logout (logout_token push to RPs)",
+      "status": "todo",
+      "acceptance": "Signed logout_token per OIDC Back-Channel Logout 1.0 (events claim, sid/sub, no nonce, jti); per-client URI registration and discovery metadata; initiators: RP logout, IdP logout, password change, session revoke, account delete; retries bounded; SSRF-guarded; positive and negative tests.",
+      "evidence": [],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
+    },
+    {
+      "id": "GAP-LOGSTREAM",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01"
+      ],
+      "title": "Log streams and user lifecycle event streams to external sinks",
+      "status": "todo",
+      "acceptance": "HTTPS webhook sink first (HMAC-signed, retry with backoff, dead-letter queue, pause on failure); no secrets or tokens in payloads; tenant-scoped configuration with audit; SSRF-guarded targets; delivery and redaction tests.",
+      "evidence": [],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
+    },
+    {
+      "id": "GAP-EMAIL-TPL",
+      "priority": "P1",
+      "dependencies": [
+        "SAAS-01"
+      ],
+      "title": "Per-tenant email templates and email provider",
+      "status": "todo",
+      "acceptance": "Editable verify/reset/welcome/invite/MFA templates with an escaped variable set (no arbitrary template code); per-tenant SMTP/API provider with encrypted credentials and a TLS requirement; preview/test send; audited; injection and tenant-isolation negative tests.",
+      "evidence": [],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
+    },
+    {
+      "id": "GAP-USER-META",
+      "priority": "P1",
+      "dependencies": [
+        "CLIENTS-01",
+        "AUTHZ-01"
+      ],
+      "title": "User metadata and app metadata custom profile attributes",
+      "status": "todo",
+      "acceptance": "user_metadata (user-editable) and app_metadata (admin-only) JSON with size/depth limits; exposed to protocol mappers and hooks; app_metadata is not writable from account console/self-service; SCIM mapping documented; privilege-escalation negative tests.",
+      "evidence": [],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
+    },
+    {
+      "id": "GAP-RT-LIFETIME",
+      "priority": "P1",
+      "dependencies": [
+        "OAUTH-01",
+        "TOKENS-01"
+      ],
+      "title": "Per-client refresh-token idle/absolute lifetimes, rotation leeway and ID token lifetime",
+      "status": "todo",
+      "acceptance": "Per-client idle and absolute RT expiry enforced server-side; bounded rotation overlap window still triggers family revocation on reuse outside the window; per-client ID token lifetime; admin API validation and audit; expiry and replay negative tests.",
+      "evidence": [],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
+    },
+    {
+      "id": "ENV-ISO-01",
+      "priority": "P1",
+      "dependencies": [
+        "SEC-01",
+        "AUTHZ-01"
+      ],
+      "title": "Isolate identity directory and authorization by workspace environment while preserving workspace-wide operator access",
+      "status": "implemented_unverified",
+      "acceptance": "Realm-scoped identity data and same-environment database constraints; workspace-scoped operator access; tenant/environment enforcement in authentication, sessions, token flows, administration, SCIM and federation; Development-only legacy backfill without cloned identities/credentials; audit history preserved; positive and negative disposable-database/browser regressions.",
+      "evidence": [
+        "evidence/ENV-ISO-01/implementation.json",
+        "evidence/ENV-ISO-01/protocol-isolation.json",
+        "evidence/ENV-ISO-01/scim-isolation.json",
+        "evidence/ENV-ISO-01/docker-startup.json",
+        "evidence/ENV-ISO-01/verification.json"
+      ],
+      "source": "docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md",
+      "notes": "Owner confirmed the legacy mapping on 2026-11-08: existing tenant-wide directory data goes to Development only; other environments start empty; workspace owner remains able to manage all environments. 2026-11-10: implementation completed. Migration 0070 fixes defects found when 0069 first ran on disposable databases (trigger order, onboarding role provisioning, error codes, default-realm ordering) and widens the flagged operator role to every project workspace of its tenant, because a per-workspace operator was locked out of any workspace it created; this scope is an owner-reversible decision recorded in the design document. Console, buyer, sign-in lookup, authorize and operator API paths are bound to the request environment. Verified on disposable databases: environment and upgrade regressions, smoke, authz, SCIM, tokens, OAuth, security, clients, session, recovery-code, OIDC federation, invitation, passwordless, password-policy, social and hooks suites; 0070 applied to the local Compose database. Not done: browser-driven regressions and the LDAP/SAML/Kerberos/flows/email-MFA suites were not run against this build. Evidence: evidence/ENV-ISO-01/verification.json."
     }
   ]
 }

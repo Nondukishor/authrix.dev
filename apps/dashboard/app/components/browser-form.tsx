@@ -1,5 +1,8 @@
 "use client";
 
+import { useText } from "@identity/i18n/text";
+
+
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Box, Button } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
@@ -34,6 +37,8 @@ export function BrowserForm({
   submitLabel?: string;
   sx?: SxProps<Theme>;
 }) {
+  const tx = useText();
+
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
@@ -90,13 +95,13 @@ export function BrowserForm({
     <Box component="form" action={action} method="post" onSubmit={submit} sx={formSx}>
       {children}
       {error ? (
-        <Alert severity="error" role="alert">{error}</Alert>
+        <Alert severity="error" role="alert">{tx(error)}</Alert>
       ) : null}
       {complete ? (
-        <Alert severity="success" role="status">Request completed.</Alert>
+        <Alert severity="success" role="status">{tx("Request completed.")}</Alert>
       ) : null}
       <Button type="submit" variant="contained" fullWidth disabled={pending}>
-        {pending ? "Please wait…" : submitLabel}
+        {pending ? tx("Please wait…") : submitLabel}
       </Button>
     </Box>
   );

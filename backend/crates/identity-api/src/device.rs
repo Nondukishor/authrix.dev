@@ -401,6 +401,31 @@ pub(super) async fn token(
     if current.scope != scope {
         return Err(error("invalid_grant"));
     }
+    let event = serde_json::json!({
+        "user": hooks::user_summary(&s.pool, tenant, user).await?,
+        "client": { "client_id": id },
+        "grant_type": if ciba { "urn:openid:params:grant-type:ciba" } else { "urn:ietf:params:oauth:grant-type:device_code" },
+        "scope": scope,
+        "authentication": { "amr": info.try_get::<serde_json::Value, _>("amr").map_err(db_error)?, "acr": acr },
+    });
+    let Some(hook_claims) = hooks::decide(
+        s,
+        tenant,
+        realm,
+        hooks::Trigger::PostLogin,
+        Some(user),
+        event,
+    )
+    .await?
+    else {
+        sqlx::query("UPDATE oauth_device_requests SET status='denied' WHERE device_hash=$1")
+            .bind(&hash)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        return Err(error("access_denied"));
+    };
     let mut response = oauth::issue(
         &mut tx,
         oauth::TokenGrant {
@@ -412,10 +437,12 @@ pub(super) async fn token(
             family: Uuid::new_v4(),
             session_hash: &session,
             dpop_jkt: proof.as_deref(),
+            hook_claims: &hook_claims,
         },
     )
     .await?;
-    let extra = client_scopes::claims(&s.pool, realm, pk, tenant, user, &scope, true).await?;
+    let mut extra = client_scopes::claims(&s.pool, realm, pk, tenant, user, &scope, true).await?;
+    extra.extend(hook_claims);
     let amr: Vec<String> = serde_json::from_value(info.try_get("amr").map_err(db_error)?)
         .map_err(|_| error("invalid_grant"))?;
     response.id_token = Some(

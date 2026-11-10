@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 const realm = '11111111-2222-4333-8444-555555555555';
+// Marketing and pricing pages live in apps/landing (see apps/landing/e2e).
+const landing = new URL(process.env.NEXT_PUBLIC_LANDING_URL || 'http://localhost:3001').origin;
 const organization = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const userId = '12345678-1234-4234-8234-123456789012';
 
@@ -54,6 +56,92 @@ test('account workspace remains usable at a narrow viewport', async ({ page }) =
       })),
   }));
   expect(overflow.document[0] <= overflow.document[1], JSON.stringify(overflow)).toBe(true);
+});
+
+test('account console creates recovery codes once and confirms before replacing them', async ({ page }) => {
+  const codes = Array.from({ length: 10 }, (_, i) => `AAAA-BBBB-CCCC-DD${String.fromCharCode(65 + i)}${String.fromCharCode(65 + i)}`);
+  let remaining = 0;
+  let posts = 0;
+  await page.route('**/api-backend/realms/*/account-api', route =>
+    route.fulfill({ json: { ...account, totp: true, recovery_codes_remaining: remaining } }));
+  await page.route('**/api-backend/realms/*/account-api/sessions', route => route.fulfill({ json: [] }));
+  await page.route('**/api-backend/realms/*/account-api/recovery-codes', async route => {
+    posts += 1;
+    expect(route.request().method()).toBe('POST');
+    if (posts === 3) return route.fulfill({ status: 403, body: 'step_up_required' });
+    remaining = 10;
+    return route.fulfill({ json: { codes } });
+  });
+  await page.goto(`/realms/${realm}/console/account`);
+  await page.getByRole('button', { name: 'Create recovery codes' }).click();
+  const list = page.getByRole('list', { name: 'Recovery codes' });
+  await expect(list.getByRole('listitem')).toHaveCount(10);
+  await expect(page.getByText('Save these codes now. They will not be shown again.')).toBeVisible();
+  await expect(page.getByText('10 unused recovery codes. Use one if you lose your authenticator app.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Replace recovery codes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Replace recovery codes?' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(posts).toBe(1);
+  await page.getByRole('button', { name: 'Replace recovery codes' }).click();
+  await dialog.getByRole('button', { name: 'Replace recovery codes' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(list.getByRole('listitem')).toHaveCount(10);
+  expect(posts).toBe(2);
+
+  await page.getByRole('button', { name: 'Replace recovery codes' }).click();
+  await dialog.getByRole('button', { name: 'Replace recovery codes' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Sign in again with your authenticator app, then create recovery codes.' })).toBeVisible();
+});
+
+test('MFA page emails a code and explains resend limits', async ({ page }) => {
+  let sends = 0;
+  await page.route('**/browser/mfa/email', route => {
+    sends += 1;
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ status: sends === 1 ? 204 : 429, body: '' });
+  });
+  await page.goto('/browser/mfa');
+  await expect(page.getByLabel('Verification or recovery code')).toBeVisible();
+  await page.getByRole('button', { name: 'Email me a code instead' }).click();
+  await expect(page.getByRole('status')).toHaveText('We sent a code to your email. It expires in 5 minutes.');
+  await page.getByRole('button', { name: 'Email me a code instead' }).click();
+  await expect(page.getByRole('status')).toHaveText('Wait a moment before asking for another code.');
+});
+
+test('account console turns email codes on and off', async ({ page }) => {
+  let emailMfa = false;
+  const calls = [];
+  await page.route('**/api-backend/realms/*/account-api', route =>
+    route.fulfill({ json: { ...account, email_mfa: emailMfa, recovery_codes_remaining: 0 } }));
+  await page.route('**/api-backend/realms/*/account-api/sessions', route => route.fulfill({ json: [] }));
+  await page.route('**/api-backend/realms/*/account-api/email-mfa', route => {
+    const method = route.request().method();
+    calls.push(method);
+    if (method === 'DELETE' && calls.filter(m => m === 'DELETE').length === 1) {
+      return route.fulfill({ status: 403, body: 'step_up_required' });
+    }
+    emailMfa = method === 'POST';
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/realms/${realm}/console/account`);
+  await page.getByRole('button', { name: 'Turn on email codes' }).click();
+  await expect(page.getByRole('button', { name: 'Turn off email codes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off email codes' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Sign in again with your second factor, then change email codes.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off email codes' }).click();
+  await expect(page.getByRole('button', { name: 'Turn on email codes' })).toBeVisible();
+  expect(calls).toEqual(['POST', 'DELETE', 'DELETE']);
+});
+
+test('email codes cannot be turned on without a verified address', async ({ page }) => {
+  await page.route('**/api-backend/realms/*/account-api', route =>
+    route.fulfill({ json: { ...account, email_verified: false, email_mfa: false, recovery_codes_remaining: 0 } }));
+  await page.route('**/api-backend/realms/*/account-api/sessions', route => route.fulfill({ json: [] }));
+  await page.goto(`/realms/${realm}/console/account`);
+  await expect(page.getByText('Verify your email address to use email codes.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on email codes' })).toBeDisabled();
 });
 
 test('organization console preserves scoped user actions and hierarchy', async ({ page }) => {
@@ -150,9 +238,16 @@ test('organization console preserves scoped user actions and hierarchy', async (
 
 });
 
-test('API documentation link opens Swagger UI through the frontend proxy', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'API documentation', exact: true }).click();
+test('legacy marketing paths redirect to the landing app', async ({ request }) => {
+  for (const [path, target] of [['/plans', `${landing}/pricing`], ['/', '/workspaces']]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(response.headers().location, path).toBe(target);
+  }
+});
+
+test('Swagger UI is served through the dashboard proxy', async ({ page }) => {
+  await page.goto('/swagger-ui/');
 
   await expect(page).toHaveURL(/\/swagger-ui\/$/);
   await expect(page.locator('#swagger-ui')).toBeVisible();
@@ -171,17 +266,16 @@ test('tenant setup separates operator provisioning from owner workspace signup',
   );
   await expect(page.getByLabel(/operator token/i)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Need to manage users or add a workspace?' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Create a workspace' })).toHaveAttribute('href', '/plans');
+  await expect(page.getByRole('link', { name: 'Create a workspace' })).toHaveAttribute('href', `${landing}/pricing`);
 });
 
-test('plans page gives existing buyers an email and password sign-in path', async ({ page }) => {
+test('existing buyers sign in with email and password', async ({ page }) => {
   let submitted = '';
   await page.route('**/browser/buyer-login', async route => {
     submitted = route.request().postData() ?? '';
     await route.fulfill({ status: 401, contentType: 'text/plain', body: 'invalid credentials' });
   });
-  await page.goto('/plans');
-  await page.getByRole('link', { name: 'Sign in to your workspace' }).click();
+  await page.goto('/buyer-login');
   await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
   await page.getByLabel('Work email').fill('buyer@example.test');
   await page.getByLabel('Password').fill('Buyer-password-fixture-123!');
@@ -250,6 +344,40 @@ test('buyers create project workspaces then add and enter environments', async (
   await expect(page).toHaveURL(`/dashboard?realm=${uat}`);
 });
 
+test('an expired access window is refreshed once, then the request is retried', async ({ page }) => {
+  let workspaceCalls = 0;
+  let refreshes = 0;
+  await page.route('**/api-backend/buyer-api/workspaces', route => {
+    workspaceCalls += 1;
+    return workspaceCalls === 1
+      ? route.fulfill({ status: 401, body: 'session expired' })
+      : route.fulfill({ json: { tenant: 'sample-tenant', workspaces: [] } });
+  });
+  await page.route('**/api-backend/browser/session/refresh', route => {
+    refreshes += 1;
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/workspaces');
+  await expect(page.getByRole('alert').filter({ hasText: 'No workspaces are available' })).toBeVisible();
+  expect(refreshes).toBe(1);
+  // Dev-mode Strict Mode mounts the loader twice; at least one call must be the retry.
+  expect(workspaceCalls).toBeGreaterThanOrEqual(2);
+});
+
+test('a refused session refresh leaves the user signed out', async ({ page }) => {
+  let refreshes = 0;
+  await page.route('**/api-backend/buyer-api/workspaces', route => route.fulfill({ status: 401, body: 'Sign in required.' }));
+  await page.route('**/api-backend/browser/session/refresh', route => {
+    refreshes += 1;
+    return route.fulfill({ status: 401, body: 'session ended; sign in again' });
+  });
+  await page.goto('/workspaces');
+  await expect(page.getByRole('alert').filter({ hasText: 'Sign in required.' })).toBeVisible();
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/buyer-login');
+  expect(refreshes).toBe(1);
+});
+
 test('workspace chooser offers creation when the signed-in buyer has no workspaces', async ({ page }) => {
   await page.route('**/api-backend/buyer-api/workspaces', route => route.fulfill({ json: {
     tenant: 'sample-workspace',
@@ -257,36 +385,13 @@ test('workspace chooser offers creation when the signed-in buyer has no workspac
   } }));
   await page.goto('/workspaces');
   await expect(page.getByRole('alert').filter({ hasText: 'No workspaces are available' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Create workspace' })).toHaveAttribute('href', '/plans');
+  await expect(page.getByRole('link', { name: 'Create workspace' })).toHaveAttribute('href', `${landing}/pricing`);
 });
 
-test('public home explains the workspace-to-API buyer path and links to plans and dashboard sign-in', async ({ page }) => {
+test('owner signup creates a workspace through the onboarding API and requires email verification', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Every sign-in. Every user. One identity platform./i })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Connect your product to identity' })).toBeVisible();
-  await expect(page.getByText('Authorization Code + PKCE', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Start building', exact: true })).toHaveAttribute('href', '/plans');
-  await expect(page.getByRole('link', { name: 'Log in', exact: true })).toHaveAttribute('href', '/buyer-login');
-  await expect(page.getByRole('link', { name: 'Operator setup' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Compare plans' })).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-});
-
-test('plan selection creates a workspace through the onboarding API and requires email verification', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/plans');
-  await expect(page.getByRole('heading', { name: 'Plans for your product.' })).toBeVisible();
-  await expect(page.getByRole('note')).toContainText('Checkout setup is incomplete');
-  await expect(page.getByRole('heading', { name: 'What the dashboard can manage' })).toBeVisible();
-  for (const tier of ['Free', 'Essentials', 'Professional', 'Enterprise']) {
-    await expect(page.getByRole('link', { name: `Select ${tier}` })).toBeVisible();
-  }
-  await expect(page.getByText(/\$35/).first()).toBeVisible();
-  await expect(page.getByText(/\$240/).first()).toBeVisible();
-
-  await page.getByRole('link', { name: 'Select Essentials' }).click();
-  await expect(page).toHaveURL(/\/signup\/owner\?plan=essentials$/);
+  // The landing pricing page links here; see apps/landing/e2e.
+  await page.goto('/signup/owner?plan=essentials');
   await expect(page.getByRole('heading', { name: 'Create your workspace' })).toBeVisible();
   await expect(page.getByRole('note')).toContainText('Verify your email after signup');
 
@@ -354,7 +459,6 @@ test('email verification completion keeps a validated application sign-in return
 test('owner dashboard reads scoped organization and user data from the identity APIs', async ({ page }) => {
   const realm = '9c77f48e-10c6-4d58-a49e-e0668c887f74';
   const second = 'c7fc21ab-8514-4bcf-b899-e7b0097cf4a7';
-  let production = false;
   let mau = 7;
   const root = 'b7dbfdd2-7944-44d5-8f18-a3e2ef22d7d9';
   await page.route(`**/api-backend/realms/*/admin-api/scopes`, (route) => route.fulfill({
@@ -390,20 +494,53 @@ test('owner dashboard reads scoped organization and user data from the identity 
     contentType: 'application/json',
     body: JSON.stringify({
       selected_plan: 'essentials', effective_plan: 'free', subscription_state: 'manual_review',
-      mau, mau_quota: 1000, applications: 1, organizations: 2, recent_security_events: 0,
+      mau, mau_quota: 1000, applications: 1, application_limit: 10, trial_ends_at: null, organizations: 2, recent_security_events: 0,
     }),
   }));
   await page.route(`**/api-backend/realms/*/buyer-api/applications`, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify([{ id: '7b5f1e0f-b7c8-4c9d-93e3-1eb4eaa6c8a1', client_id: 'example-web', confidential: true, enabled: true, revision: 0, scope_assignments: [], redirect_uris: ['https://app.example.test/callback'], post_logout_redirect_uris: [] }]),
+    body: JSON.stringify([{ id: '7b5f1e0f-b7c8-4c9d-93e3-1eb4eaa6c8a1', name: 'example-web', application_type: 'regular_web', client_id: 'example-web-client', confidential: true, third_party: false, environment: 'development', enabled: true, revision: 0, created_at: '2026-11-01T10:00:00.000Z', updated_at: '2026-11-01T10:00:00.000Z', scope_assignments: [], redirect_uris: ['https://app.example.test/callback'], post_logout_redirect_uris: [] }]),
   }));
   await page.route('**/api-backend/realms/*/buyer-api/application-scopes', route => route.fulfill({ json: [] }));
-  await page.route('**/api-backend/realms/*/buyer-api/connections', route => route.fulfill({ json: [] }));
-  let savedPolicy = { otp: 'conditional', otp_roles: [], verify_email: true, terms_required: false, reset_password_allowed: true };
+  let managedHooks = [];
+  await page.route('**/api-backend/realms/*/buyer-api/hooks**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/hooks')[1] || '';
+    if (!path && request.method() === 'GET') return route.fulfill({ json: managedHooks });
+    if (!path && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      const hook = { id: 'hook-one', ...body, enabled: true, created_at: '2026-11-09T00:00:00Z', updated_at: '2026-11-09T00:00:00Z' };
+      managedHooks = [hook];
+      return route.fulfill({ status: 201, json: { hook, secret: 'whsec_test_once' } });
+    }
+    const id = path.split('/')[1];
+    if (path.endsWith('/deliveries')) return route.fulfill({ json: [{ recorded_at: '2026-11-09T01:00:00Z', trigger: managedHooks[0]?.trigger, outcome: 'delivered', http_status: 202, duration_ms: 18 }] });
+    if (path.endsWith('/rotate-secret')) return route.fulfill({ json: { hook: managedHooks[0], secret: 'whsec_rotated_once' } });
+    if (request.method() === 'PATCH') {
+      managedHooks = managedHooks.map(hook => hook.id === id ? { ...hook, ...request.postDataJSON() } : hook);
+      return route.fulfill({ json: managedHooks.find(hook => hook.id === id) });
+    }
+    if (request.method() === 'DELETE') {
+      managedHooks = managedHooks.filter(hook => hook.id !== id);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
+  let createdConnection = null;
+  await page.route('**/api-backend/realms/*/buyer-api/connections', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    createdConnection = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: {
+      id: '5a3c2b1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d', ...createdConnection, issuer: 'https://github.com', enabled: false,
+      validated: false, secret_configured: false, application_ids: [], callback_uri: null } });
+  });
+  await page.route('**/api-backend/realms/*/buyer-api/connections/*/secret', route => route.fulfill({ status: 204 }));
+  let savedPolicy = { otp: 'conditional', otp_roles: [], verify_email: true, terms_required: false, reset_password_allowed: true, passwordless_email: false };
   let savedSecurityPolicy = {
     password_min_bytes: 12, session_lifetime_minutes: 60, login_max_attempts: 5,
     login_window_minutes: 15, login_lockout_minutes: 15,
+    password_min_character_classes: 1, password_history: 0, breached_password_check: 'off',
   };
   let denySecurityControl = false;
   await page.route('**/api-backend/realms/*/buyer-api/authentication-policy', route => {
@@ -501,7 +638,33 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await expect(page.getByRole('article').filter({ hasText: 'Organizations' }).getByText('2', { exact: true })).toBeVisible();
   await expect(page.getByRole('article').filter({ hasText: 'Monthly active users' }).getByText('7 / 1,000', { exact: true })).toBeVisible();
   await expect(page.getByText('Application registration complete')).toBeVisible();
-  await page.locator('summary').filter({ hasText: 'Notifications' }).click();
+  for (const width of [375, 750, 1440]) {
+    await page.setViewportSize({ width, height: 853 });
+    const notifications = page.getByRole('button', { name: /Notifications/ });
+    await notifications.click();
+    const dialog = page.getByRole('dialog', { name: 'Workspace notifications' });
+    await expect(dialog).toBeVisible();
+    const notificationBounds = await dialog.boundingBox();
+    expect(notificationBounds.x).toBeGreaterThanOrEqual(0);
+    expect(notificationBounds.x + notificationBounds.width).toBeLessThanOrEqual(width);
+    expect(notificationBounds.y + notificationBounds.height).toBeLessThanOrEqual(853);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(notifications).toBeFocused();
+    const environmentTrigger = page.getByRole('button', { name: 'Customer Portal / Development', exact: true });
+    await environmentTrigger.click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    const bounds = await menu.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(853);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(environmentTrigger).toBeFocused();
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: /Notifications/ }).click();
   await expect(page.getByText('The workspace subscription is in manual review.')).toBeVisible();
   await page.getByRole('link', { name: 'View usage and billing' }).click();
   await expect(page.getByRole('meter', { name: 'Monthly active user allowance used' })).toBeVisible();
@@ -512,30 +675,34 @@ test('owner dashboard reads scoped organization and user data from the identity 
   }
   mau = 7;
   await page.goto(`/dashboard?realm=${realm}&section=applications`);
-  const applicationMenu = page.getByRole('navigation', { name: 'Applications submenu' });
+  const applicationMenu = page.getByRole('group', { name: 'Applications submenu' });
   for (const label of ['Application', 'APIs', 'SSO Integration', 'Application Profile']) {
     await expect(applicationMenu.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('heading', { name: 'Register an application' })).toBeVisible();
-  for (const label of ['Application ID', 'Callback URL', 'Logout URL (optional)']) {
-    await expect(page.getByRole('textbox', { name: label })).toBeVisible();
-  }
-  expect(await page.locator('input[name="client_id"]').evaluate(input => {
-    const outlinedInput = input.closest('.MuiOutlinedInput-root');
-    return outlinedInput?.querySelectorAll('.MuiOutlinedInput-notchedOutline').length ?? 0;
-  })).toBe(1);
+  await expect(page.getByRole('table', { name: 'Applications' }).getByRole('link', { name: 'example-web' })).toBeVisible();
+  await expect(page.getByText('1 of 10 applications used · 9 remaining across all environments')).toBeVisible();
   await applicationMenu.getByRole('link', { name: 'APIs', exact: true }).click();
   await expect(page).toHaveURL(/section=apis$/);
   await expect(page.getByRole('heading', { name: 'API access' })).toBeVisible();
   await applicationMenu.getByRole('link', { name: 'SSO Integration', exact: true }).click();
   await expect(page).toHaveURL(/section=sso$/);
   await expect(page.getByRole('heading', { name: 'Single sign-on integrations' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'OIDC connections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Social and OIDC connections' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).click();
+  await page.getByRole('option', { name: 'GitHub' }).click();
+  await expect(page.getByLabel('OIDC issuer URL')).toHaveCount(0);
+  await page.getByLabel('Connection alias').fill('github');
+  await page.getByLabel('Display name').fill('GitHub');
+  await page.getByLabel('Client ID').fill('gh-client');
+  await page.getByLabel('Client secret').fill('gh-secret-0123456789');
+  await page.getByRole('button', { name: 'Create disabled connection' }).click();
+  await expect(page.getByText('Connection created. Its secret was encrypted and will not be shown again.')).toBeVisible();
+  expect(createdConnection).toEqual({ alias: 'github', display_name: 'GitHub', client_id: 'gh-client', preset: 'github' });
   await applicationMenu.getByRole('link', { name: 'Application Profile', exact: true }).click();
   await expect(page).toHaveURL(/section=application-profile$/);
   await page.getByText('Manage example-web').click();
   await expect(page.getByLabel('Callback URLs, one per line')).toHaveValue('https://app.example.test/callback');
-  await expect(page.getByRole('button', { name: 'Rotate client secret' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', /section=applications&app=7b5f1e0f/);
   await page.getByRole('link', { name: 'Activity', exact: true }).click();
   const activityTable = page.getByRole('table', { name: 'Recent workspace audit events' });
   await expect(activityTable).toBeVisible();
@@ -554,9 +721,15 @@ test('owner dashboard reads scoped organization and user data from the identity 
   for (const width of [375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const workspaceNavigation = page.getByRole('navigation', { name: 'Workspace sections' });
-    if (width < 900) await expect(workspaceNavigation).toBeHidden();
+    if (width < 600) await expect(workspaceNavigation).toBeHidden();
     else await expect(workspaceNavigation).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 768) {
+      const tabletDrawer = page.locator('#workspace-navigation .MuiDrawer-paper');
+      await expect(tabletDrawer).toHaveCSS('top', '48px');
+      expect((await page.locator('.MuiAppBar-root').boundingBox()).x).toBe(264);
+      await expect(page.locator('.MuiAppBar-root').getByRole('button', { name: 'Toggle navigation' })).toHaveCount(0);
+    }
   }
   const signInEvent = page.getByTestId('activity-event').filter({ hasText: 'Signed in' });
   await expect(signInEvent.getByText('jordan@example.test')).toBeVisible();
@@ -601,6 +774,7 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await expect(page.getByText('Select at least one role before saving.', { exact: true })).toBeVisible();
   await expect(savePolicy).toBeDisabled();
   await page.getByLabel('Workspace user administrator').check();
+  await page.getByLabel('Allow sign-in with an emailed code or link').check();
   await savePolicy.click();
   await expect(page.getByRole('status')).toHaveText('Authentication policy saved and audited.');
   expect(savedPolicy).toEqual({
@@ -609,6 +783,7 @@ test('owner dashboard reads scoped organization and user data from the identity 
     verify_email: true,
     terms_required: false,
     reset_password_allowed: true,
+    passwordless_email: true,
   });
   await page.goto(`/dashboard?realm=${realm}&section=security`);
   await expect(page.getByRole('heading', { name: 'Workspace security policy' })).toBeVisible();
@@ -624,11 +799,18 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await page.getByLabel('Minimum password length (bytes)').fill('11');
   await expect(page.getByRole('button', { name: 'Save security policy' })).toBeDisabled();
   await page.getByLabel('Minimum password length (bytes)').fill('14');
+  await page.getByLabel('Password history').fill('13');
+  await expect(page.getByRole('button', { name: 'Save security policy' })).toBeDisabled();
+  await page.getByLabel('Password history').fill('5');
+  await page.getByLabel('Required character types').fill('3');
+  await page.getByRole('combobox', { name: 'Breached-password check' }).click();
+  await page.getByRole('option', { name: 'On — refuse the password if the check is unavailable' }).click();
   await page.getByRole('button', { name: 'Save security policy' }).click();
   await expect(page.getByRole('status')).toHaveText('Workspace security policy saved and audited.');
   expect(savedSecurityPolicy).toEqual({
     password_min_bytes: 14, session_lifetime_minutes: 60, login_max_attempts: 5,
     login_window_minutes: 15, login_lockout_minutes: 15,
+    password_min_character_classes: 3, password_history: 5, breached_password_check: 'fail_closed',
   });
   denySecurityControl = true;
   await page.reload();
@@ -648,7 +830,7 @@ test('owner dashboard reads scoped organization and user data from the identity 
   for (const width of [375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const workspaceNavigation = page.getByRole('navigation', { name: 'Workspace sections' });
-    if (width < 900) await expect(workspaceNavigation).toBeHidden();
+    if (width < 600) await expect(workspaceNavigation).toBeHidden();
     else await expect(workspaceNavigation).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
@@ -656,8 +838,34 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeHidden();
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeVisible();
+  const mobileDrawer = page.locator('#workspace-navigation .MuiDrawer-paper');
+  await expect(mobileDrawer).toHaveCSS('top', '48px');
+  await expect(mobileDrawer).toHaveCSS('height', '852px');
+  await expect(mobileDrawer.getByRole('button', { name: 'Toggle navigation' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeVisible();
+  const workspaceNav = page.getByRole('navigation', { name: 'Workspace sections' });
+  await expect(workspaceNav).toBeVisible();
+  const drawerPaper = page.locator('#workspace-navigation .MuiDrawer-paper');
+  await expect(drawerPaper).toHaveCSS('top', '48px');
+  await expect(drawerPaper).toHaveCSS('height', '852px');
+  const expandedSidebarBox = await drawerPaper.boundingBox();
+  const expandedHeaderBox = await page.locator('.MuiAppBar-root').boundingBox();
+  expect(expandedSidebarBox.y).toBe(48);
+  expect(expandedHeaderBox.x).toBe(expandedSidebarBox.width);
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeVisible();
+  const expandedMainX = (await page.getByRole('main').boundingBox()).x;
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(drawerPaper).toHaveCSS('width', '72px');
+  const collapsedHeaderBox = await page.locator('.MuiAppBar-root').boundingBox();
+  expect(collapsedHeaderBox.x).toBe(72);
+  await expect(page.getByRole('searchbox', { name: 'Find a section' })).toHaveCount(0);
+  await expect(workspaceNav.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+  const collapsedMainX = (await page.getByRole('main').boundingBox()).x;
+  expect(collapsedMainX).toBeLessThan(expandedMainX);
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Find a section' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Find a section' }).fill('user');
   await page.getByRole('link', { name: 'User Management', exact: true }).click();
   await expect(page).toHaveURL(/section=users$/);
@@ -666,9 +874,41 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Workspace users' })).toBeVisible();
   await page.getByText('Customer Portal / Development', { exact: true }).click();
-  await page.getByRole('link', { name: 'Stage' }).click();
+  await page.getByRole('menuitem', { name: 'Stage', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`realm=${second}&section=users`));
   await expect(page.getByText('Customer Portal / Stage', { exact: true })).toBeVisible();
+  await page.goto(`/dashboard?realm=${realm}&section=actions`);
+  await expect(page.getByRole('heading', { name: 'Signed webhook triggers' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Actions submenu' }).getByText('Planned')).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: 'No webhook triggers configured' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add first trigger' }).click();
+  await page.getByRole('combobox', { name: 'Trigger' }).click();
+  await page.getByRole('option', { name: 'Before registration' }).click();
+  await page.getByLabel('HTTPS endpoint URL').fill('https://hooks.example.test/identity');
+  await page.getByLabel('Timeout (milliseconds)').fill('2500');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const secretDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
+  await expect(secretDialog.getByLabel('Signing secret (shown once)')).toHaveValue('whsec_test_once');
+  await secretDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('heading', { name: 'Before registration' })).toBeVisible();
+  await page.getByRole('switch', { name: 'Disable Before registration' }).click();
+  await expect(page.getByRole('status')).toHaveText('Trigger disabled.');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('HTTPS endpoint URL').fill('https://hooks.example.test/updated');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Webhook settings saved.');
+  await page.getByRole('button', { name: 'Delivery history' }).click();
+  await expect(page.getByRole('table', { name: 'Webhook delivery history' })).toContainText('delivered');
+  await page.getByRole('button', { name: 'Rotate secret' }).click();
+  const rotateDialog = page.getByRole('dialog', { name: 'Rotate signing secret?' });
+  await rotateDialog.getByRole('button', { name: 'Rotate secret' }).click();
+  const rotatedSecretDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
+  await expect(rotatedSecretDialog.getByLabel('Signing secret (shown once)')).toHaveValue('whsec_rotated_once');
+  await rotatedSecretDialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete webhook trigger?' });
+  await deleteDialog.getByRole('button', { name: 'Delete trigger' }).click();
+  await expect(page.getByRole('heading', { name: 'No webhook triggers configured' })).toBeVisible();
   await page.goto(`/dashboard?realm=${realm}&section=settings`);
   await expect(page.getByRole('heading', { name: 'Workspace environments', level: 1 })).toBeVisible();
   await expect(page.getByText('Current environment: Development')).toBeVisible();
@@ -754,7 +994,7 @@ test('live owner dashboard reads workspace data from the disposable identity API
   await page.goto(`/dashboard?realm=${realm}&section=authentication`);
   await expect(page.getByLabel('Multi-factor authentication')).toHaveValue('role');
   await expect(page.getByRole('checkbox', { name: 'Viewer', exact: true })).toBeChecked();
-  await expect(page.getByRole('heading', { name: 'OIDC connections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Social and OIDC connections' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Test OIDC' })).toBeVisible();
   await page.goto(`/dashboard?realm=${realm}&section=security`);
   await expect(page.getByRole('heading', { name: 'Workspace security policy' })).toBeVisible();
@@ -773,17 +1013,6 @@ test('live owner dashboard reads workspace data from the disposable identity API
   expect(apiResponses.some(response => response.path.endsWith('/buyer-api/connections') && response.status === 200)).toBe(true);
   expect(apiResponses.filter(response => response.path.endsWith('/buyer-api/authentication-policy') && response.status === 200).length).toBeGreaterThanOrEqual(2);
   expect(apiResponses.some(response => response.path.endsWith('/buyer-api/security-policy') && response.status === 200)).toBe(true);
-});
-
-test('plans stay within a narrow mobile viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/plans');
-  await expect(page.getByRole('link', { name: 'Select Free' })).toBeVisible();
-  const dimensions = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
 });
 
 test('application test login requires matching state and consumes its verifier once', async ({ page }) => {
@@ -828,12 +1057,12 @@ test('live HTTPS application test login completes consent, PKCE, UserInfo, and c
     httpOnly: true, secure: true, sameSite: 'Lax',
   }]);
   const realm = process.env.WEB_TEST_REALM;
-  await page.goto(`/browser/login?return_to=${encodeURIComponent(`/realms/${realm}/protocol/openid-connect/auth?client_id=live-browser-fixture`)}`);
+  await page.goto(`/browser/login?return_to=${encodeURIComponent(`/realms/${realm}/protocol/openid-connect/auth?client_id=${process.env.WEB_TEST_CLIENT_ID}`)}`);
   const logo = page.getByRole('img', { name: 'Northstar' });
   await expect(logo).toHaveAttribute('src', /^\/browser\/login-assets\/[0-9a-f-]{36}$/i);
   await expect.poll(() => logo.evaluate(image => image.naturalWidth)).toBe(1);
   await page.goto(`/dashboard?realm=${process.env.WEB_TEST_REALM}&section=applications`);
-  await page.getByRole('navigation', { name: 'Applications submenu' })
+  await page.getByRole('group', { name: 'Applications submenu' })
     .getByRole('link', { name: 'Application Profile', exact: true }).click();
   await page.getByText('Manage live-browser-fixture', { exact: true }).click();
   await page.getByRole('button', { name: 'Run test login' }).click();

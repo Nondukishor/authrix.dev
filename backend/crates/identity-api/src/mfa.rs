@@ -86,8 +86,10 @@ pub(super) fn matching_counter(seed: &[u8], code: &str, last: i64) -> Option<i64
     }
     None
 }
+/// Rows when the user has any second factor (authenticator app or email codes) and must pass MFA.
 pub(super) fn has_totp_query() -> &'static str {
-    "SELECT enabled FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled"
+    "SELECT 1 WHERE EXISTS(SELECT 1 FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled) \
+     OR EXISTS(SELECT 1 FROM user_email_mfa e WHERE e.tenant_id=$1 AND e.user_id=$2)"
 }
 
 #[derive(Serialize)]
@@ -169,7 +171,7 @@ pub(super) async fn pending(
 ) -> Result<String, ApiError> {
     pending_factor(s, tenant, user, return_to, "pwd", auth_version, None).await
 }
-/// `first_factor` is `pwd` or `kerberos`. The completed session keeps that factor instead of
+/// `first_factor` is `pwd`, `kerberos` or `email` (passwordless). The completed session keeps that factor instead of
 /// relabeling every authenticator prompt as a password login.
 pub(super) async fn pending_factor(
     s: &AppState,
@@ -180,7 +182,7 @@ pub(super) async fn pending_factor(
     auth_version: i64,
     source: Option<&[u8]>,
 ) -> Result<String, ApiError> {
-    if !matches!(first_factor, "pwd" | "kerberos") {
+    if !matches!(first_factor, "pwd" | "kerberos" | "email") {
         return Err(invalid("invalid first factor"));
     }
     let token = format!(
@@ -225,15 +227,31 @@ async fn verify(
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let user: Uuid = row.try_get("user_id").map_err(db_error)?;
     let attempts: i32 = row.try_get("attempts").map_err(db_error)?;
+    let first_factor: String = row.try_get("first_factor").map_err(db_error)?;
     if attempts >= 5 {
         return Err((StatusCode::TOO_MANY_REQUESTS, "challenge locked".into()));
     }
+    // Users with only email codes have no authenticator row.
     let totp=sqlx::query("SELECT seed_encrypted,last_counter FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled FOR UPDATE")
- .bind(tenant).bind(user).fetch_one(&mut *tx).await.map_err(db_error)?;
-    let encrypted: Vec<u8> = totp.try_get("seed_encrypted").map_err(db_error)?;
-    let last: i64 = totp.try_get("last_counter").map_err(db_error)?;
-    let matching = matching_counter(&unseal(&encrypted)?, code, last);
-    if matching.is_none() {
+ .bind(tenant).bind(user).fetch_optional(&mut *tx).await.map_err(db_error)?;
+    let matching = match totp {
+        Some(totp) => {
+            let encrypted: Vec<u8> = totp.try_get("seed_encrypted").map_err(db_error)?;
+            let last: i64 = totp.try_get("last_counter").map_err(db_error)?;
+            matching_counter(&unseal(&encrypted)?, code, last)
+        }
+        None => None,
+    };
+    let challenge_hash = Sha256::digest(token.as_bytes()).to_vec();
+    // An emailed code for this challenge, or a recovery code for a lost authenticator; either is
+    // spent in this transaction.
+    let accepted_other = matching.is_none()
+        // After a passwordless email sign-in only the authenticator or a recovery code counts.
+        && ((first_factor != "email" && email_mfa::redeem(&mut tx, &challenge_hash, code).await?)
+            || recovery_codes::redeem(&mut tx, tenant, user, code)
+                .await?
+                .is_some());
+    if matching.is_none() && !accepted_other {
         sqlx::query("UPDATE mfa_pending SET attempts=attempts+1 WHERE token_hash=$1")
             .bind(Sha256::digest(token.as_bytes()).to_vec())
             .execute(&mut *tx)
@@ -242,13 +260,15 @@ async fn verify(
         tx.commit().await.map_err(db_error)?;
         return Err((StatusCode::UNAUTHORIZED, "invalid code".into()));
     }
-    sqlx::query("UPDATE user_totp SET last_counter=$3 WHERE tenant_id=$1 AND user_id=$2")
-        .bind(tenant)
-        .bind(user)
-        .bind(matching)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    if let Some(counter) = matching {
+        sqlx::query("UPDATE user_totp SET last_counter=$3 WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant)
+            .bind(user)
+            .bind(counter)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
     sqlx::query("DELETE FROM mfa_pending WHERE token_hash=$1")
         .bind(Sha256::digest(token.as_bytes()).to_vec())
         .execute(&mut *tx)
@@ -270,6 +290,8 @@ async fn verify(
 fn completed_assurance(first_factor: &str) -> assurance::Assurance {
     if first_factor == "kerberos" {
         assurance::Assurance::kerberos_totp()
+    } else if first_factor == "email" {
+        assurance::Assurance::email_totp()
     } else {
         assurance::Assurance::password_totp()
     }
@@ -302,7 +324,7 @@ pub(super) async fn login_mfa(
 }
 pub(super) async fn mfa_page() -> Html<&'static str> {
     Html(
-        "<!doctype html><html><head><meta charset='utf-8'></head><body><h1>Verification code</h1><form method='post' action='/browser/mfa'><input name='code' inputmode='numeric' maxlength='6' required><button>Verify</button></form></body></html>",
+        "<!doctype html><html><head><meta charset='utf-8'></head><body><h1>Verification code</h1><form method='post' action='/browser/mfa'><label for='code'>Authenticator or recovery code</label> <input id='code' name='code' autocomplete='one-time-code' maxlength='19' required><button>Verify</button></form></body></html>",
     )
 }
 #[derive(Deserialize)]
@@ -319,8 +341,7 @@ pub(super) async fn browser_mfa(
     }
     let challenge = browser::cookie_value(&headers, "identity_mfa")
         .ok_or((StatusCode::UNAUTHORIZED, "missing challenge".into()))?;
-    let source = browser::cookie_value(&headers, "identity_session")
-        .map(|token| Sha256::digest(token.as_bytes()).to_vec());
+    let source = session_refresh::cookie_binding(&s, &headers, true).await?;
     let (tenant, user, return_to, factor, auth_version, step_up) =
         verify(&s, &challenge, &q.code, source.as_deref()).await?;
     let ret = return_to.ok_or(invalid("browser challenge missing redirect"))?;
@@ -337,7 +358,6 @@ pub(super) async fn browser_mfa(
         &headers,
     )
     .await?;
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     let secure = if browser::secure_cookie() {
         "; Secure"
     } else {
@@ -347,7 +367,7 @@ pub(super) async fn browser_mfa(
     response.headers_mut().append(
         SET_COOKIE,
         format!(
-            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{secure}"
         )
         .parse()
         .map_err(|_| invalid("cookie"))?,

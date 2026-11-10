@@ -1,16 +1,22 @@
 [
   {
-    "command": "Disposable Docker API startup + GET /health + SQLx migration count",
+    "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 36
+    "migrations": 61
   },
   {
-    "command": ".venv/bin/python scripts/mfa_regression.py",
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
+    "exit_code": 0,
+    "migrations": 61
+  },
+  {
+    "command": "python3 scripts/mfa_regression.py",
     "exit_code": 0
   },
   {
-    "command": ".venv/bin/python scripts/mfa_browser.py",
+    "command": "python3 scripts/mfa_browser.py",
     "exit_code": 0
   }
 ]

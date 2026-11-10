@@ -13,7 +13,7 @@ pub(super) async fn active(
     user: Uuid,
     hash: &[u8],
 ) -> Result<Vec<SessionSummary>, ApiError> {
-    let rows=sqlx::query("SELECT id,created_at::text AS created,expires_at::text AS expires,token_hash FROM user_sessions WHERE tenant_id=$1 AND user_id=$2 AND expires_at>now() ORDER BY created_at DESC LIMIT 100")
+    let rows=sqlx::query("SELECT id,created_at::text AS created,refresh_expires_at::text AS expires,token_hash FROM user_sessions WHERE tenant_id=$1 AND user_id=$2 AND refresh_expires_at>now() ORDER BY created_at DESC LIMIT 100")
  .bind(tenant).bind(user).fetch_all(&s.pool).await.map_err(db_error)?;
     rows.into_iter()
         .map(|r| {
@@ -81,7 +81,9 @@ pub(super) async fn browser_logout(
         }
         Some(_) => return Err(invalid("invalid return URL")),
     };
-    let (_, _, hash, _) = browser::browser_identity(&s, &headers).await?;
+    let hash = session_refresh::cookie_binding(&s, &headers, false)
+        .await?
+        .ok_or((StatusCode::UNAUTHORIZED, "browser login required".into()))?;
     sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
         .bind(hash)
         .execute(&s.pool)

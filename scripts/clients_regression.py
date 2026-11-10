@@ -38,6 +38,7 @@ def main():
     realm = post('/v1/realms', {'tenant_id': tenant, 'name': 'apps'}, 201, 'realm')['id']
     other = post('/v1/realms', {'tenant_id': tenant, 'name': 'other'}, 201, 'other realm')['id']
     foreign = post('/v1/tenants', {'slug': 'clients-x-' + uuid.uuid4().hex[:8]}, 201, 'foreign')['id']
+    post('/v1/realms', {'tenant_id': foreign, 'name': 'apps'}, 201, 'foreign realm')
     user = post('/v1/users', {'tenant_id': tenant, 'username': 'ada'}, 201, 'user')['id']
     password = secrets.token_urlsafe(24)
     expect(call('POST', '/v1/credentials/password', {

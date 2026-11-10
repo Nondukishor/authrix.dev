@@ -15,7 +15,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 KINIT = '/opt/homebrew/opt/krb5/bin/kinit'
-PROBE = ROOT / 'target' / 'debug' / 'kerberos_probe'
+PROBE = ROOT / 'backend' / 'target' / 'debug' / 'kerberos_probe'
 REALM = 'TEST.LOCAL'
 SERVICE = f'HTTP/host.docker.internal@{REALM}'
 CONTAINER = None
@@ -25,7 +25,7 @@ TEST_DIR = None
 def prepare():
     global CONTAINER, TEST_DIR
     if not PROBE.is_file():
-        raise AssertionError('build target/debug/kerberos_probe before the kerberos suite')
+        raise AssertionError('build backend/target/debug/kerberos_probe before the kerberos suite')
     TEST_DIR = ROOT / 'target' / 'kerberos-tests' / uuid.uuid4().hex
     work = TEST_DIR / 'work'
     work.mkdir(parents=True, mode=0o700)

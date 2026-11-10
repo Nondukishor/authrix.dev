@@ -1,0 +1,29 @@
+packages:
+  - apps/*
+  - packages/*
+  - backend
+
+# Pin shared versions once; workspace packages reference them with "catalog:".
+catalog:
+  "@emotion/cache": ^11.14.0
+  "@emotion/react": ^11.14.0
+  "@emotion/styled": ^11.14.1
+  "@mui/icons-material": ^9.5.0
+  "@mui/material": ^9.5.0
+  "@mui/material-nextjs": ^9.5.0
+  "@types/node": 22.20.5
+  "@types/react": 19.3.0
+  "@types/react-dom": 19.3.0
+  eslint: ^9.39.5
+  next: 16.4.5
+  next-intl: ^4.14.9
+  react: 19.3.1
+  react-dom: 19.3.1
+  typescript: 5.9.3
+
+# Only these dependencies may run install scripts.
+allowBuilds:
+  sharp: true
+  unrs-resolver: true
+  "@parcel/watcher": false
+  "@swc/core": false

@@ -1,2 +1,1 @@
-PASS: groups, composite roles, N-level inheritance, delegated admin bounds and isolation; OTP-required flow policy blocks bearer delegated role assignment
 PASS: cross-realm code/userinfo/introspection/rotation isolation, cross-tenant authorize denial, admin/user plane separation, deny-by-default admin guard, forged-session rejection, cross-tenant admin data boundaries and no-store protocol responses

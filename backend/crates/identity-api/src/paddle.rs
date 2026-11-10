@@ -435,10 +435,21 @@ async fn apply_subscription(
     } else {
         "suspended"
     };
-    sqlx::query("UPDATE tenant_subscriptions SET state=$2,paddle_event_at=$3,updated_at=now() WHERE paddle_subscription_id=$1 AND $3 >= COALESCE(paddle_event_at,'-infinity')")
+    // While trialing, the current billing period is the trial; it ends when the trial does.
+    let trial_ends_at = (status == "trialing")
+        .then(|| {
+            event
+                .data
+                .pointer("/current_billing_period/ends_at")
+                .and_then(Value::as_str)
+                .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .map(|at| at.with_timezone(&Utc))
+        })
+        .flatten();
+    sqlx::query("UPDATE tenant_subscriptions SET state=$2,paddle_event_at=$3,trial_ends_at=$4,updated_at=now() WHERE paddle_subscription_id=$1 AND $3 >= COALESCE(paddle_event_at,'-infinity')")
         .bind(id).bind(state).bind(DateTime::parse_from_rfc3339(&event.occurred_at)
             .map_err(|_| (StatusCode::BAD_REQUEST, "invalid webhook event time".into()))?
-            .with_timezone(&Utc)).execute(&mut **tx).await.map_err(db_error)?;
+            .with_timezone(&Utc)).bind(trial_ends_at).execute(&mut **tx).await.map_err(db_error)?;
     Ok(())
 }
 

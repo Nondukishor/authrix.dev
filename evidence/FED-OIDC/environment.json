@@ -2,7 +2,7 @@
   "mock_issuer": "https://localhost:9443",
   "reference_issuer": "https://localhost:8443/realms/upstream",
   "tls": "per-run test CA under target/fed-test",
-  "reference_idp": "target/debug/reference_idp",
+  "reference_idp": "backend/target/debug/reference_idp",
   "checks": [
     "mock: code flow + PKCE S256 + nonce + session",
     "mock: login CSRF binding, state replay, expiry, upstream error",

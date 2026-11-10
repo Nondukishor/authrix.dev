@@ -32,6 +32,9 @@ pub(crate) struct Policy {
     pub terms_required: bool,
     #[serde(default)]
     pub reset_password_allowed: bool,
+    /// Passwordless sign-in by emailed code or link for authorization requests.
+    #[serde(default)]
+    pub passwordless_email: bool,
 }
 fn conditional() -> String {
     "conditional".into()
@@ -44,6 +47,7 @@ impl Default for Policy {
             verify_email: false,
             terms_required: false,
             reset_password_allowed: false,
+            passwordless_email: false,
         }
     }
 }
@@ -59,7 +63,7 @@ pub(crate) fn validate_policy(p: &Policy) -> Result<(), ApiError> {
     Ok(())
 }
 pub(crate) async fn policy(pool: &PgPool, realm: Uuid) -> Result<Policy, ApiError> {
-    let Some(r) = sqlx::query("SELECT otp,otp_roles,verify_email,terms_required,reset_password_allowed FROM realm_authentication_policies WHERE realm_id=$1")
+    let Some(r) = sqlx::query("SELECT otp,otp_roles,verify_email,terms_required,reset_password_allowed,passwordless_email FROM realm_authentication_policies WHERE realm_id=$1")
         .bind(realm).fetch_optional(pool).await.map_err(db_error)?
     else {
         return Ok(Policy::default());
@@ -70,6 +74,7 @@ pub(crate) async fn policy(pool: &PgPool, realm: Uuid) -> Result<Policy, ApiErro
         verify_email: r.try_get("verify_email").map_err(db_error)?,
         terms_required: r.try_get("terms_required").map_err(db_error)?,
         reset_password_allowed: r.try_get("reset_password_allowed").map_err(db_error)?,
+        passwordless_email: r.try_get("passwordless_email").map_err(db_error)?,
     })
 }
 async fn realm_tenant(pool: &PgPool, realm: Uuid) -> Result<Uuid, ApiError> {
@@ -110,8 +115,8 @@ pub(crate) async fn put_policy(
     if found != p.otp_roles.len() as i64 {
         return Err(invalid("otp_roles must be roles of the realm's tenant"));
     }
-    sqlx::query("INSERT INTO realm_authentication_policies(realm_id,otp,otp_roles,verify_email,terms_required,reset_password_allowed) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(realm_id) DO UPDATE SET otp=EXCLUDED.otp,otp_roles=EXCLUDED.otp_roles,verify_email=EXCLUDED.verify_email,terms_required=EXCLUDED.terms_required,reset_password_allowed=EXCLUDED.reset_password_allowed,updated_at=now()")
-        .bind(realm).bind(&p.otp).bind(&p.otp_roles).bind(p.verify_email).bind(p.terms_required).bind(p.reset_password_allowed)
+    sqlx::query("INSERT INTO realm_authentication_policies(realm_id,otp,otp_roles,verify_email,terms_required,reset_password_allowed,passwordless_email) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(realm_id) DO UPDATE SET otp=EXCLUDED.otp,otp_roles=EXCLUDED.otp_roles,verify_email=EXCLUDED.verify_email,terms_required=EXCLUDED.terms_required,reset_password_allowed=EXCLUDED.reset_password_allowed,passwordless_email=EXCLUDED.passwordless_email,updated_at=now()")
+        .bind(realm).bind(&p.otp).bind(&p.otp_roles).bind(p.verify_email).bind(p.terms_required).bind(p.reset_password_allowed).bind(p.passwordless_email)
         .execute(&s.pool).await.map_err(db_error)?;
     audit(
         &s.pool,
@@ -300,6 +305,39 @@ pub(crate) async fn directory_managed(
             .is_some(),
     )
 }
+/// Whether the pending action was started by the user rather than assigned to them.
+async fn self_requested(
+    pool: &PgPool,
+    tenant: Uuid,
+    user: Uuid,
+    action: &str,
+) -> Result<bool, ApiError> {
+    Ok(sqlx::query("SELECT 1 FROM user_required_actions WHERE tenant_id=$1 AND user_id=$2 AND action=$3 AND completed_at IS NULL AND user_requested")
+        .bind(tenant).bind(user).bind(action).fetch_optional(pool).await.map_err(db_error)?
+        .is_some())
+}
+async fn cancel_self_requested(pool: &PgPool, c: &Ctx, action: &str) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    let removed = sqlx::query("DELETE FROM user_required_actions WHERE tenant_id=$1 AND user_id=$2 AND action=$3 AND completed_at IS NULL AND user_requested")
+        .bind(c.tenant).bind(c.user).bind(action).execute(&mut *tx).await.map_err(db_error)?;
+    if removed.rows_affected() == 0 {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "this action cannot be cancelled".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND NOT enabled")
+        .bind(c.tenant)
+        .bind(c.user)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details) VALUES($1,'user',$2,'required_action.cancelled',$2,$3)")
+        .bind(c.tenant).bind(c.user).bind(serde_json::json!({ "action": action }))
+        .execute(&mut *tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(())
+}
 async fn complete(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
@@ -327,7 +365,10 @@ pub(crate) async fn context(
     realm: Uuid,
 ) -> Result<Ctx, ApiError> {
     let (tenant, user, session, _) = browser::browser_identity(s, headers).await?;
-    let acr: String = sqlx::query("SELECT ss.acr FROM user_sessions ss JOIN realms r ON r.tenant_id=ss.tenant_id AND r.id=$2 AND r.enabled WHERE ss.token_hash=$1")
+    // A normal directory account may only enter flows for its own environment.
+    // The workspace operator is the one exception: its Development-granted
+    // subscription permission can span realms in the same workspace.
+    let acr: String = sqlx::query("SELECT ss.acr FROM user_sessions ss JOIN users u ON u.tenant_id=ss.tenant_id AND u.id=ss.user_id AND u.realm_id=ss.realm_id AND u.enabled JOIN realms r ON r.tenant_id=ss.tenant_id AND r.id=$2 AND r.enabled WHERE ss.token_hash=$1 AND (ss.realm_id=r.id OR EXISTS (SELECT 1 FROM workspace_operator_permissions(ss.tenant_id,ss.user_id,r.workspace_id)))")
         .bind(&session).bind(realm).fetch_optional(&s.pool).await.map_err(db_error)?
         .ok_or((StatusCode::FORBIDDEN, "realm mismatch".into()))?
         .try_get("acr").map_err(db_error)?;
@@ -391,8 +432,13 @@ pub(crate) async fn actions_page(
                 tx.commit().await.map_err(db_error)?;
                 return Ok(actions_redirect(&q.return_to).into_response());
             };
+            let cancel = if self_requested(&s.pool, c.tenant, c.user, action).await? {
+                "<button type='submit' name='decision' value='cancel' formnovalidate>Cancel setup</button>"
+            } else {
+                ""
+            };
             format!(
-                "<p>Your account requires an authenticator app. Add this key, then enter the 6-digit code it shows.</p><p>Key: <code>{secret}</code></p><p>Setup URI: <code>otpauth://totp/Identity?secret={secret}&amp;issuer=Identity&amp;algorithm=SHA1&amp;digits=6&amp;period=30</code></p><label>Code <input name='code' inputmode='numeric' pattern='[0-9]{{6}}' maxlength='6' required autocomplete='one-time-code'></label><button type='submit'>Verify</button>"
+                "<p>Your account requires an authenticator app. Add this key, then enter the 6-digit code it shows.</p><p>Key: <code>{secret}</code></p><p>Setup URI: <code>otpauth://totp/Identity?secret={secret}&amp;issuer=Identity&amp;algorithm=SHA1&amp;digits=6&amp;period=30</code></p><label>Code <input name='code' inputmode='numeric' pattern='[0-9]{{6}}' maxlength='6' required autocomplete='one-time-code'></label><button type='submit'>Verify</button>{cancel}"
             )
         }
         "UPDATE_PROFILE" => {
@@ -499,6 +545,11 @@ pub(crate) async fn actions_post(
         _ => Vec::new(),
     };
     let next = actions_redirect(&return_to).into_response();
+    if f.action == "CONFIGURE_TOTP" && f.decision.as_deref() == Some("cancel") {
+        // Removes only the user's own request; the gate re-applies any policy requirement.
+        cancel_self_requested(&s.pool, &c, "CONFIGURE_TOTP").await?;
+        return Ok(next);
+    }
     if !pending.contains(&f.action.as_str()) {
         return Ok(next);
     }
@@ -515,7 +566,14 @@ pub(crate) async fn actions_post(
                     "password is managed by the directory".into(),
                 ));
             }
-            security_policy::validate_password(&s.pool, c.tenant, password).await?;
+            security_policy::check_password(
+                &s.pool,
+                c.tenant,
+                Some(c.user),
+                security_policy::PasswordSource::RequiredAction,
+                password,
+            )
+            .await?;
             let hash = hash_password(password)?;
             sqlx::query("INSERT INTO user_credentials(tenant_id,user_id,password_hash) SELECT $1,u.id,$3 FROM users u WHERE u.tenant_id=$1 AND u.id=$2 FOR UPDATE OF u ON CONFLICT(tenant_id,user_id) DO UPDATE SET password_hash=EXCLUDED.password_hash,updated_at=now()")
                 .bind(c.tenant).bind(c.user).bind(hash).execute(&mut *tx).await.map_err(db_error)?;
@@ -612,6 +670,16 @@ pub(crate) async fn actions_post(
     }
     complete(&mut tx, c.tenant, c.user, &f.action).await?;
     tx.commit().await.map_err(db_error)?;
+    if f.action == "UPDATE_PASSWORD" {
+        hooks::notify(
+            s.clone(),
+            c.tenant,
+            None,
+            hooks::Trigger::PostChangePassword,
+            c.user,
+            serde_json::json!({ "user": { "id": c.user }, "method": "required_action" }),
+        );
+    }
     Ok(next)
 }
 async fn end_other_sessions(

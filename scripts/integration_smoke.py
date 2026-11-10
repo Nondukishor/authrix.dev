@@ -50,6 +50,9 @@ status, _ = request('POST',f"/v1/organizations/{org['id']}/move",{'tenant_id':te
 check(status,400,'reject organization cycle')
 status, second_tenant = request('POST','/v1/tenants',{'slug':'test-'+uuid.uuid4().hex[:16]},True)
 check(status,201,'create tenant two')
+# Directory data lives in an environment: a tenant without one cannot hold users yet.
+check(request('POST','/v1/users',{'tenant_id':second_tenant['id'],'username':'no-environment'},True)[0],400,'reject user without an environment')
+check(request('POST','/v1/realms',{'tenant_id':second_tenant['id'],'name':'smokerealm'},True)[0],201,'create realm two')
 status, _ = request('POST','/v1/organizations',{'tenant_id':second_tenant['id'],'parent_id':org['id'],'name':'leak'},True)
 check(status,400,'reject cross-tenant parent')
 # Extended BASE-04 checks use generated synthetic credentials and never print tokens.

@@ -1,0 +1,45 @@
+{
+  "task": "ENV-ISO-01",
+  "date": "2026-11-09",
+  "status": "implemented_unverified",
+  "slice": "OAuth grants and federation identity bindings",
+  "changes": [
+    "Migration 0069 revokes existing OAuth token grants, removes transient authorization codes and cross-environment consents/links, records aggregate counts in the existing migration audit event, and adds realm-aware foreign keys for user-bound protocol records.",
+    "OAuth authorization, code exchange, refresh, introspection, userinfo, and token exchange now bind the user and session realm to the client/request realm.",
+    "Explicit external identity linking refuses users outside the provider realm.",
+    "The disposable environment regression requires a same-environment OAuth token insert to succeed and a cross-environment token insert to fail."
+  ],
+  "checks": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "result": "passed"
+    },
+    {
+      "command": "python3 -m py_compile ../scripts/environment_regression.py",
+      "result": "passed"
+    },
+    {
+      "command": "python3 -m json.tool ../TASK_STATUS.json and ../evidence/ENV-ISO-01/protocol-isolation.json",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    },
+    {
+      "command": "cargo check -p identity-api --locked",
+      "result": "blocked_before_project_compile",
+      "summary": "Host libgssapi 0.9.1 bindings omit gss_localname, gss_store_cred, gss_unwrap_iov, gss_wrap_iov, and gss_wrap_iov_length symbols."
+    },
+    {
+      "command": "Disposable PostgreSQL scripts/environment_regression.py",
+      "result": "not_run",
+      "known_blocker": "PostgreSQL CLI tools are unavailable and local Docker daemon access is denied."
+    }
+  ],
+  "remaining": [
+    "Apply the migration to a disposable fresh and upgrade database; validate constraints, backfill, audit counts, and retry behavior.",
+    "Cover remaining MFA/federation state, admin listings, and legacy write paths.",
+    "Run positive/negative HTTP and browser environment isolation regressions."
+  ]
+}

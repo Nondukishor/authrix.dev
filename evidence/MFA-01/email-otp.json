@@ -1,0 +1,16 @@
+{
+  "mail": "Mailpit (SMTP 127.0.0.1:1025)",
+  "checks": [
+    "email codes need a verified address, same-origin requests, and cannot be turned on twice",
+    "adding email codes to an account with an authenticator requires an MFA-completed session",
+    "API sign-in: code mailed (text only, no links), wrong code rejected, code works once and only for its challenge",
+    "resends are 30 s apart, capped at 3 per challenge, and only the newest code works",
+    "expired codes are rejected",
+    "5 wrong codes lock the challenge; a locked challenge accepts no code and sends no mail",
+    "one user's code does not work for another user's challenge",
+    "codes go to the address saved when the factor was turned on, not a later profile address",
+    "browser MFA page: same-origin send, emailed code completes sign-in at loa:2",
+    "turning email codes off requires MFA; afterwards sign-in no longer asks for a code",
+    "turning on, sending and turning off are audited"
+  ]
+}

@@ -15,6 +15,8 @@ use lettre::{
 };
 
 const TOKEN_MINUTES: i32 = 30;
+/// Invitations stay usable for 7 days.
+const INVITATION_MINUTES: i32 = 7 * 24 * 60;
 
 fn unavailable() -> ApiError {
     (
@@ -161,6 +163,56 @@ fn deliver(
     });
     Ok(())
 }
+/// Mail a passwordless sign-in code and link. Both open the same pending sign-in, expire with it,
+/// and work only in the browser that asked for them.
+pub(crate) fn deliver_sign_in(to: &str, code: &str, link: &str) -> Result<(), ApiError> {
+    deliver(
+        to,
+        "Your sign-in link",
+        &format!(
+            "Your sign-in code is {code}. Enter it on the sign-in page, or open the link below in the same browser. Both expire in 5 minutes and work once."
+        ),
+        link,
+        "Sign in",
+        "If you did not try to sign in, ignore this message.",
+    )
+}
+/// Mail a sign-in code. The code is sent as text only; nothing in the message is clickable.
+pub(crate) fn deliver_code(to: &str, code: &str) -> Result<(), ApiError> {
+    let (transport, from) = smtp()?;
+    let to: Mailbox = to.parse().map_err(|_| invalid("invalid email address"))?;
+    let text = format!(
+        "Your sign-in code is {code}\n\nIt expires in 5 minutes and works once. If you did not try to sign in, change your password.\n"
+    );
+    let html = format!(
+        "<!doctype html><html><body><p>Your sign-in code is</p><p style=\"font-size:24px;font-weight:700;letter-spacing:4px\">{}</p><p>It expires in 5 minutes and works once. If you did not try to sign in, change your password.</p></body></html>",
+        html_escape(code)
+    );
+    let message = Message::builder()
+        .from(from)
+        .to(to)
+        .subject("Your sign-in code")
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_PLAIN)
+                        .body(text),
+                )
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_HTML)
+                        .body(html),
+                ),
+        )
+        .map_err(|_| invalid("invalid email message"))?;
+    tokio::spawn(async move {
+        if transport.send(message).await.is_err() {
+            eprintln!("email delivery failed: sign-in code");
+        }
+    });
+    Ok(())
+}
 /// Creates a token unless one of the same kind was issued within `throttle_secs`.
 async fn issue_token(
     s: &AppState,
@@ -170,10 +222,15 @@ async fn issue_token(
     return_to: &str,
     throttle_secs: f64,
 ) -> Result<Option<String>, ApiError> {
+    let minutes = if kind == "invitation" {
+        INVITATION_MINUTES
+    } else {
+        TOKEN_MINUTES
+    };
     let token = random_token();
     let row = sqlx::query("INSERT INTO action_tokens(token_hash,kind,tenant_id,user_id,realm_id,email,return_to,expires_at) SELECT $1,$2,$3,$4,$5,$6,$7,now()+make_interval(mins=>$8) WHERE NOT EXISTS (SELECT 1 FROM action_tokens WHERE tenant_id=$3 AND user_id=$4 AND kind=$2 AND created_at>now()-make_interval(secs=>$9)) RETURNING 1")
         .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(kind).bind(tenant).bind(user).bind(realm)
-        .bind(email).bind(return_to).bind(TOKEN_MINUTES).bind(throttle_secs)
+        .bind(email).bind(return_to).bind(minutes).bind(throttle_secs)
         .fetch_optional(&s.pool).await.map_err(db_error)?;
     Ok(row.map(|_| token))
 }
@@ -204,6 +261,47 @@ pub(crate) async fn send_verification(
             "Verify email address",
             "If you did not request this, ignore this message.",
         )?;
+    }
+    Ok(())
+}
+/// Mails an invitation to set a password. Sent synchronously so the caller can withdraw the
+/// account when delivery fails.
+pub(crate) async fn send_invitation(
+    s: &AppState,
+    invited: (Uuid, Uuid, Uuid),
+    email: &str,
+    organization: &str,
+    return_to: &str,
+) -> Result<(), ApiError> {
+    let (transport, from) = smtp()?;
+    let Some(token) = issue_token(s, "invitation", invited, email, return_to, 0.0).await? else {
+        return Ok(());
+    };
+    let base = crate::federation_oidc::browser_base()?;
+    let to: Mailbox = email
+        .parse()
+        .map_err(|_| invalid("invalid email address"))?;
+    let message = linked_message(
+        from,
+        to,
+        "You have been invited",
+        &format!(
+            "You have been invited to join {organization}. Choose a password within 7 days to activate your account."
+        ),
+        &format!("{base}/browser/reset-password/confirm?key={token}"),
+        "Accept invitation",
+        "If you were not expecting this invitation, ignore this message.",
+    )?;
+    if transport.send(message).await.is_err() {
+        sqlx::query("DELETE FROM action_tokens WHERE token_hash=$1 AND kind='invitation'")
+            .bind(Sha256::digest(token.as_bytes()).to_vec())
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?;
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "invitation email could not be sent; try again shortly".into(),
+        ));
     }
     Ok(())
 }
@@ -330,8 +428,8 @@ pub(crate) async fn reset_request(
     let name = q.username.trim();
     if !name.is_empty() && name.len() <= 254 {
         // A username match wins over another account's email address.
-        let row = sqlx::query("SELECT u.id,u.email FROM users u WHERE u.tenant_id=$1 AND u.enabled AND u.email IS NOT NULL AND (u.username=$2 OR lower(u.email)=lower($2)) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) ORDER BY (u.username=$2) DESC LIMIT 1")
-            .bind(tenant).bind(name).fetch_optional(&s.pool).await.map_err(db_error)?;
+        let row = sqlx::query("SELECT u.id,u.email FROM users u WHERE u.tenant_id=$1 AND u.realm_id=$3 AND u.enabled AND u.email IS NOT NULL AND (u.username=$2 OR lower(u.email)=lower($2)) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) ORDER BY (u.username=$2) DESC LIMIT 1")
+            .bind(tenant).bind(name).bind(realm_of(&q.return_to)?).fetch_optional(&s.pool).await.map_err(db_error)?;
         if let Some(row) = row {
             let user: Uuid = row.try_get("id").map_err(db_error)?;
             let email: String = row.try_get("email").map_err(db_error)?;
@@ -379,7 +477,7 @@ pub(crate) async fn reset_confirm_page(
     if !valid_token(&q.key) {
         return Err(invalid("This link is invalid or has expired."));
     }
-    let tenant = sqlx::query_scalar("SELECT tenant_id FROM action_tokens WHERE token_hash=$1 AND kind='reset_password' AND expires_at>now()")
+    let tenant = sqlx::query_scalar("SELECT tenant_id FROM action_tokens WHERE token_hash=$1 AND kind IN ('reset_password','invitation') AND expires_at>now()")
         .bind(Sha256::digest(q.key.as_bytes()).to_vec())
         .fetch_optional(&s.pool)
         .await
@@ -420,16 +518,24 @@ pub(crate) async fn reset_confirm(
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     // Lock the account before consuming reset state or writing its credential.
-    let target = sqlx::query("SELECT a.tenant_id FROM action_tokens a JOIN users u ON u.tenant_id=a.tenant_id AND u.id=a.user_id WHERE a.token_hash=$1 AND a.kind='reset_password' AND a.expires_at>now() FOR UPDATE OF u")
+    let target = sqlx::query("SELECT a.tenant_id,a.user_id FROM action_tokens a JOIN users u ON u.tenant_id=a.tenant_id AND u.id=a.user_id WHERE a.token_hash=$1 AND a.kind IN ('reset_password','invitation') AND a.expires_at>now() FOR UPDATE OF u")
         .bind(Sha256::digest(q.key.as_bytes()).to_vec())
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?
         .ok_or(invalid("This link is invalid or has expired."))?;
     let target_tenant: Uuid = target.try_get("tenant_id").map_err(db_error)?;
-    crate::security_policy::validate_password(&s.pool, target_tenant, &q.password).await?;
+    let target_user: Uuid = target.try_get("user_id").map_err(db_error)?;
+    crate::security_policy::check_password(
+        &s.pool,
+        target_tenant,
+        Some(target_user),
+        crate::security_policy::PasswordSource::Reset,
+        &q.password,
+    )
+    .await?;
     let hash = hash_password(&q.password)?;
-    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='reset_password' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) RETURNING a.tenant_id,a.user_id,a.return_to")
+    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind IN ('reset_password','invitation') AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) AND NOT EXISTS (SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) RETURNING a.tenant_id,a.user_id,a.return_to")
         .bind(Sha256::digest(q.key.as_bytes()).to_vec()).fetch_optional(&mut *tx).await.map_err(db_error)?
         .ok_or(invalid("This link is invalid or has expired."))?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
@@ -440,7 +546,7 @@ pub(crate) async fn reset_confirm(
     for statement in [
         "DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2",
         "DELETE FROM mfa_pending WHERE tenant_id=$1 AND user_id=$2",
-        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='reset_password'",
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind IN ('reset_password','invitation')",
         "UPDATE users SET email_verified=true WHERE tenant_id=$1 AND id=$2",
         "UPDATE user_required_actions SET completed_at=now() WHERE tenant_id=$1 AND user_id=$2 AND action IN ('UPDATE_PASSWORD','VERIFY_EMAIL') AND completed_at IS NULL",
         "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'credential.reset_by_email',$2)",
@@ -453,6 +559,14 @@ pub(crate) async fn reset_confirm(
             .map_err(db_error)?;
     }
     tx.commit().await.map_err(db_error)?;
+    hooks::notify(
+        s.clone(),
+        tenant,
+        None,
+        hooks::Trigger::PostChangePassword,
+        user,
+        serde_json::json!({ "user": { "id": user }, "method": "reset" }),
+    );
     Ok(recovery_page(
         "Password updated",
         &format!(

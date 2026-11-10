@@ -178,6 +178,7 @@ All tasks start unchecked. Existing code must still be verified. Dependencies an
   - 2026-11-07: Replaced the workspace chooser’s Organization Administration redirect with a focused creation dialog containing only name and environment. It checks workspace-management scope, gates Production in the UI, posts through the tenant-scoped admin endpoint, and refreshes the chooser after success. Typecheck, focused Playwright modal/payload check, Docker build, and web health passed. Evidence: `evidence/SAAS-01/workspace-creation-dialog.json`.
   - 2026-11-07: Reworked the model to project workspace → Development/Stage/UAT/Production environments. Each environment remains a separate realm for issuer, application, and sign-in configuration. Added migration 0058, tenant-scoped workspace APIs, Development-first creation, Production permission/audit handling, environment selection, and tenant-bound regression coverage. Removed the obsolete realm-creation console form and label-only transition endpoint; documented that users, organizations, roles, and memberships remain tenant-wide. Frontend build/typecheck, 3 focused Playwright tests, Rust formatting, Python syntax checks, Docker API/web builds, migration/backfill presence, service health, and page/API smoke checks passed. The API integration regression was not run. Evidence: `evidence/SAAS-01/workspace-environment-hierarchy.json`.
   - 2026-11-07: Successful email verification now opens a clear success page with a workspace-owner login action or a validated application sign-in destination. Added the success page to the Next.js proxy allowlist. Four recovery unit tests, web typecheck, two focused Playwright checks, API/web Docker builds, container health, API health, and the live success route passed. The full flows integration suite was not run. Evidence: `evidence/SAAS-01/email-verification-success.json`.
+  - 2026-11-09: Replaced the planned Triggers page with owner-authorized management for signed webhook endpoints: create, edit, enable/disable, delete, rotate the one-time secret, and inspect delivery history. The page explains blocking versus asynchronous triggers and the HMAC/replay contract. Forms and the versioned action library remain clearly marked planned because safe code sandboxing and review controls do not exist. Dashboard TypeScript, ESLint, focused CRUD Playwright, Docker production build/health, and live Actions route passed. Evidence: `evidence/SAAS-01/actions-console.json`.
 
   - 2026-11-07: Refined the buyer dashboard drawer using the Minimal UI reference pattern: grouped sections, consistent MUI icons, a clear active state, nested application navigation, scrollable menu with anchored account settings, and a wider desktop rail. Preserved the dark theme and honest planned-state badges. Web typecheck and browser suite passed (12 passed, 2 conditional live-service skips); production Docker web rebuild is healthy and dashboard route returns 200. Evidence: `evidence/UI-01/grouped-navigation-drawer.json`. UI-01 remains implemented_unverified pending migration of remaining Rust-rendered authentication flows.
 
@@ -187,3 +188,82 @@ All tasks start unchecked. Existing code must still be verified. Dependencies an
   - 2026-11-07: Replaced the desktop Hide menu control with a profile avatar linked to account settings and kept the permanent desktop sidebar; narrow screens use a navigation toggle. Typecheck, focused responsive dashboard regression, and Docker rebuild/health passed. The refreshed live browser session had expired and displayed the protected sign-in page without navigation. Evidence: `evidence/UI-01/profile-avatar-desktop-navigation.json`.
 
   - 2026-11-07: Shared emerald MUI theme and semantic tokens now cover all Next.js UI sections; Rust native fallbacks use CSS generated from the same palette. Buyer branding remains configurable. Typecheck and frontend suite passed (15 passed, 2 conditional skips). Evidence: `evidence/UI-01/shared-green-theme.json`.
+  - 2026-11-08: Dashboard navigation now measures the wrapped header and positions the drawer below the language bar plus the actual header height. Replaced the remaining gold signup decoration with the shared on-dark divider token. Implementation is unverified; no checks were run in this turn.
+  - 2026-11-09: Added a top-left hamburger on all breakpoints, a full-height desktop drawer that collapses to an accessible 72px icon rail, and a content grid that expands when collapsed. Focused dashboard Playwright, ESLint, TypeScript, Docker production build, and container health passed. Evidence: `evidence/UI-01/sidebar-collapse.json`.
+  - 2026-11-09: Moved the desktop navigation toggle into the top of the dark sidebar, extended the sidebar from below the language bar to the viewport bottom, and aligned the header beside the sidebar in expanded and collapsed modes. Mobile keeps its toggle in the header and uses the temporary drawer. Focused owner-dashboard Playwright, ESLint, and TypeScript checks passed. Evidence: `evidence/UI-01/sidebar-top-alignment.json`.
+  - 2026-11-09: Extended the persistent sidebar breakpoint to 600px so tablet-sized screens (including 768px) show the same full-height navigation beside the header; narrow phones retain the temporary drawer. The responsive owner-dashboard Playwright check passed at 375px, 768px, 1024px, and 1440px, plus ESLint and TypeScript. Evidence: `evidence/UI-01/sidebar-top-alignment.json`.
+  - 2026-11-09: Removed the blank header-height strip above the open phone drawer. The temporary drawer now starts directly below the language bar, fills to the viewport bottom, and has its close button inside the dark sidebar. Owner-dashboard Playwright, ESLint, TypeScript and `git diff --check` passed. Evidence: `evidence/UI-01/sidebar-top-alignment.json`.
+  - 2026-11-09: Hid the duplicate header navigation toggle at tablet and desktop widths; the sidebar's own hamburger remains the navigation control. Narrow phones keep the header trigger to open their temporary drawer. Responsive Playwright, ESLint, and TypeScript passed. Evidence: `evidence/UI-01/sidebar-top-alignment.json`.
+
+## Auth0 feature-gap backlog (P1)
+
+Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth0 is a feature reference only; the AGENTS.md security invariants apply.
+
+- [x] **GAP-HOOKS [P1]** Signed webhook extensibility hooks (pre/post-registration, post-login custom claims, post-change-password, credentials-exchange)
+  - Status 2026-11-08: done. Migration 0064, `hooks.rs`, `docs/HOOKS.md`; `scripts/hooks_regression.py` passes (`evidence/GAP-HOOKS/hooks.json`). Known limits: notifications are single-attempt; credentials-exchange covers RFC 8693 token exchange only; management is API-only.
+  - Depends: SEC-01, FLOWS-01
+  - Suggested command: `cargo test --workspace hooks`
+  - Done when: HMAC-signed payloads with timestamp/replay window; per-hook timeout; pre-registration and post-login deny by default on error/timeout; custom claims cannot override reserved claims (iss, sub, aud, exp, nonce, acr, amr); per-hook audit log; tenant isolation and SSRF-guarded outbound targets; positive and negative tests.
+
+- [x] **GAP-MFA-RECOVERY [P1]** MFA recovery codes and email OTP factor
+  - Status 2026-11-08: done. Recovery codes and email codes verified (`evidence/MFA-01/recovery-codes.json`, `evidence/MFA-01/email-otp.json`). Known gap: first-broker-login checks TOTP inline, so a federated user with only email codes is not challenged there.
+  - Depends: MFA-01
+  - Suggested command: `cargo test --workspace mfa`
+  - Done when: Recovery codes hashed, single-use, shown once, regenerable with step-up, audited; email OTP is short-lived, single-use and rate-limited, with attempt limits; replay, expiry, brute-force and cross-user negative tests pass.
+
+- [x] **GAP-BREACHED-PW [P1]** Breached-password detection and password complexity/history policy
+  - Status 2026-11-08: done. Migration 0065, `security_policy.rs`, `docs/PASSWORD-POLICY.md`; `scripts/password_policy_regression.py` passes (`evidence/GAP-BREACHED-PW/password-policy.json`). Breach check is opt-in per tenant; not applied at login.
+  - Depends: SEC-01
+  - Suggested command: `cargo test --workspace password`
+  - Done when: HIBP k-anonymity range check at signup, reset and password change (only a hash prefix leaves the server; fail open or closed per tenant policy, audited); configurable complexity and history N; tenant-scoped audited policy API; positive and negative tests.
+
+- [x] **GAP-PASSWORDLESS [P1]** Passwordless email login connection (magic link / OTP)
+  - Status 2026-11-08: done. Migration 0066, `passwordless.rs`, `docs/PASSWORDLESS.md`; `scripts/passwordless_regression.py` passes (`evidence/GAP-PASSWORDLESS/passwordless.json`). Opt-in per realm; OAuth authorization requests with PKCE only.
+  - Depends: SEC-01, FLOWS-01
+  - Suggested command: `cargo test --workspace passwordless`
+  - Done when: Single-use, short-lived, browser-bound links/codes; tied to the client and PKCE transaction; rate-limited per email fingerprint and IP; no account enumeration; correct amr claim; replay, expiry, cross-session and tenant negative tests pass.
+
+- [x] **GAP-SOCIAL [P1]** Preset social providers (Google, Microsoft, Apple, GitHub, Facebook, LinkedIn)
+  - Status 2026-11-08: done against disposable mocks. Migration 0067, `social.rs`, `docs/SOCIAL-CONNECTIONS.md`; `scripts/social_regression.py` passes (`evidence/GAP-SOCIAL/social.json`). Not tested against real providers.
+  - Depends: FED-OIDC
+  - Suggested command: `cargo test --workspace federation`
+  - Done when: OIDC presets use validated discovery; OAuth2 (non-OIDC) adapters fetch the profile over pinned endpoints only; state, nonce and PKCE enforced; no auto-linking on email alone; tested against disposable mock providers, not real accounts.
+
+- [ ] **GAP-BCL [P1]** OIDC Back-Channel Logout (logout_token push to RPs)
+  - Depends: FED-OIDC, EXT-01
+  - Suggested command: `cargo test --workspace logout`
+  - Done when: Signed logout_token per OIDC Back-Channel Logout 1.0 (events claim, sid/sub, no nonce, jti); per-client URI registration and discovery metadata; initiators: RP logout, IdP logout, password change, session revoke, account delete; retries bounded; SSRF-guarded; positive and negative tests.
+
+- [ ] **GAP-LOGSTREAM [P1]** Log streams and user lifecycle event streams to external sinks
+  - Depends: SEC-01
+  - Suggested command: `cargo test --workspace streams`
+  - Done when: HTTPS webhook sink first (HMAC-signed, retry with backoff, dead-letter queue, pause on failure); no secrets or tokens in payloads; tenant-scoped configuration with audit; SSRF-guarded targets; delivery and redaction tests.
+
+- [ ] **GAP-EMAIL-TPL [P1]** Per-tenant email templates and email provider
+  - Depends: SAAS-01
+  - Suggested command: `cargo test --workspace email`
+  - Done when: Editable verify/reset/welcome/invite/MFA templates with an escaped variable set (no arbitrary template code); per-tenant SMTP/API provider with encrypted credentials and a TLS requirement; preview/test send; audited; injection and tenant-isolation negative tests.
+
+- [ ] **GAP-USER-META [P1]** User metadata and app metadata custom profile attributes
+  - Depends: CLIENTS-01, AUTHZ-01
+  - Suggested command: `cargo test --workspace users`
+  - Done when: user_metadata (user-editable) and app_metadata (admin-only) JSON with size/depth limits; exposed to protocol mappers and hooks; app_metadata is not writable from account console/self-service; SCIM mapping documented; privilege-escalation negative tests.
+
+- [ ] **GAP-RT-LIFETIME [P1]** Per-client refresh-token idle/absolute lifetimes, rotation leeway and ID token lifetime
+  - Depends: OAUTH-01, TOKENS-01
+  - Suggested command: `cargo test --workspace oauth`
+  - Done when: Per-client idle and absolute RT expiry enforced server-side; bounded rotation overlap window still triggers family revocation on reuse outside the window; per-client ID token lifetime; admin API validation and audit; expiry and replay negative tests.
+
+## Auth0 dashboard reference roadmap
+
+- Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.
+- [ ] **ENV-ISO-01 [P1]** Isolate the identity directory and authorization graph by workspace environment while preserving workspace-wide operator access
+  - Depends: SEC-01, AUTHZ-01
+  - Confirmed backfill: existing tenant-wide users, organizations, groups, roles, and memberships move to Development only; other environments start empty; do not clone credentials or identities; workspace owner access remains available across environments.
+  - Done when: schema foreign keys, authentication/session/token checks, authorization queries, APIs, and dashboard context enforce same-environment access; migration is retry-safe and preserves audit history; positive and negative disposable-database/browser checks pass. Evidence: `evidence/ENV-ISO-01/`.
+  - Design: [`docs/ENVIRONMENT-IDENTITY-ISOLATION-DESIGN.md`](docs/ENVIRONMENT-IDENTITY-ISOLATION-DESIGN.md).
+  - 2026-11-08: Started migration 0069 and realm-bound flow/session checks following the confirmed Development-only mapping. Workspace operator access now uses an explicit role property, not a permission-name heuristic. Added positive/negative assertions to `scripts/environment_regression.py`. `cargo check -p identity-api --locked` is blocked by the existing macOS libgssapi missing symbols. No PostgreSQL/Docker runtime was available, so the migration and regression remain unverified; do not apply this migration to live data yet.
+  - 2026-11-09: Added same-realm protocol constraints and OAuth token query checks; the environment regression now attempts a cross-realm token insert. Formatting, Python syntax, JSON and diff checks pass. Rust compilation and disposable database runtime remain blocked/unverified; see `evidence/ENV-ISO-01/protocol-isolation.json`.
+  - 2026-11-09: SCIM list/read/write/delete and bulk operations now enforce realm scope; externalId uniqueness is realm-local. Regression coverage denies cross-environment read/list/patch/delete and confirms same externalId/email values can exist in another environment. Formatting and Python syntax pass; runtime remains unverified because the local libgssapi build and Docker/PostgreSQL access are blocked. See `evidence/ENV-ISO-01/scim-isolation.json`.
+  - 2026-11-09: Fixed migration 0069 startup for a legacy tenant with directory data but no realm/workspace by creating a Development target and backfilling as approved. `docker compose up -d --build` passed; migration 69 applied, all 41 users have Development realm assignments, and all Compose services are healthy. Full environment isolation regressions remain open. See `evidence/ENV-ISO-01/docker-startup.json`.
+  - 2026-11-10: Implementation completed; status `implemented_unverified`. Migration 0070 fixes 0069 defects found on disposable databases (trigger order, onboarding role provisioning, error codes, default-realm ordering) and makes the flagged owner role span every project workspace of its tenant. Admin console, buyer API, sign-in lookups, OAuth authorize and the operator API are bound to the request environment. Passing: `environment_regression.py` (22 checks), new `environment_upgrade_regression.py` (5 checks), and the smoke, authz, SCIM, tokens, OAuth, security, clients, session, recovery-code, OIDC federation, invitation, passwordless, password-policy, social and hooks suites; 0070 applied to the local Compose database. Still required before checking this box: browser-driven regressions and the LDAP/SAML/Kerberos/flows/email-MFA suites against this build. See `evidence/ENV-ISO-01/verification.json`.

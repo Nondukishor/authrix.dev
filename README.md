@@ -22,14 +22,47 @@ This project is a **partial Rust IAM implementation**, not a complete Keycloak r
 - Fail-closed startup without database credentials and a long admin token.
 - Loopback-only development API; Docker Compose PostgreSQL.
 
+## Repository layout
+
+This is a pnpm + Turborepo monorepo:
+
+| Path | What it is |
+|---|---|
+| `backend/` | Rust Cargo workspace (`crates/identity-api`, `crates/identity-domain`) and SQL `migrations/` |
+| `apps/landing` | Public Next.js site: home, `/pricing`, `/docs` (port 3001) |
+| `apps/dashboard` | Signed-in Next.js console and hosted sign-in pages; proxies API routes to the backend (port 3000) |
+| `packages/ui` | Shared Material UI theme, design tokens and components |
+| `packages/i18n` | Shared next-intl messages (English, Bangla) and text helpers |
+| `packages/eslint-config`, `packages/typescript-config` | Shared lint and TypeScript settings |
+| `scripts/`, `e2e/`, `evidence/` | Regression harnesses, console e2e tests and verification evidence |
+
+```sh
+pnpm install
+pnpm dev            # landing (:3001) + dashboard (:3000)
+pnpm dev:backend    # Rust API via cargo run (needs the .env variables)
+pnpm lint           # ESLint for apps/packages, rustfmt + clippy for backend
+pnpm typecheck
+pnpm build
+```
+
+Rust commands run from `backend/` (for example `cd backend && cargo test --workspace`).
+
+On macOS, Cargo can pick Apple's GSS framework, which lacks symbols that `libgssapi` needs. Build against Homebrew's MIT Kerberos instead:
+
+```sh
+brew install krb5
+export LIBGSSAPI_IMPL=mit LIBGSSAPI_PREFIX=/opt/homebrew/opt/krb5
+cd backend && cargo build --workspace --locked
+```
+
 ## Run locally
 
 1. Install Docker and create `.env` with `POSTGRES_PASSWORD`, `ADMIN_API_TOKEN` (at least 32 characters), and 32-byte hexadecimal `OIDC_KEY_ENCRYPTION_KEY_HEX` and `MFA_ENCRYPTION_KEY_HEX` values.
-2. Set `OIDC_ISSUER_BASE` in `.env` to the canonical HTTPS issuer URL required by the API. Start the full local stack with `./scripts/run-identity-docker.sh`; it starts PostgreSQL, the Rust API, and the Next.js frontend. The local browser and WebAuthn origins default to `http://localhost:3000`.
-3. Open `http://localhost:3000`. Check frontend readiness with `docker compose ps` and API health with `curl --fail http://127.0.0.1:8080/health`.
+2. Set `OIDC_ISSUER_BASE` in `.env` to the canonical HTTPS issuer URL required by the API. Start the full local stack with `./scripts/run-identity-docker.sh`; it starts PostgreSQL, the Rust API, and the Next.js dashboard and landing apps. The local browser and WebAuthn origins default to `http://localhost:3000`.
+3. Open the dashboard at `http://localhost:3000` and the landing site at `http://localhost:3001`. Check frontend readiness with `docker compose ps` and API health with `curl --fail http://127.0.0.1:8080/health`.
 4. Stop the services: `docker compose down` (this preserves the PostgreSQL data volume).
 
-The Next.js container is served on `127.0.0.1:3000` and proxies browser/API requests to the Rust service over the private Compose network. The Rust API also listens on loopback inside its container; its bundled TCP proxy exposes it only on `127.0.0.1:8080` on the host. Browser POSTs are accepted only from the exact `BROWSER_ORIGIN`, plus any explicit comma-separated `BROWSER_ORIGINS` entries. The ignored local `.env` allows `http://localhost:3000` and `http://127.0.0.1:3000`; configure only trusted origins for hosted deployments. The helper script supplies local-only HTTP browser and WebAuthn origins. OIDC issuer configuration remains HTTPS-only; do not replace it with an HTTP local origin or use these HTTP origins for a public deployment. For local Rust development, start only PostgreSQL with `docker compose up -d postgres`, then run the checks and `cargo run -p identity-api` after loading the required environment variables.
+The Next.js container is served on `127.0.0.1:3000` and proxies browser/API requests to the Rust service over the private Compose network. The Rust API also listens on loopback inside its container; its bundled TCP proxy exposes it only on `127.0.0.1:8080` on the host. Browser POSTs are accepted only from the exact `BROWSER_ORIGIN`, plus any explicit comma-separated `BROWSER_ORIGINS` entries. The ignored local `.env` allows `http://localhost:3000` and `http://127.0.0.1:3000`; configure only trusted origins for hosted deployments. The helper script supplies local-only HTTP browser and WebAuthn origins. OIDC issuer configuration remains HTTPS-only; do not replace it with an HTTP local origin or use these HTTP origins for a public deployment. For local Rust development, start only PostgreSQL with `docker compose up -d postgres`, then run the checks and `cd backend && cargo run -p identity-api` after loading the required environment variables.
 
 The Compose API uses the separate `identity_app` database so it does not migrate or overwrite an existing `identity` database in the persistent PostgreSQL volume.
 

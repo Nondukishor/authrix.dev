@@ -2,6 +2,8 @@ export type LoginConfig = {
   tenant_id: string;
   signup_enabled: boolean;
   password_reset_allowed: boolean;
+  /** The realm allows passwordless email sign-in and this request is eligible for it. */
+  passwordless_email: boolean;
   branding: {
     brand_name: string;
     welcome_message: string;

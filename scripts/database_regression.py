@@ -95,7 +95,7 @@ def audit_controls(db):
 def main():
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     names = ['identity_verify_' + uuid.uuid4().hex[:16] for _ in range(2)]
-    files = sorted((ROOT/'migrations').glob('*.sql'))
+    files = sorted((ROOT/'backend/migrations').glob('*.sql'))
     assert [int(p.name.split('_')[0]) for p in files] == list(range(1, len(files)+1))
     try:
         for db in names:

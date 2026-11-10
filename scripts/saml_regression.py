@@ -501,7 +501,7 @@ def post_form(page):
 def reference_suite(f, results, env_out):
     proc, admin, log = fed.start_reference_idp(TEST_DIR / 'reference-idp.pem')
     try:
-        env_out['reference_idp'] = 'target/debug/reference_idp'
+        env_out['reference_idp'] = 'backend/target/debug/reference_idp'
         password = secrets.token_urlsafe(24)
         for username in ('fed-user', 'fed-unlinked'):
             fed.idp_admin(admin, 'POST', '/admin/users', {'username': username, 'password': password})
@@ -617,7 +617,7 @@ class SecondaryApi:
     def __enter__(self):
         import mfa_regression
         self.log = open(TEST_DIR / f'api-{self.label}.log', 'w')
-        self.process = subprocess.Popen([str(ROOT_DIR / 'target/debug/identity-api')], env=self.env, cwd=ROOT_DIR,
+        self.process = subprocess.Popen([str(ROOT_DIR / 'backend/target/debug/identity-api')], env=self.env, cwd=ROOT_DIR,
                                         stdout=self.log, stderr=subprocess.STDOUT)
         root = f'http://127.0.0.1:{self.PORT}'
         for _ in range(100):

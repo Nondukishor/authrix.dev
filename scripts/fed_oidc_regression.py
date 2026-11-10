@@ -43,7 +43,7 @@ MOCK_CLIENT = 'mock-client'
 KC_PORT = 8443
 KC_ISSUER = f'https://localhost:{KC_PORT}/realms/upstream'
 KC_CLIENT = 'identity-broker'
-IDP_BIN = ROOT_DIR / 'target' / 'debug' / 'reference_idp'
+IDP_BIN = ROOT_DIR / 'backend' / 'target' / 'debug' / 'reference_idp'
 ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 
 
@@ -490,7 +490,7 @@ def idp_admin(token, method, path, body=None, content_type='application/json'):
 def start_reference_idp(cert_out=None):
     """Loopback Rust IdP. Returns (process, admin bearer, log file)."""
     if not IDP_BIN.is_file():
-        raise AssertionError('target/debug/reference_idp is missing; build it before the suite')
+        raise AssertionError('backend/target/debug/reference_idp is missing; build it before the suite')
     admin = secrets.token_urlsafe(32)
     env = os.environ.copy()
     env['REFERENCE_IDP_ADMIN'] = admin
@@ -542,7 +542,7 @@ def idp_login(browser, location, username, password):
 def reference_suite(f, results, env_out):
     proc, admin, log = start_reference_idp()
     try:
-        env_out['reference_idp'] = 'target/debug/reference_idp'
+        env_out['reference_idp'] = 'backend/target/debug/reference_idp'
         env_out['reference_issuer'] = KC_ISSUER
         callback = f'{ORIGIN}/realms/{f.realm}/broker/keycloak/endpoint'
         logout_cb = f'{ORIGIN}/realms/{f.realm}/broker/keycloak/logout/callback'

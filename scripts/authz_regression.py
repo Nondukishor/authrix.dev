@@ -21,6 +21,8 @@ def post(path, body, status, label, headers=ADMIN):
 class Tenant:
     def __init__(self, label):
         self.id = post('/v1/tenants', {'slug': f'{label}-' + uuid.uuid4().hex[:12]}, 201, 'tenant')['id']
+        # Directory data lives in an environment; the first realm is the tenant's Development directory.
+        post('/v1/realms', {'tenant_id': self.id, 'name': 'directory'}, 201, 'realm')
 
     def org(self, name, parent=None):
         return post('/v1/organizations', {'tenant_id': self.id, 'parent_id': parent, 'name': name}, 201, 'org')['id']

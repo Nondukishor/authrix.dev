@@ -83,6 +83,17 @@ pub(super) fn origin_ok(headers: &HeaderMap) -> bool {
     allowed_origin(origin, &configured, &additional)
 }
 
+/// The client address from the header the deployment names in `TRUSTED_CLIENT_IP_HEADER`, which
+/// its trusted ingress overwrites. Arbitrary `X-Forwarded-For` values are never interpreted.
+pub(super) fn trusted_client_ip(headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    env::var("TRUSTED_CLIENT_IP_HEADER")
+        .ok()
+        .and_then(|name| HeaderName::from_bytes(name.as_bytes()).ok())
+        .and_then(|name| headers.get(name))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+}
+
 pub(super) fn session_activity_details(headers: &HeaderMap, acr: &str) -> serde_json::Value {
     let mut details = serde_json::json!({"acr": acr});
     if let Some(user_agent) = headers
@@ -100,16 +111,7 @@ pub(super) fn session_activity_details(headers: &HeaderMap, acr: &str) -> serde_
         details["user_agent"] = serde_json::Value::String(user_agent);
     }
 
-    // Only read an IP header when the deployment explicitly names the header
-    // overwritten by its trusted ingress. Never interpret arbitrary X-Forwarded-For.
-    let client_ip = env::var("TRUSTED_CLIENT_IP_HEADER")
-        .ok()
-        .and_then(|name| HeaderName::from_bytes(name.as_bytes()).ok())
-        .and_then(|name| headers.get(name))
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
-        .map(|address| address.to_string());
-    if let Some(client_ip) = client_ip {
+    if let Some(client_ip) = trusted_client_ip(headers).map(|address| address.to_string()) {
         details["client_ip"] = serde_json::Value::String(client_ip);
     }
     details
@@ -121,10 +123,13 @@ pub(super) async fn browser_identity(
 ) -> Result<(Uuid, Uuid, Vec<u8>, i64), ApiError> {
     let token = cookie_value(headers, "identity_session")
         .ok_or((StatusCode::UNAUTHORIZED, "browser login required".into()))?;
-    if token.len() != 96 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !session_refresh::valid_token(&token) {
         return Err((StatusCode::UNAUTHORIZED, "invalid browser session".into()));
     }
-    let hash: Vec<u8> = Sha256::digest(token.as_bytes()).to_vec();
+    // The cookie rotates; resolve it to the stable session key the rest of the server uses.
+    let hash = session_refresh::binding_hash(s, &token, true)
+        .await?
+        .ok_or((StatusCode::UNAUTHORIZED, "session expired".into()))?;
     let row=sqlx::query("SELECT ss.tenant_id,ss.user_id,floor(extract(epoch FROM ss.created_at))::bigint AS auth_time FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id AND u.enabled WHERE ss.token_hash=$1 AND ss.expires_at>now()")
  .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"session expired".into()))?;
     Ok((
@@ -152,6 +157,7 @@ struct LoginConfig {
     tenant_id: Uuid,
     signup_enabled: bool,
     password_reset_allowed: bool,
+    passwordless_email: bool,
     branding: buyer::LoginBranding,
     branding_scope: String,
 }
@@ -177,6 +183,8 @@ pub(super) async fn login_config(
         tenant_id,
         signup_enabled: signup_realm() == Some(realm),
         password_reset_allowed: policy.reset_password_allowed,
+        passwordless_email: policy.passwordless_email
+            && passwordless::eligible_return(&q.return_to),
         branding,
         branding_scope,
     };
@@ -346,13 +354,38 @@ pub(super) async fn signup_post(
     if q.password != q.password_confirm {
         return Err(invalid("passwords do not match"));
     }
-    security_policy::validate_password(&s.pool, tenant, &q.password).await?;
+    security_policy::check_password(
+        &s.pool,
+        tenant,
+        None,
+        security_policy::PasswordSource::SignUp,
+        &q.password,
+    )
+    .await?;
+    let realm = flows::realm_of(&q.return_to)?;
+    if hooks::decide(
+        &s,
+        tenant,
+        realm,
+        hooks::Trigger::PreRegistration,
+        None,
+        serde_json::json!({ "user": { "username": username } }),
+    )
+    .await?
+    .is_none()
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Sign-up is not available for this account.".into(),
+        ));
+    }
     let hash = flows::hash_password(&q.password)?;
     let user = Uuid::new_v4();
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    sqlx::query("INSERT INTO users(id,tenant_id,username) VALUES($1,$2,$3)")
+    sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username) VALUES($1,$2,$3,$4)")
         .bind(user)
         .bind(tenant)
+        .bind(realm)
         .bind(username)
         .execute(&mut *tx)
         .await
@@ -374,6 +407,14 @@ pub(super) async fn signup_post(
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
+    hooks::notify(
+        s.clone(),
+        tenant,
+        Some(realm),
+        hooks::Trigger::PostRegistration,
+        user,
+        serde_json::json!({ "user": { "id": user, "username": username } }),
+    );
     Ok(Redirect::to(&format!(
         "/browser/login?return_to={}",
         urlencoding::encode(&q.return_to)
@@ -469,7 +510,7 @@ pub(super) async fn buyer_login_post(
     // customer reused the same email across tenants, fail closed rather than selecting
     // a tenant or revealing which accounts exist. Workspaces within the authenticated
     // tenant are listed only after the session is established.
-    let candidates = sqlx::query("SELECT u.tenant_id,u.id AS user_id,u.username,u.auth_version,c.password_hash,r.id AS realm_id FROM users u JOIN user_credentials c ON c.tenant_id=u.tenant_id AND c.user_id=u.id JOIN LATERAL (SELECT realm.id FROM realms realm WHERE realm.tenant_id=u.tenant_id AND realm.enabled ORDER BY (lower(realm.name)='primary') DESC,realm.id LIMIT 1) r ON true WHERE lower(u.email)=lower($1) AND u.email_verified AND u.enabled AND EXISTS (SELECT 1 FROM user_grant_organizations(u.tenant_id,u.id) g JOIN LATERAL effective_permissions(u.tenant_id,u.id,g.organization_id) p ON true WHERE p.permission='admin:subscription:read') LIMIT 2")
+    let candidates = sqlx::query("SELECT u.tenant_id,u.id AS user_id,u.username,u.auth_version,c.password_hash,r.id AS realm_id FROM users u JOIN user_credentials c ON c.tenant_id=u.tenant_id AND c.user_id=u.id JOIN realms r ON r.tenant_id=u.tenant_id AND r.id=u.realm_id AND r.enabled WHERE lower(u.email)=lower($1) AND u.email_verified AND u.enabled AND EXISTS (SELECT 1 FROM user_grant_organizations(u.tenant_id,u.id) g JOIN LATERAL effective_permissions(u.tenant_id,u.id,g.organization_id) p ON true WHERE p.permission='admin:subscription:read') LIMIT 2")
         .bind(&email)
         .fetch_all(&s.pool)
         .await
@@ -545,12 +586,11 @@ pub(super) async fn buyer_login_post(
     )
     .await?;
     let suffix = if secure_cookie() { "; Secure" } else { "" };
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     let mut response = Redirect::to(return_to).into_response();
     response.headers_mut().insert(
         SET_COOKIE,
         HeaderValue::from_str(&format!(
-            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{suffix}"
+            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
         ))
         .map_err(|_| invalid("bad cookie"))?,
     );
@@ -579,7 +619,7 @@ pub(super) async fn login_post(
         .map_err(db_error)?
         .ok_or((StatusCode::UNAUTHORIZED, "invalid credentials".into()))?;
     let tenant: Uuid = tenant_row.try_get("tenant_id").map_err(db_error)?;
-    let identity = password_identity(&s, tenant, &q.username, &q.password).await?;
+    let identity = password_identity(&s, tenant, Some(realm), &q.username, &q.password).await?;
     let user = identity.user;
     let enabled = sqlx::query(mfa::has_totp_query())
         .bind(tenant)
@@ -606,9 +646,8 @@ pub(super) async fn login_post(
     )
     .await?;
     let suffix = if secure_cookie() { "; Secure" } else { "" };
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     let cookie = format!(
-        "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{suffix}"
+        "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
     );
     let mut response = Redirect::to(&q.return_to).into_response();
     response.headers_mut().insert(

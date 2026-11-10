@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-09",
+  "scope": "Buyer dashboard Actions > Triggers management UI backed by the existing realm-scoped signed-hook API.",
+  "implemented": [
+    "List configured triggers and add one endpoint per supported trigger.",
+    "Edit endpoint and timeout, enable/disable, or delete a trigger.",
+    "Rotate a signing secret and show it once with an explicit copy control.",
+    "View recent delivery outcomes, HTTP status, and duration.",
+    "Explain fail-closed blocking triggers, asynchronous notifications, HMAC-SHA256 signing, replay-window checks, delivery deduplication, and response shape.",
+    "Remove the Planned tag from the working Triggers section while keeping Forms and Library explicitly marked Planned."
+  ],
+  "verification": [
+    {
+      "command": "apps/dashboard/node_modules/.bin/next typegen && apps/dashboard/node_modules/.bin/tsc --noEmit",
+      "result": "passed"
+    },
+    {
+      "command": "apps/dashboard/node_modules/.bin/eslint . --max-warnings 0",
+      "result": "passed"
+    },
+    {
+      "command": "apps/dashboard/node_modules/.bin/playwright test e2e/ui.spec.mjs --grep 'owner dashboard reads scoped organization and user data' (custom local config; Next.js dev server on 127.0.0.1:43117)",
+      "result": "passed; mocked API browser regression covers empty state, create and one-time secret, disable, edit, delivery history, secret rotation, delete, and planned subfeature badges."
+    },
+    {
+      "command": "scripts/hooks_regression.py",
+      "result": "existing backend regression evidence: evidence/GAP-HOOKS/hooks.json and evidence/GAP-HOOKS/hooks-regression.log; this UI change did not modify backend behavior."
+    },
+    {
+      "command": "docker compose up -d --build dashboard",
+      "result": "passed; dashboard production image built, dashboard container is healthy, and the live Actions route returned HTTP 200. API image dependency was cached; other services remained healthy."
+    }
+  ],
+  "known_limits": [
+    "Forms and the versioned action library remain planned.",
+    "Buyer-authored executable code is not supported; no sandbox, version deployment, or marketplace install is exposed.",
+    "This console manages signed HTTPS webhooks only; it does not run buyer-authored code."
+  ]
+}

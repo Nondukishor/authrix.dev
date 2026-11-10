@@ -37,7 +37,7 @@ pub(crate) async fn assign(
     if !supported(&req.action) {
         return Err(invalid("unsupported required action"));
     }
-    let count=sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at) SELECT $1,u.id,$3,NULL FROM users u WHERE u.tenant_id=$1 AND u.id=$2 ON CONFLICT(tenant_id,user_id,action) DO UPDATE SET completed_at=NULL")
+    let count=sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at) SELECT $1,u.id,$3,NULL FROM users u WHERE u.tenant_id=$1 AND u.id=$2 ON CONFLICT(tenant_id,user_id,action) DO UPDATE SET completed_at=NULL,user_requested=false")
  .bind(req.tenant_id).bind(req.user_id).bind(&req.action).execute(&s.pool).await.map_err(db_error)?;
     if count.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "user not found".into()));

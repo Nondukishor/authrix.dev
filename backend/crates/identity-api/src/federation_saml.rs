@@ -1077,12 +1077,11 @@ pub(crate) async fn acs(
     } else {
         ""
     };
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     let mut response = Redirect::to(&ret).into_response();
     response.headers_mut().insert(
         SET_COOKIE,
         HeaderValue::from_str(&format!(
-            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{suffix}"
+            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
         ))
         .map_err(|_| invalid("invalid session cookie"))?,
     );

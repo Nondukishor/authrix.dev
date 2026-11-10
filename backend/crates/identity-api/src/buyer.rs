@@ -68,6 +68,8 @@ pub(crate) struct DashboardSummary {
     mau: i64,
     mau_quota: i64,
     applications: i64,
+    application_limit: Option<i64>,
+    trial_ends_at: Option<String>,
     organizations: i64,
     recent_security_events: i64,
 }
@@ -79,7 +81,7 @@ pub(crate) async fn summary(
     Path(realm): Path<Uuid>,
 ) -> Result<Json<DashboardSummary>, ApiError> {
     let c = owner(&s, &headers, &method, realm, SUBSCRIPTION_READ).await?;
-    let row = sqlx::query("SELECT COALESCE((SELECT plan FROM tenant_plan_requests WHERE tenant_id=$1),'free') AS selected_plan, COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS effective_plan, COALESCE((SELECT state FROM tenant_subscriptions WHERE tenant_id=$1),'manual_review') AS subscription_state, (SELECT count(*) FROM tenant_monthly_active_users WHERE tenant_id=$1 AND month_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date) AS mau, (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL) AS applications, (SELECT count(*) FROM organizations WHERE tenant_id=$1), (SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND recorded_at>now()-interval '7 days' AND (action LIKE '%credential%' OR action LIKE '%session%' OR action LIKE '%login%' OR action LIKE '%verification%')) AS recent_security_events")
+    let row = sqlx::query("SELECT COALESCE((SELECT plan FROM tenant_plan_requests WHERE tenant_id=$1),'free') AS selected_plan, COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS effective_plan, COALESCE((SELECT state FROM tenant_subscriptions WHERE tenant_id=$1),'manual_review') AS subscription_state, (SELECT to_char(trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM tenant_subscriptions WHERE tenant_id=$1 AND trial_ends_at>now()) AS trial_ends_at, (SELECT count(*) FROM tenant_monthly_active_users WHERE tenant_id=$1 AND month_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date) AS mau, (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL) AS applications, (SELECT count(*) FROM organizations WHERE tenant_id=$1), (SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND recorded_at>now()-interval '7 days' AND (action LIKE '%credential%' OR action LIKE '%session%' OR action LIKE '%login%' OR action LIKE '%verification%')) AS recent_security_events")
         .bind(c.tenant).fetch_one(&s.pool).await.map_err(db_error)?;
     let effective_plan: String = row.try_get("effective_plan").map_err(db_error)?;
     let mau_quota = match effective_plan.as_str() {
@@ -88,6 +90,7 @@ pub(crate) async fn summary(
         "enterprise" => 100_000,
         _ => 25_000,
     };
+    let app_limit = application_limit(&effective_plan);
     Ok(Json(DashboardSummary {
         selected_plan: row.try_get("selected_plan").map_err(db_error)?,
         effective_plan,
@@ -95,6 +98,8 @@ pub(crate) async fn summary(
         mau: row.try_get("mau").map_err(db_error)?,
         mau_quota,
         applications: row.try_get("applications").map_err(db_error)?,
+        application_limit: app_limit,
+        trial_ends_at: row.try_get("trial_ends_at").map_err(db_error)?,
         organizations: row.try_get("count").map_err(db_error)?,
         recent_security_events: row.try_get("recent_security_events").map_err(db_error)?,
     }))
@@ -134,17 +139,186 @@ pub(crate) async fn request_plan(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Application kinds offered to workspace owners. Browser and native applications are public
+/// PKCE clients; server-side applications authenticate with a secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplicationType {
+    Native,
+    Spa,
+    RegularWeb,
+    MachineToMachine,
+}
+
+impl ApplicationType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Spa => "spa",
+            Self::RegularWeb => "regular_web",
+            Self::MachineToMachine => "machine_to_machine",
+        }
+    }
+    /// Operator-plane and legacy clients carry no type; derive one from their credentials.
+    fn from_stored(stored: Option<&str>, client_type: &str) -> Self {
+        match stored {
+            Some("native") => Self::Native,
+            Some("spa") => Self::Spa,
+            Some("regular_web") => Self::RegularWeb,
+            Some("machine_to_machine") => Self::MachineToMachine,
+            _ if client_type == "confidential" => Self::RegularWeb,
+            _ => Self::Spa,
+        }
+    }
+    fn confidential(self) -> bool {
+        matches!(self, Self::RegularWeb | Self::MachineToMachine)
+    }
+    fn interactive(self) -> bool {
+        self != Self::MachineToMachine
+    }
+}
+
+/// Type and third-party rules shared by creation, import and settings edits. PKCE (S256) and
+/// the code-only response type are enforced for every client by the authorization endpoint.
+fn validate_application_policy(
+    kind: ApplicationType,
+    third_party: bool,
+    redirect_uris: &[String],
+    post_logout_redirect_uris: &[String],
+) -> Result<(), ApiError> {
+    if third_party && !kind.interactive() {
+        return Err(invalid(
+            "a third-party application must sign users in; machine-to-machine is not allowed",
+        ));
+    }
+    if !kind.interactive() && !(redirect_uris.is_empty() && post_logout_redirect_uris.is_empty()) {
+        return Err(invalid(
+            "machine-to-machine applications do not use callback or logout URLs",
+        ));
+    }
+    if (!redirect_uris.is_empty() && !valid_uris(redirect_uris))
+        || (!post_logout_redirect_uris.is_empty() && !valid_uris(post_logout_redirect_uris))
+    {
+        return Err(invalid(
+            "invalid callback or logout URL (HTTPS exact URIs only)",
+        ));
+    }
+    Ok(())
+}
+
+/// Live applications allowed per tenant, across all of its environments. `None` is unlimited.
+pub(crate) fn application_limit(plan: &str) -> Option<i64> {
+    match plan {
+        "essentials" => Some(50),
+        "professional" => Some(200),
+        "enterprise" => None,
+        _ => Some(10),
+    }
+}
+
+fn application_name(value: &str) -> Result<String, ApiError> {
+    let name = value.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err(invalid("application name must be 1 to 100 characters"));
+    }
+    Ok(name.to_owned())
+}
+
+/// Public, unguessable client identifier: 192 random bits, URL-safe.
+fn generated_client_id() -> String {
+    let mut bytes = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn application_write_error(e: sqlx::Error) -> ApiError {
+    if let sqlx::Error::Database(ref err) = e
+        && err.constraint() == Some("oauth_clients_live_display_name_idx")
+    {
+        return (
+            StatusCode::CONFLICT,
+            "an application with this name already exists in this environment".into(),
+        );
+    }
+    db_error(e)
+}
+
 #[derive(Serialize)]
 pub(crate) struct Application {
     id: Uuid,
+    name: String,
+    application_type: ApplicationType,
     client_id: String,
     confidential: bool,
+    third_party: bool,
+    environment: String,
     enabled: bool,
     revision: i32,
+    created_at: String,
+    updated_at: String,
     scope_assignments: Vec<BuyerScopeAssignment>,
     redirect_uris: Vec<String>,
     post_logout_redirect_uris: Vec<String>,
 }
+
+const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id) AS name, \
+    oc.application_type, oc.client_id, oc.client_type, oc.third_party, r.environment, oc.enabled, \
+    oc.buyer_revision, \
+    to_char(oc.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_at, \
+    to_char(oc.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS updated_at, \
+    oc.redirect_uris, oc.post_logout_redirect_uris, \
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('scope_id',a.scope_id,'kind',a.kind) \
+      ORDER BY a.scope_id) FROM client_scope_assignments a WHERE a.client_pk=oc.id \
+      AND a.realm_id=oc.realm_id AND a.tenant_id=r.tenant_id),'[]'::jsonb) AS scope_assignments";
+
+fn application_row(r: sqlx::postgres::PgRow) -> Result<Application, ApiError> {
+    let client_type: String = r.try_get("client_type").map_err(db_error)?;
+    let stored: Option<String> = r.try_get("application_type").map_err(db_error)?;
+    Ok(Application {
+        id: r.try_get("id").map_err(db_error)?,
+        name: r.try_get("name").map_err(db_error)?,
+        application_type: ApplicationType::from_stored(stored.as_deref(), &client_type),
+        client_id: r.try_get("client_id").map_err(db_error)?,
+        confidential: client_type == "confidential",
+        third_party: r.try_get("third_party").map_err(db_error)?,
+        environment: r.try_get("environment").map_err(db_error)?,
+        enabled: r.try_get("enabled").map_err(db_error)?,
+        revision: r.try_get("buyer_revision").map_err(db_error)?,
+        created_at: r.try_get("created_at").map_err(db_error)?,
+        updated_at: r.try_get("updated_at").map_err(db_error)?,
+        scope_assignments: r
+            .try_get::<sqlx::types::Json<Vec<BuyerScopeAssignment>>, _>("scope_assignments")
+            .map_err(db_error)?
+            .0,
+        redirect_uris: serde_json::from_value(r.try_get("redirect_uris").map_err(db_error)?)
+            .map_err(|_| invalid("invalid stored redirect URI"))?,
+        post_logout_redirect_uris: serde_json::from_value(
+            r.try_get("post_logout_redirect_uris").map_err(db_error)?,
+        )
+        .map_err(|_| invalid("invalid stored logout URI"))?,
+    })
+}
+
+async fn fetch_application(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    realm: Uuid,
+    tenant: Uuid,
+    application: Uuid,
+) -> Result<Application, ApiError> {
+    let row = sqlx::query(&format!(
+        "SELECT {APPLICATION_COLUMNS} FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id \
+         WHERE oc.id=$1 AND oc.realm_id=$2 AND r.tenant_id=$3 AND oc.buyer_deleted_at IS NULL"
+    ))
+    .bind(application)
+    .bind(realm)
+    .bind(tenant)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::NOT_FOUND, "application not found".into()))?;
+    application_row(row)
+}
+
 pub(crate) async fn applications(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -152,42 +326,33 @@ pub(crate) async fn applications(
     Path(realm): Path<Uuid>,
 ) -> Result<Json<Vec<Application>>, ApiError> {
     let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
-    let rows=sqlx::query("SELECT oc.id,oc.client_id,oc.client_type,oc.enabled,oc.buyer_revision,oc.redirect_uris,oc.post_logout_redirect_uris,COALESCE((SELECT jsonb_agg(jsonb_build_object('scope_id',a.scope_id,'kind',a.kind) ORDER BY a.scope_id) FROM client_scope_assignments a WHERE a.client_pk=oc.id AND a.realm_id=oc.realm_id AND a.tenant_id=r.tenant_id),'[]'::jsonb) AS scope_assignments FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id WHERE oc.realm_id=$1 AND r.tenant_id=$2 AND oc.buyer_deleted_at IS NULL ORDER BY oc.client_id")
-        .bind(realm).bind(c.tenant).fetch_all(&s.pool).await.map_err(db_error)?;
+    let rows = sqlx::query(&format!(
+        "SELECT {APPLICATION_COLUMNS} FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id \
+         WHERE oc.realm_id=$1 AND r.tenant_id=$2 AND oc.buyer_deleted_at IS NULL \
+         ORDER BY oc.created_at DESC, oc.client_id"
+    ))
+    .bind(realm)
+    .bind(c.tenant)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
     rows.into_iter()
-        .map(|r| {
-            Ok(Application {
-                id: r.try_get("id").map_err(db_error)?,
-                client_id: r.try_get("client_id").map_err(db_error)?,
-                confidential: r.try_get::<String, _>("client_type").map_err(db_error)?
-                    == "confidential",
-                enabled: r.try_get("enabled").map_err(db_error)?,
-                revision: r.try_get("buyer_revision").map_err(db_error)?,
-                scope_assignments: r
-                    .try_get::<sqlx::types::Json<Vec<BuyerScopeAssignment>>, _>("scope_assignments")
-                    .map_err(db_error)?
-                    .0,
-                redirect_uris: serde_json::from_value(
-                    r.try_get("redirect_uris").map_err(db_error)?,
-                )
-                .map_err(|_| invalid("invalid stored redirect URI"))?,
-                post_logout_redirect_uris: serde_json::from_value(
-                    r.try_get("post_logout_redirect_uris").map_err(db_error)?,
-                )
-                .map_err(|_| invalid("invalid stored logout URI"))?,
-            })
-        })
+        .map(application_row)
         .collect::<Result<Vec<_>, ApiError>>()
         .map(Json)
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct CreateApplication {
-    client_id: String,
+    name: String,
+    application_type: ApplicationType,
+    #[serde(default)]
+    third_party: bool,
+    #[serde(default)]
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
-    confidential: bool,
 }
 #[derive(Serialize)]
 pub(crate) struct CreatedApplication {
@@ -216,7 +381,7 @@ fn valid_uris(uris: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_uris;
+    use super::*;
 
     #[test]
     fn accepts_exact_https_redirects_only() {
@@ -227,7 +392,133 @@ mod tests {
             "https://app.example.test/callback#fragment".into()
         ]));
     }
+
+    #[test]
+    fn application_types_map_to_credentials() {
+        assert!(!ApplicationType::Native.confidential());
+        assert!(!ApplicationType::Spa.confidential());
+        assert!(ApplicationType::RegularWeb.confidential());
+        assert!(ApplicationType::MachineToMachine.confidential());
+        assert_eq!(
+            ApplicationType::from_stored(None, "confidential"),
+            ApplicationType::RegularWeb
+        );
+        assert_eq!(
+            ApplicationType::from_stored(None, "public"),
+            ApplicationType::Spa
+        );
+        assert_eq!(
+            ApplicationType::from_stored(Some("machine_to_machine"), "confidential"),
+            ApplicationType::MachineToMachine
+        );
+    }
+
+    #[test]
+    fn type_and_third_party_rules() {
+        let callback = vec!["https://app.example.test/callback".to_owned()];
+        assert!(validate_application_policy(ApplicationType::Spa, true, &callback, &[]).is_ok());
+        assert!(validate_application_policy(ApplicationType::Native, false, &[], &[]).is_ok());
+        assert!(
+            validate_application_policy(ApplicationType::MachineToMachine, false, &[], &[]).is_ok()
+        );
+        // A third-party application cannot run without a consenting user.
+        assert!(
+            validate_application_policy(ApplicationType::MachineToMachine, true, &[], &[]).is_err()
+        );
+        // Machine-to-machine applications never redirect a browser.
+        assert!(
+            validate_application_policy(ApplicationType::MachineToMachine, false, &callback, &[])
+                .is_err()
+        );
+        assert!(
+            validate_application_policy(
+                ApplicationType::RegularWeb,
+                false,
+                &["http://app.example.test/callback".to_owned()],
+                &[]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn plan_application_limits() {
+        assert_eq!(application_limit("free"), Some(10));
+        assert_eq!(application_limit("essentials"), Some(50));
+        assert_eq!(application_limit("professional"), Some(200));
+        assert_eq!(application_limit("enterprise"), None);
+        // Unknown or missing plans fall back to the most restrictive limit.
+        assert_eq!(application_limit("unrecognised"), Some(10));
+    }
+
+    #[test]
+    fn names_and_client_ids() {
+        assert_eq!(application_name("  My App ").unwrap(), "My App");
+        assert!(application_name("   ").is_err());
+        assert!(application_name(&"a".repeat(101)).is_err());
+        assert!(application_name(&"é".repeat(100)).is_ok());
+        assert!(application_name("bad\nname").is_err());
+        let (first, second) = (generated_client_id(), generated_client_id());
+        assert_eq!(first.len(), 32);
+        assert_ne!(first, second);
+        assert!(
+            first
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
+    }
+
+    #[test]
+    fn metadata_documents_prefill_types() {
+        let url = "https://client.example.test/metadata.json";
+        let doc =
+            |value: serde_json::Value| -> ClientMetadata { serde_json::from_value(value).unwrap() };
+        let web = metadata_prefill(
+            url,
+            doc(serde_json::json!({
+                "client_id": url, "client_name": "Example",
+                "redirect_uris": ["https://client.example.test/cb"]
+            })),
+        )
+        .unwrap();
+        assert_eq!(web.application_type, ApplicationType::RegularWeb);
+        assert_eq!(web.name.as_deref(), Some("Example"));
+        let spa = metadata_prefill(
+            url,
+            doc(serde_json::json!({
+                "token_endpoint_auth_method": "none",
+                "redirect_uris": ["https://client.example.test/cb"]
+            })),
+        )
+        .unwrap();
+        assert_eq!(spa.application_type, ApplicationType::Spa);
+        let native =
+            metadata_prefill(url, doc(serde_json::json!({"application_type": "native"}))).unwrap();
+        assert_eq!(native.application_type, ApplicationType::Native);
+        let m2m = metadata_prefill(
+            url,
+            doc(serde_json::json!({"grant_types": ["client_credentials"]})),
+        )
+        .unwrap();
+        assert_eq!(m2m.application_type, ApplicationType::MachineToMachine);
+        // A document describing a different client identifier is not this document.
+        assert!(
+            metadata_prefill(
+                url,
+                doc(serde_json::json!({"client_id": "https://other.example.test/"}))
+            )
+            .is_err()
+        );
+        assert!(
+            metadata_prefill(
+                url,
+                doc(serde_json::json!({"redirect_uris": ["http://client.example.test/cb"]}))
+            )
+            .is_err()
+        );
+    }
 }
+
 pub(crate) async fn create_application(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -236,47 +527,203 @@ pub(crate) async fn create_application(
     Json(req): Json<CreateApplication>,
 ) -> Result<(StatusCode, Json<CreatedApplication>), ApiError> {
     let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
-    if req.client_id.len() < 2
-        || req.client_id.len() > 160
-        || !valid_uris(&req.redirect_uris)
-        || (!req.post_logout_redirect_uris.is_empty()
-            && !valid_uris(&req.post_logout_redirect_uris))
-    {
-        return Err(invalid(
-            "invalid application or redirect URI (HTTPS exact URIs only)",
-        ));
-    }
-    let id = Uuid::new_v4();
-    let (secret, hash) = if req.confidential {
-        let (secret, hash) = application_secret()?;
+    let name = application_name(&req.name)?;
+    let kind = req.application_type;
+    validate_application_policy(
+        kind,
+        req.third_party,
+        &req.redirect_uris,
+        &req.post_logout_redirect_uris,
+    )?;
+    let (secret, hash) = if kind.confidential() {
+        let (secret, hash) = tokio::task::spawn_blocking(application_secret)
+            .await
+            .map_err(|_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "secret hashing failed".into(),
+                )
+            })??;
         (Some(secret), Some(hash))
     } else {
         (None, None)
     };
+    let id = Uuid::new_v4();
+    let client_id = generated_client_id();
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let result=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,post_logout_redirect_uris) SELECT $1,r.id,$3,$4,$5,$6,$7 FROM realms r WHERE r.id=$2 AND r.tenant_id=$8 AND r.enabled")
-        .bind(id).bind(realm).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(if req.confidential{"confidential"}else{"public"}).bind(hash).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(c.tenant).execute(&mut *tx).await.map_err(db_error)?;
+    // Serialize creations per tenant so concurrent requests cannot exceed the plan limit.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6301))")
+        .bind(c.tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let usage = sqlx::query(
+        "SELECT COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS plan,
+                (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id
+                 WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL) AS used",
+    )
+    .bind(c.tenant)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    let plan: String = usage.try_get("plan").map_err(db_error)?;
+    let used: i64 = usage.try_get("used").map_err(db_error)?;
+    if let Some(limit) = application_limit(&plan)
+        && used >= limit
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            format!(
+                "application limit reached: the {plan} plan allows {limit} applications; delete one or upgrade your plan"
+            ),
+        ));
+    }
+    let result = sqlx::query(
+        "INSERT INTO oauth_clients(id,realm_id,client_id,display_name,application_type,third_party,
+            redirect_uris,client_type,secret_hash,post_logout_redirect_uris)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10 FROM realms r
+         WHERE r.id=$2 AND r.tenant_id=$11 AND r.enabled",
+    )
+    .bind(id)
+    .bind(realm)
+    .bind(&client_id)
+    .bind(&name)
+    .bind(kind.as_str())
+    .bind(req.third_party)
+    .bind(serde_json::json!(&req.redirect_uris))
+    .bind(if kind.confidential() {
+        "confidential"
+    } else {
+        "public"
+    })
+    .bind(hash)
+    .bind(serde_json::json!(&req.post_logout_redirect_uris))
+    .bind(c.tenant)
+    .execute(&mut *tx)
+    .await
+    .map_err(application_write_error)?;
     if result.rows_affected() != 1 {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
-    audit_user(&mut tx,c.tenant,c.user,"application.created",id,serde_json::json!({"realm_id":realm,"client_id":req.client_id,"confidential":req.confidential})).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "application.created",
+        id,
+        serde_json::json!({
+            "realm_id": realm, "client_id": client_id, "name": name,
+            "application_type": kind.as_str(), "third_party": req.third_party,
+            "confidential": kind.confidential(),
+        }),
+    )
+    .await?;
+    let application = fetch_application(&mut tx, realm, c.tenant, id).await?;
     tx.commit().await.map_err(db_error)?;
     Ok((
         StatusCode::CREATED,
         Json(CreatedApplication {
-            application: Application {
-                id,
-                client_id: req.client_id,
-                confidential: req.confidential,
-                enabled: true,
-                revision: 0,
-                scope_assignments: Vec::new(),
-                redirect_uris: req.redirect_uris,
-                post_logout_redirect_uris: req.post_logout_redirect_uris,
-            },
+            application,
             client_secret: secret,
         }),
     ))
+}
+
+/// RFC 7591 client metadata, as published in a client ID metadata document.
+#[derive(Deserialize)]
+struct ClientMetadata {
+    client_id: Option<String>,
+    client_name: Option<String>,
+    application_type: Option<String>,
+    token_endpoint_auth_method: Option<String>,
+    #[serde(default)]
+    grant_types: Vec<String>,
+    #[serde(default)]
+    redirect_uris: Vec<String>,
+    #[serde(default)]
+    post_logout_redirect_uris: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ApplicationPrefill {
+    name: Option<String>,
+    application_type: ApplicationType,
+    redirect_uris: Vec<String>,
+    post_logout_redirect_uris: Vec<String>,
+}
+
+fn metadata_prefill(url: &str, doc: ClientMetadata) -> Result<ApplicationPrefill, ApiError> {
+    if doc.client_id.as_deref().is_some_and(|id| id != url) {
+        return Err(invalid(
+            "metadata client_id does not match the document URL",
+        ));
+    }
+    let application_type = if !doc.grant_types.is_empty()
+        && doc
+            .grant_types
+            .iter()
+            .all(|grant| grant == "client_credentials")
+    {
+        ApplicationType::MachineToMachine
+    } else if doc.application_type.as_deref() == Some("native") {
+        ApplicationType::Native
+    } else if doc.token_endpoint_auth_method.as_deref() == Some("none") {
+        ApplicationType::Spa
+    } else {
+        ApplicationType::RegularWeb
+    };
+    validate_application_policy(
+        application_type,
+        false,
+        &doc.redirect_uris,
+        &doc.post_logout_redirect_uris,
+    )?;
+    Ok(ApplicationPrefill {
+        name: doc
+            .client_name
+            .as_deref()
+            .and_then(|name| application_name(name).ok()),
+        application_type,
+        redirect_uris: doc.redirect_uris,
+        post_logout_redirect_uris: doc.post_logout_redirect_uris,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ImportApplicationMetadata {
+    url: String,
+}
+
+/// Fetches and validates a client metadata document to prefill the creation form. Nothing is
+/// stored; the fetch uses the guarded federation client (HTTPS, public addresses, no redirects,
+/// bounded body).
+pub(crate) async fn import_application_metadata(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+    Json(req): Json<ImportApplicationMetadata>,
+) -> Result<Json<ApplicationPrefill>, ApiError> {
+    owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
+    if req.url.len() > 2048 {
+        return Err(invalid("metadata URL is too long"));
+    }
+    let url = federation_net::remote_url(&req.url)
+        .map_err(|_| invalid("metadata URL must be a public HTTPS URL"))?;
+    let response = federation_net::client()?
+        .get(url.clone())
+        .header(header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "metadata document could not be fetched".into(),
+            )
+        })?;
+    let doc: ClientMetadata = federation_net::bounded_json(response, "metadata").await?;
+    metadata_prefill(&req.url, doc).map(Json)
 }
 
 const ENVIRONMENTS_PROMOTE: &str = "admin:environments:promote";
@@ -421,6 +868,15 @@ async fn insert_environment(
     .bind(workspace_id)
     .bind(&realm_name)
     .bind(environment)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO organizations(tenant_id,realm_id,parent_id,name) VALUES($1,$2,NULL,$3)",
+    )
+    .bind(c.tenant)
+    .bind(id)
+    .bind(workspace_name)
     .execute(&mut *tx)
     .await
     .map_err(db_error)?;
@@ -572,12 +1028,14 @@ async fn has_root_permission(s: &AppState, c: &Caller, permission: &str) -> Resu
         "SELECT EXISTS(
            SELECT 1 FROM organizations o
            CROSS JOIN LATERAL effective_permissions($1,$2,o.id) p
-           WHERE o.tenant_id=$1 AND o.parent_id IS NULL AND p.permission=$3 AND p.subtree
+           WHERE o.tenant_id=$1 AND o.realm_id=$4 AND o.parent_id IS NULL
+             AND p.permission=$3 AND p.subtree
          )",
     )
     .bind(c.tenant)
     .bind(c.user)
     .bind(permission)
+    .bind(c.realm)
     .fetch_one(&s.pool)
     .await
     .map_err(db_error)
@@ -666,8 +1124,10 @@ fn application_secret() -> Result<(String, String), ApiError> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EditApplication {
     expected_revision: i32,
-    redirect_uris: Vec<String>,
-    post_logout_redirect_uris: Vec<String>,
+    name: Option<String>,
+    third_party: Option<bool>,
+    redirect_uris: Option<Vec<String>>,
+    post_logout_redirect_uris: Option<Vec<String>>,
 }
 
 fn application_conflict() -> ApiError {
@@ -677,6 +1137,8 @@ fn application_conflict() -> ApiError {
     )
 }
 
+/// Edits settings and redirects. Omitted fields keep their stored values; the merged result
+/// is validated against the type and third-party rules before it is written.
 pub(crate) async fn edit_application(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -685,39 +1147,101 @@ pub(crate) async fn edit_application(
     Json(req): Json<EditApplication>,
 ) -> Result<StatusCode, ApiError> {
     let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
-    if req.expected_revision < 0
-        || !valid_uris(&req.redirect_uris)
-        || (!req.post_logout_redirect_uris.is_empty()
-            && !valid_uris(&req.post_logout_redirect_uris))
-    {
-        return Err(invalid(
-            "invalid revision or redirect URI (HTTPS exact URIs only)",
-        ));
+    if req.expected_revision < 0 {
+        return Err(invalid("invalid revision"));
     }
+    if req
+        .redirect_uris
+        .as_ref()
+        .is_some_and(|uris| uris.is_empty())
+    {
+        return Err(invalid("at least one callback URL is required"));
+    }
+    let name = req.name.as_deref().map(application_name).transpose()?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let revision: i32 = sqlx::query_scalar(
-        "UPDATE oauth_clients c SET redirect_uris=$5, post_logout_redirect_uris=$6,
-            buyer_revision=c.buyer_revision+1 FROM realms r
-         WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
-           AND r.enabled AND c.enabled AND c.buyer_revision=$4 RETURNING c.buyer_revision",
+    let current = sqlx::query(
+        "SELECT c.application_type, c.client_type, c.third_party, c.redirect_uris,
+                c.post_logout_redirect_uris
+         FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+         WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
+           AND c.buyer_deleted_at IS NULL AND c.buyer_revision=$4
+         FOR UPDATE OF c",
     )
     .bind(application)
     .bind(realm)
     .bind(c.tenant)
     .bind(req.expected_revision)
-    .bind(serde_json::json!(req.redirect_uris))
-    .bind(serde_json::json!(req.post_logout_redirect_uris))
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?
     .ok_or_else(application_conflict)?;
+    let kind = ApplicationType::from_stored(
+        current
+            .try_get::<Option<String>, _>("application_type")
+            .map_err(db_error)?
+            .as_deref(),
+        &current
+            .try_get::<String, _>("client_type")
+            .map_err(db_error)?,
+    );
+    let was_third_party: bool = current.try_get("third_party").map_err(db_error)?;
+    let third_party = req.third_party.unwrap_or(was_third_party);
+    let stored_uris = |column: &str| -> Result<Vec<String>, ApiError> {
+        serde_json::from_value(current.try_get(column).map_err(db_error)?)
+            .map_err(|_| invalid("invalid stored redirect URI"))
+    };
+    let redirect_uris = match req.redirect_uris {
+        Some(uris) => uris,
+        None => stored_uris("redirect_uris")?,
+    };
+    let post_logout_redirect_uris = match req.post_logout_redirect_uris {
+        Some(uris) => uris,
+        None => stored_uris("post_logout_redirect_uris")?,
+    };
+    validate_application_policy(
+        kind,
+        third_party,
+        &redirect_uris,
+        &post_logout_redirect_uris,
+    )?;
+    let revision: i32 = sqlx::query_scalar(
+        "UPDATE oauth_clients SET display_name=COALESCE($2,display_name), third_party=$3,
+            redirect_uris=$4, post_logout_redirect_uris=$5, buyer_revision=buyer_revision+1
+         WHERE id=$1 RETURNING buyer_revision",
+    )
+    .bind(application)
+    .bind(&name)
+    .bind(third_party)
+    .bind(serde_json::json!(redirect_uris))
+    .bind(serde_json::json!(post_logout_redirect_uris))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(application_write_error)?;
+    if third_party && !was_third_party {
+        // Grants issued under first-party lifetimes end when the stricter policy starts.
+        sqlx::query(
+            "UPDATE oauth_tokens SET revoked_at=now() WHERE client_pk=$1 AND revoked_at IS NULL",
+        )
+        .bind(application)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    let settings_changed = name.is_some() || req.third_party.is_some();
     audit_user(
         &mut tx,
         c.tenant,
         c.user,
-        "application.redirects_updated",
+        if settings_changed {
+            "application.updated"
+        } else {
+            "application.redirects_updated"
+        },
         application,
-        serde_json::json!({"realm_id": realm, "revision": revision}),
+        serde_json::json!({
+            "realm_id": realm, "revision": revision, "name": name,
+            "third_party": third_party, "third_party_changed": third_party != was_third_party,
+        }),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
@@ -821,7 +1345,7 @@ pub(crate) async fn application_lifecycle(
          FROM realms r
          WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
            AND r.enabled AND c.buyer_revision=$4 AND c.client_id=$5
-           AND c.buyer_deleted_at IS NULL AND c.enabled <> $6
+           AND c.buyer_deleted_at IS NULL AND (c.enabled OR $6)
          RETURNING c.buyer_revision",
     )
     .bind(application)
@@ -834,22 +1358,21 @@ pub(crate) async fn application_lifecycle(
     .await
     .map_err(db_error)?
     .ok_or_else(application_conflict)?;
-    if !delete {
-        sqlx::query(
-            "UPDATE oauth_codes SET consumed_at=now() WHERE client_pk=$1 AND consumed_at IS NULL",
-        )
-        .bind(application)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        sqlx::query(
-            "UPDATE oauth_tokens SET revoked_at=now() WHERE client_pk=$1 AND revoked_at IS NULL",
-        )
-        .bind(application)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
-    }
+    // Disabling or deleting ends every outstanding grant for the application.
+    sqlx::query(
+        "UPDATE oauth_codes SET consumed_at=now() WHERE client_pk=$1 AND consumed_at IS NULL",
+    )
+    .bind(application)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query(
+        "UPDATE oauth_tokens SET revoked_at=now() WHERE client_pk=$1 AND revoked_at IS NULL",
+    )
+    .bind(application)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
     audit_user(
         &mut tx,
         c.tenant,
@@ -1022,6 +1545,7 @@ pub(crate) async fn activity(
           CASE a.actor_kind
             WHEN 'operator' THEN 'System operator'
             WHEN 'historical' THEN 'Historical record'
+            WHEN 'system' THEN 'Identity service'
             ELSE COALESCE(NULLIF(trim(concat_ws(' ', NULLIF(trim(u.first_name), ''), NULLIF(trim(u.last_name), ''))), ''), u.email, u.username, 'Workspace member')
           END AS actor_label,
           a.resource_id, NULLIF(a.details->>'client_ip', '') AS client_ip,
@@ -1063,7 +1587,7 @@ pub(crate) async fn activity_summary(
     }
     let row = sqlx::query(
         "SELECT
-           (SELECT count(*) FROM users u WHERE u.tenant_id=$1) AS users,
+           (SELECT count(*) FROM users u WHERE u.tenant_id=$1 AND u.realm_id=$2) AS users,
            (SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
              WHERE r.tenant_id=$1 AND c.buyer_deleted_at IS NULL) AS applications,
            (SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
@@ -1072,6 +1596,7 @@ pub(crate) async fn activity_summary(
              WHERE r.tenant_id=$1 AND p.buyer_managed) AS connections",
     )
     .bind(c.tenant)
+    .bind(c.realm)
     .fetch_one(&s.pool)
     .await
     .map_err(db_error)?;
@@ -1125,12 +1650,14 @@ pub(crate) async fn activity_analytics(
            SELECT (a.recorded_at AT TIME ZONE 'UTC')::date AS day, count(DISTINCT a.actor_id)::bigint AS value
            FROM audit_events a
            WHERE a.tenant_id=$1 AND a.action='session.started' AND a.actor_id IS NOT NULL
+             AND EXISTS (SELECT 1 FROM users au WHERE au.tenant_id=a.tenant_id
+                         AND au.id=a.actor_id AND au.realm_id=$2)
              AND (a.recorded_at AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE 'UTC')::date - 29
            GROUP BY 1
          ), signups AS (
            SELECT (u.created_at AT TIME ZONE 'UTC')::date AS day, count(*)::bigint AS value
            FROM users u
-           WHERE u.tenant_id=$1 AND u.created_at IS NOT NULL
+           WHERE u.tenant_id=$1 AND u.realm_id=$2 AND u.created_at IS NOT NULL
              AND (u.created_at AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE 'UTC')::date - 29
            GROUP BY 1
          )
@@ -1145,6 +1672,7 @@ pub(crate) async fn activity_analytics(
          ORDER BY d.day",
     )
     .bind(c.tenant)
+    .bind(c.realm)
     .fetch_all(&s.pool)
     .await
     .map_err(db_error)?;
@@ -1156,7 +1684,7 @@ pub(crate) async fn activity_analytics(
          ), cohorts AS (
            SELECT (u.created_at AT TIME ZONE 'UTC')::date AS cohort_day, u.id AS user_id
            FROM users u
-           WHERE u.tenant_id=$1 AND u.created_at IS NOT NULL
+           WHERE u.tenant_id=$1 AND u.realm_id=$2 AND u.created_at IS NOT NULL
              AND (u.created_at AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE 'UTC')::date - 29
          ), cohort_sizes AS (
            SELECT cohort_day, count(*)::bigint AS size FROM cohorts GROUP BY cohort_day
@@ -1185,6 +1713,7 @@ pub(crate) async fn activity_analytics(
          ORDER BY d.cohort_day",
     )
     .bind(c.tenant)
+    .bind(c.realm)
     .fetch_all(&s.pool)
     .await
     .map_err(db_error)?;
@@ -1222,9 +1751,10 @@ pub(crate) async fn authentication_roles(
         return Err(forbidden());
     }
     let roles = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id, name FROM roles WHERE tenant_id=$1 ORDER BY name, id",
+        "SELECT id, name FROM roles WHERE tenant_id=$1 AND realm_id=$2 ORDER BY name, id",
     )
     .bind(c.tenant)
+    .bind(c.realm)
     .fetch_all(&s.pool)
     .await
     .map_err(db_error)?
@@ -1245,20 +1775,22 @@ pub(crate) async fn update_authentication_policy(
     flows::validate_policy(&policy)?;
     policy.otp_roles.sort();
     policy.otp_roles.dedup();
-    let role_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM roles WHERE tenant_id=$1 AND id=ANY($2)")
-            .bind(c.tenant)
-            .bind(&policy.otp_roles)
-            .fetch_one(&s.pool)
-            .await
-            .map_err(db_error)?;
+    let role_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM roles WHERE tenant_id=$1 AND id=ANY($2) AND realm_id=$3",
+    )
+    .bind(c.tenant)
+    .bind(&policy.otp_roles)
+    .bind(c.realm)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
     if role_count != policy.otp_roles.len() as i64 {
-        return Err(invalid("OTP roles must belong to this workspace"));
+        return Err(invalid("OTP roles must belong to this environment"));
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    sqlx::query("INSERT INTO realm_authentication_policies(realm_id,otp,otp_roles,verify_email,terms_required,reset_password_allowed) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(realm_id) DO UPDATE SET otp=EXCLUDED.otp,otp_roles=EXCLUDED.otp_roles,verify_email=EXCLUDED.verify_email,terms_required=EXCLUDED.terms_required,reset_password_allowed=EXCLUDED.reset_password_allowed,updated_at=now()")
+    sqlx::query("INSERT INTO realm_authentication_policies(realm_id,otp,otp_roles,verify_email,terms_required,reset_password_allowed,passwordless_email) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(realm_id) DO UPDATE SET otp=EXCLUDED.otp,otp_roles=EXCLUDED.otp_roles,verify_email=EXCLUDED.verify_email,terms_required=EXCLUDED.terms_required,reset_password_allowed=EXCLUDED.reset_password_allowed,passwordless_email=EXCLUDED.passwordless_email,updated_at=now()")
         .bind(realm).bind(&policy.otp).bind(&policy.otp_roles).bind(policy.verify_email)
-        .bind(policy.terms_required).bind(policy.reset_password_allowed)
+        .bind(policy.terms_required).bind(policy.reset_password_allowed).bind(policy.passwordless_email)
         .execute(&mut *tx).await.map_err(db_error)?;
     audit_user(
         &mut tx,
@@ -1268,7 +1800,8 @@ pub(crate) async fn update_authentication_policy(
         realm,
         serde_json::json!({"otp": policy.otp, "otp_roles": policy.otp_roles,
           "verify_email": policy.verify_email, "terms_required": policy.terms_required,
-          "reset_password_allowed": policy.reset_password_allowed}),
+          "reset_password_allowed": policy.reset_password_allowed,
+          "passwordless_email": policy.passwordless_email}),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
@@ -1295,16 +1828,7 @@ pub(crate) async fn update_security_policy(
     let c = owner(&s, &headers, &method, realm, "admin:authentication:manage").await?;
     policy.validate()?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    sqlx::query("INSERT INTO tenant_security_policies(tenant_id,password_min_bytes,session_lifetime_minutes,login_max_attempts,login_window_minutes,login_lockout_minutes) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id) DO UPDATE SET password_min_bytes=EXCLUDED.password_min_bytes,session_lifetime_minutes=EXCLUDED.session_lifetime_minutes,login_max_attempts=EXCLUDED.login_max_attempts,login_window_minutes=EXCLUDED.login_window_minutes,login_lockout_minutes=EXCLUDED.login_lockout_minutes,updated_at=now()")
-        .bind(c.tenant)
-        .bind(policy.password_min_bytes)
-        .bind(policy.session_lifetime_minutes)
-        .bind(policy.login_max_attempts)
-        .bind(policy.login_window_minutes)
-        .bind(policy.login_lockout_minutes)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    security_policy::store(&mut tx, c.tenant, policy).await?;
     sqlx::query("UPDATE user_sessions SET expires_at=LEAST(expires_at,created_at+make_interval(mins=>$2)) WHERE tenant_id=$1 AND expires_at>now()")
         .bind(c.tenant)
         .bind(i32::from(policy.session_lifetime_minutes))
@@ -1897,9 +2421,10 @@ pub(crate) async fn branding_scopes(
     .map(|(id, name)| BrandingTarget { id, name })
     .collect();
     let organizations = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id, name FROM organizations WHERE tenant_id=$1 ORDER BY name, id",
+        "SELECT id, name FROM organizations WHERE tenant_id=$1 AND realm_id=$2 ORDER BY name, id",
     )
     .bind(c.tenant)
+    .bind(c.realm)
     .fetch_all(&s.pool)
     .await
     .map_err(db_error)?
@@ -1937,7 +2462,7 @@ async fn read_branding_override(
             "SELECT b.brand_name,b.welcome_message,b.primary_color
              FROM organization_login_branding b JOIN organizations o
                ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
-             JOIN realms r ON r.tenant_id=o.tenant_id
+             JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
              WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
         )
         .bind(target)
@@ -2019,7 +2544,7 @@ pub(crate) async fn save_branding_override(
         .map_err(db_error)?,
         "organization" => sqlx::query(
             "INSERT INTO organization_login_branding(tenant_id,organization_id,brand_name,welcome_message,primary_color)
-             SELECT o.tenant_id,o.id,$4,$5,$6 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id
+             SELECT o.tenant_id,o.id,$4,$5,$6 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
              WHERE o.id=$1 AND o.tenant_id=$3 AND r.id=$2 AND r.enabled
              ON CONFLICT (tenant_id,organization_id) DO UPDATE SET brand_name=EXCLUDED.brand_name,
                welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,updated_at=now()",
@@ -2129,7 +2654,7 @@ pub(crate) async fn resolve_login_branding(
         let target =
             Uuid::parse_str(&value).map_err(|_| invalid("invalid organization context"))?;
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id
+            "SELECT EXISTS(SELECT 1 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
              WHERE o.id=$1 AND o.tenant_id=$2 AND r.id=$3 AND r.enabled)",
         )
         .bind(target)
@@ -2186,8 +2711,21 @@ pub(crate) async fn resolve_login_branding(
 pub(crate) struct CreateConnection {
     alias: String,
     display_name: String,
-    issuer: String,
+    /// A social preset fixes the issuer or pinned endpoints; omit it for a custom OIDC provider.
+    #[serde(default)]
+    preset: Option<crate::social::Preset>,
+    /// Custom OIDC providers only.
+    #[serde(default)]
+    issuer: Option<String>,
     client_id: String,
+    /// Microsoft only: the Entra directory (tenant) ID.
+    #[serde(default)]
+    microsoft_tenant: Option<String>,
+    /// Apple only: the 10-character team and key IDs for the client-secret JWT.
+    #[serde(default)]
+    apple_team_id: Option<String>,
+    #[serde(default)]
+    apple_key_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -2195,6 +2733,7 @@ pub(crate) struct BuyerConnection {
     id: Uuid,
     alias: String,
     display_name: String,
+    preset: Option<String>,
     issuer: String,
     client_id: String,
     enabled: bool,
@@ -2202,6 +2741,59 @@ pub(crate) struct BuyerConnection {
     secret_configured: bool,
     application_ids: Vec<Uuid>,
     callback_uri: Option<String>,
+}
+
+/// The protocol and stored configuration for a validated connection request.
+fn connection_configuration(
+    req: &CreateConnection,
+) -> Result<(&'static str, serde_json::Value), ApiError> {
+    validate_connection_input(req)?;
+    let Some(preset) = req.preset else {
+        if req.microsoft_tenant.is_some()
+            || req.apple_team_id.is_some()
+            || req.apple_key_id.is_some()
+        {
+            return Err(invalid(
+                "provider-specific fields require the matching preset",
+            ));
+        }
+        let issuer = req
+            .issuer
+            .as_deref()
+            .ok_or(invalid("issuer is required for a custom OIDC connection"))?;
+        return Ok((
+            "oidc",
+            serde_json::json!({ "issuer": issuer, "client_id": req.client_id }),
+        ));
+    };
+    use crate::social::Preset;
+    if req.issuer.is_some() {
+        return Err(invalid("preset connections have a fixed issuer"));
+    }
+    if (preset == Preset::Microsoft) != req.microsoft_tenant.is_some()
+        || (preset == Preset::Apple) != (req.apple_team_id.is_some() && req.apple_key_id.is_some())
+        || (preset != Preset::Apple && (req.apple_team_id.is_some() || req.apple_key_id.is_some()))
+    {
+        return Err(invalid("provider-specific fields do not match the preset"));
+    }
+    let mut configuration = serde_json::json!({
+        "preset": preset.as_str(),
+        "issuer": preset.issuer(req.microsoft_tenant.as_deref())?,
+        "client_id": req.client_id,
+    });
+    if let Some(tenant) = &req.microsoft_tenant {
+        configuration["microsoft_tenant"] = tenant.clone().into();
+    }
+    if let (Some(team), Some(key)) = (&req.apple_team_id, &req.apple_key_id) {
+        if !crate::social::valid_apple_id(team) || !crate::social::valid_apple_id(key) {
+            return Err(invalid(
+                "Apple team and key IDs are 10 uppercase letters or digits",
+            ));
+        }
+        configuration["apple_team_id"] = team.clone().into();
+        configuration["apple_key_id"] = key.clone().into();
+    }
+    Ok((preset.protocol(), configuration))
 }
 
 fn validate_connection_input(req: &CreateConnection) -> Result<(), ApiError> {
@@ -2219,10 +2811,12 @@ fn validate_connection_input(req: &CreateConnection) -> Result<(), ApiError> {
             "invalid connection alias, display name, or client ID",
         ));
     }
-    let issuer = crate::federation_net::remote_url(&req.issuer)
-        .map_err(|_| invalid("issuer must be a public HTTPS URL"))?;
-    if issuer.query().is_some() || issuer.fragment().is_some() {
-        return Err(invalid("issuer must not include query or fragment"));
+    if let Some(issuer) = &req.issuer {
+        let issuer = crate::federation_net::remote_url(issuer)
+            .map_err(|_| invalid("issuer must be a public HTTPS URL"))?;
+        if issuer.query().is_some() || issuer.fragment().is_some() {
+            return Err(invalid("issuer must not include query or fragment"));
+        }
     }
     Ok(())
 }
@@ -2236,6 +2830,7 @@ pub(crate) async fn list_connections(
     let c = owner(&s, &headers, &method, realm, CONNECTIONS_MANAGE).await?;
     let rows = sqlx::query(
         "SELECT p.id,p.alias,p.display_name,p.configuration->>'issuer' AS issuer,
+           p.configuration->>'preset' AS preset,
            p.configuration->>'client_id' AS client_id,p.enabled,
            (p.discovery_validated_at IS NOT NULL) AS validated,
            EXISTS(SELECT 1 FROM external_identity_provider_secrets z WHERE z.provider_id=p.id) AS secret_configured,
@@ -2259,6 +2854,7 @@ pub(crate) async fn list_connections(
                 id,
                 alias: alias.clone(),
                 display_name: row.try_get("display_name").map_err(db_error)?,
+                preset: row.try_get("preset").map_err(db_error)?,
                 issuer: row.try_get("issuer").map_err(db_error)?,
                 client_id: row.try_get("client_id").map_err(db_error)?,
                 enabled: row.try_get("enabled").map_err(db_error)?,
@@ -2282,14 +2878,17 @@ pub(crate) async fn create_connection(
     Json(req): Json<CreateConnection>,
 ) -> Result<(StatusCode, Json<BuyerConnection>), ApiError> {
     let c = owner(&s, &headers, &method, realm, CONNECTIONS_MANAGE).await?;
-    validate_connection_input(&req)?;
+    let (protocol, configuration) = connection_configuration(&req)?;
+    let issuer = configuration["issuer"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let id = Uuid::new_v4();
-    let configuration = serde_json::json!({ "issuer": req.issuer, "client_id": req.client_id });
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let row = sqlx::query(
         "INSERT INTO external_identity_providers
            (id,realm_id,alias,protocol,display_name,configuration,buyer_managed)
-         SELECT $1,r.id,$3,'oidc',$4,$5,true FROM realms r
+         SELECT $1,r.id,$3,$7,$4,$5,true FROM realms r
          WHERE r.id=$2 AND r.tenant_id=$6 AND r.enabled
          ON CONFLICT (realm_id,alias) DO NOTHING RETURNING id",
     )
@@ -2299,6 +2898,7 @@ pub(crate) async fn create_connection(
     .bind(req.display_name.trim())
     .bind(configuration)
     .bind(c.tenant)
+    .bind(protocol)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?;
@@ -2325,7 +2925,8 @@ pub(crate) async fn create_connection(
         c.user,
         "identity_provider.buyer_created",
         id,
-        serde_json::json!({"realm_id": realm, "alias": req.alias, "protocol": "oidc"}),
+        serde_json::json!({"realm_id": realm, "alias": req.alias, "protocol": protocol,
+          "preset": req.preset.map(crate::social::Preset::as_str)}),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
@@ -2338,7 +2939,8 @@ pub(crate) async fn create_connection(
             id,
             alias: req.alias,
             display_name: req.display_name.trim().into(),
-            issuer: req.issuer,
+            preset: req.preset.map(|p| p.as_str().to_owned()),
+            issuer,
             client_id: req.client_id,
             enabled: false,
             validated: false,
@@ -2347,6 +2949,20 @@ pub(crate) async fn create_connection(
             callback_uri,
         }),
     ))
+}
+
+async fn connection_preset(
+    s: &AppState,
+    provider: Uuid,
+) -> Result<Option<crate::social::Preset>, ApiError> {
+    let preset: Option<String> = sqlx::query_scalar(
+        "SELECT configuration->>'preset' FROM external_identity_providers WHERE id=$1",
+    )
+    .bind(provider)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+    Ok(preset.as_deref().and_then(crate::social::Preset::parse))
 }
 
 async fn buyer_connection(
@@ -2388,7 +3004,15 @@ pub(crate) async fn validate_connection(
 ) -> Result<StatusCode, ApiError> {
     let c = owner(&s, &headers, &method, realm, CONNECTIONS_MANAGE).await?;
     let (_, issuer, _, _, _, _) = buyer_connection(&s, c.tenant, realm, provider).await?;
-    crate::federation_oidc::validate_discovery(&issuer).await?;
+    match connection_preset(&s, provider).await? {
+        // OAuth 2.0 presets have no discovery; their endpoints are pinned in code.
+        Some(preset) if !preset.is_oidc() => {}
+        Some(preset) => {
+            crate::federation_oidc::validate_discovery(&crate::social::effective(preset, &issuer)?)
+                .await?
+        }
+        None => crate::federation_oidc::validate_discovery(&issuer).await?,
+    }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     sqlx::query("UPDATE external_identity_providers SET discovery_validated_at=now(),updated_at=now() WHERE id=$1 AND realm_id=$2")
         .bind(provider).bind(realm).execute(&mut *tx).await.map_err(db_error)?;
@@ -2422,6 +3046,14 @@ pub(crate) async fn set_connection_secret(
     buyer_connection(&s, c.tenant, realm, provider).await?;
     if !(16..=4096).contains(&req.client_secret.len()) {
         return Err(invalid("client secret must contain 16 to 4096 bytes"));
+    }
+    // Apple's "secret" is the team's ES256 private key; refuse anything that cannot sign.
+    if connection_preset(&s, provider).await? == Some(crate::social::Preset::Apple)
+        && jsonwebtoken::EncodingKey::from_ec_pem(req.client_secret.as_bytes()).is_err()
+    {
+        return Err(invalid(
+            "Apple connections need the .p8 private key in PEM form",
+        ));
     }
     let encrypted = s
         .oidc

@@ -42,3 +42,14 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Content must wrap when labels grow in another language. */
+.MuiDialog-paper {
+  max-width: calc(100vw - 32px);
+}
+.MuiButton-root {
+  overflow-wrap: anywhere;
+}
+.MuiFormControl-root {
+  min-width: 0;
+}

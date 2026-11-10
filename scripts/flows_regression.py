@@ -595,14 +595,16 @@ def public_onboarding_suite(results):
     assert workspace['name'] == 'customer-portal'
     assert len(workspace['environments']) == 1 and workspace['environments'][0]['environment'] == 'development'
     added_realm = workspace['environments'][0]['id']
+    # Environment changes must come from a realm that belongs to the same workspace.
     assert sql(f"SELECT tenant_id FROM realms WHERE id='{added_realm}'") == tenant
     assert sql(f"SELECT verify_email::text||','||reset_password_allowed::text FROM realm_authentication_policies WHERE realm_id='{added_realm}'") == 'true,true'
     assert sql(f"SELECT count(*) FROM realm_signing_keys WHERE realm_id='{added_realm}' AND state='active'") == '1'
-    assert call('POST', f"{workspace_path}/{workspace['id']}/environments", {'environment': 'unknown'}, {**cookie, 'Origin': ORIGIN})[0] == 400
-    environment = expect(call('POST', f"{workspace_path}/{workspace['id']}/environments", {'environment': 'staging'}, {**cookie, 'Origin': ORIGIN}), 201, 'owner adds workspace environment')[1]
+    assert call('POST', f"/realms/{added_realm}/buyer-api/workspaces/{workspace['id']}/environments", {'environment': 'unknown'}, {**cookie, 'Origin': ORIGIN})[0] == 400
+    environment = expect(call('POST', f"/realms/{added_realm}/buyer-api/workspaces/{workspace['id']}/environments", {'environment': 'staging'}, {**cookie, 'Origin': ORIGIN}), 201, 'owner adds workspace environment')[1]
     assert environment['environment'] == 'staging'
     assert sql(f"SELECT count(*) FROM realms WHERE tenant_id='{tenant}' AND workspace_id='{workspace['id']}'") == '2'
-    assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{tenant}' AND actor_id='{owner}' AND action IN ('workspace.created','workspace.environment_created')") == '2'
+    # workspace.created, plus one workspace.environment_created each for Development and Staging.
+    assert sql(f"SELECT action, count(*) FROM audit_events WHERE tenant_id='{tenant}' AND actor_id='{owner}' AND action IN ('workspace.created','workspace.environment_created') GROUP BY action ORDER BY action").replace('\n', ';') == 'workspace.created|1;workspace.environment_created|2'
     results.append('self-service onboarding: all four plan IDs, email verification, owner provisioning, privilege-boundary negatives, workspace creation and environment grouping')
 
 

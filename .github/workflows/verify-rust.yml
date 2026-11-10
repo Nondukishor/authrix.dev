@@ -35,6 +35,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
       - name: Install XML signature runtime
         run: |
           sudo apt-get update
@@ -42,19 +44,23 @@ jobs:
           xmlsec1 --version
           python3 scripts/check_xmlsec_runtime.py
       - name: Check formatting
+        working-directory: backend
         run: cargo fmt --all -- --check
       - name: Compile all targets
-        run: cargo check --workspace --all-targets
+        working-directory: backend
+        run: cargo check --workspace --all-targets --locked
       - name: Run Rust tests
-        run: cargo test --workspace --all-targets
+        working-directory: backend
+        run: cargo test --workspace --all-targets --locked
       - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: backend
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Source consistency check
         run: python3 scripts/check_oidc_routes.py
       - name: Start API and apply migrations
         run: |
           set -euo pipefail
-          cargo run -p identity-api > /tmp/identity-api.log 2>&1 &
+          (cd backend && cargo run -p identity-api) > /tmp/identity-api.log 2>&1 &
           echo $! > /tmp/identity-api.pid
           for i in $(seq 1 40); do
             if curl --silent --fail http://127.0.0.1:8080/health | grep -qx ok; then

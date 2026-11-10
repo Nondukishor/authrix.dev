@@ -35,6 +35,9 @@ def main():
     parser.add_argument('--console', action='store_true')
     parser.add_argument('--kerberos', action='store_true')
     parser.add_argument('--clients', action='store_true')
+    parser.add_argument('--session', action='store_true')
+    parser.add_argument('--recovery-codes', action='store_true')
+    parser.add_argument('--email-mfa', action='store_true')
     parser.add_argument('--scim', action='store_true')
     parser.add_argument('--ext', action='store_true')
     args=parser.parse_args()
@@ -75,7 +78,7 @@ def main():
         sys.path.insert(0,str(ROOT/'scripts'))
         import saml_regression
         env.update(saml_regression.prepare())
-    if args.flows:
+    if args.flows or args.email_mfa:
         sys.path.insert(0,str(ROOT/'scripts'))
         import flows_regression
         try:env.update(flows_regression.prepare())
@@ -107,7 +110,7 @@ def main():
         legacy_realm=None
         for iteration in range(2):
             with (OUT/f'api-start-{iteration+1}.log').open('w') as log:
-                process=subprocess.Popen([str(ROOT/'target/debug/identity-api')],env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+                process=subprocess.Popen([str(ROOT/'backend/target/debug/identity-api')],env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
                 for _ in range(100):
                     if process.poll() is not None:
                         raise AssertionError('API exited; inspect startup log')
@@ -118,7 +121,7 @@ def main():
                     time.sleep(.2)
                 else:raise AssertionError('health timeout')
                 r=subprocess.run(PREFIX+['-d',db,'-At','-c','SELECT count(*) FROM _sqlx_migrations WHERE success;'],capture_output=True,text=True,cwd=ROOT)
-                expected=len(list((ROOT/'migrations').glob('*.sql')))
+                expected=len(list((ROOT/'backend/migrations').glob('*.sql')))
                 assert r.returncode==0 and r.stdout.strip()==str(expected), (
                     f"migration tracking mismatch: expected {expected} successful migrations, "
                     f"got {r.stdout.strip()!r}; stderr: {r.stderr.strip()}"
@@ -144,12 +147,15 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa) and iteration == 1:
 
                     if args.ext:scripts=["scripts/ext_regression.py","scripts/advanced_ext_regression.py"]
                     elif args.console:scripts=[["node_modules/.bin/playwright","test"]]
                     elif args.scim:scripts=["scripts/scim_regression.py"]
                     elif args.clients:scripts=["scripts/clients_regression.py"]
+                    elif args.session:scripts=["scripts/session_refresh_regression.py"]
+                    elif args.recovery_codes:scripts=["scripts/recovery_codes_regression.py"]
+                    elif args.email_mfa:scripts=["scripts/email_mfa_regression.py"]
                     elif args.flows:scripts=["scripts/flows_regression.py"]
                     elif args.saml:scripts=["scripts/saml_regression.py"]
                     elif args.kerberos:scripts=["scripts/kerberos_regression.py"]
@@ -164,7 +170,8 @@ def main():
                     log=''
                     for script in scripts:
                         command=script if isinstance(script,list) else [sys.executable,script]
-                        r=subprocess.run(command,env=env,capture_output=True,text=True,cwd=ROOT)
+                        script_env=dict(env, CONSOLE_ORIGIN=test_origin, API_URL=f'http://127.0.0.1:{args.port}')
+                        r=subprocess.run(command,env=script_env,capture_output=True,text=True,cwd=ROOT)
                         log+=r.stdout+r.stderr
                         (OUT/'integration-smoke.log').write_text(log)
                         results.append(dict(command=' '.join(script) if isinstance(script,list) else 'python3 '+script,exit_code=r.returncode))
@@ -177,7 +184,7 @@ def main():
         finally:
             if args.ldap:ldap_regression.cleanup()
             if args.kerberos:kerberos_regression.cleanup()
-            if args.flows:flows_regression.cleanup()
+            if args.flows or args.email_mfa:flows_regression.cleanup()
         (OUT/'runtime-results.json').write_text(json.dumps(results,indent=2)+'\n')
 
 if __name__=='__main__':main()

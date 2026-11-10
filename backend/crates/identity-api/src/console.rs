@@ -191,6 +191,8 @@ pub(crate) struct Account {
     has_password: bool,
     directory_managed: bool,
     totp: bool,
+    recovery_codes_remaining: i64,
+    email_mfa: bool,
     passkeys: Vec<Passkey>,
     linked_accounts: Vec<LinkedAccount>,
 }
@@ -232,6 +234,8 @@ pub(crate) async fn account(
         has_password: r.try_get("has_password").map_err(db_error)?,
         directory_managed: r.try_get("directory").map_err(db_error)?,
         totp: r.try_get("totp").map_err(db_error)?,
+        recovery_codes_remaining: recovery_codes::remaining(&s, c.tenant, c.user).await?,
+        email_mfa: email_mfa::enabled(&s, c.tenant, c.user).await?,
         passkeys,
         linked_accounts,
     }))
@@ -297,7 +301,7 @@ pub(crate) async fn change_password(
     if row.try_get::<bool, _>("has_password").map_err(db_error)? {
         let username: String = row.try_get("username").map_err(db_error)?;
         let current = p.current_password.as_deref().unwrap_or_default();
-        let verified = password_identity(&s, c.tenant, &username, current)
+        let verified = password_identity(&s, c.tenant, Some(c.realm), &username, current)
             .await
             .map_err(|e| match e.0 {
                 StatusCode::UNAUTHORIZED => (
@@ -313,7 +317,14 @@ pub(crate) async fn change_password(
             ));
         }
     }
-    security_policy::validate_password(&s.pool, c.tenant, &p.new_password).await?;
+    security_policy::check_password(
+        &s.pool,
+        c.tenant,
+        Some(c.user),
+        security_policy::PasswordSource::Change,
+        &p.new_password,
+    )
+    .await?;
     let hash = flows::hash_password(&p.new_password)?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let current = sqlx::query_scalar::<_, i64>(
@@ -365,6 +376,14 @@ pub(crate) async fn change_password(
     sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'credential.changed_by_user',$2)")
         .bind(c.tenant).bind(c.user).execute(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    hooks::notify(
+        s.clone(),
+        c.tenant,
+        None,
+        hooks::Trigger::PostChangePassword,
+        c.user,
+        serde_json::json!({ "user": { "id": c.user }, "method": "self_service" }),
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -377,7 +396,8 @@ pub(crate) async fn start_totp(
     Path(realm): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at) SELECT $1,$2,'CONFIGURE_TOTP',NULL WHERE NOT EXISTS(SELECT 1 FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled) ON CONFLICT(tenant_id,user_id,action) DO UPDATE SET completed_at=NULL")
+    // A pending administrator assignment stays mandatory; only a fresh self-request is cancellable.
+    sqlx::query("INSERT INTO user_required_actions(tenant_id,user_id,action,completed_at,user_requested) SELECT $1,$2,'CONFIGURE_TOTP',NULL,true WHERE NOT EXISTS(SELECT 1 FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled) ON CONFLICT(tenant_id,user_id,action) DO UPDATE SET completed_at=NULL,user_requested=user_required_actions.user_requested OR user_required_actions.completed_at IS NOT NULL")
         .bind(c.tenant).bind(c.user).execute(&s.pool).await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }

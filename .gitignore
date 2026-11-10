@@ -1,13 +1,16 @@
 # Rust build output
 /target/
+/backend/target/
 
 # Node.js dependencies and build output
 node_modules/
-/web/.next/
-/web/out/
+**/.next/
+**/out/
+.turbo/
+**/.turbo/
 /coverage/
 /.nyc_output/
-/test-results/
+**/test-results/
 /playwright-report/
 *.tsbuildinfo
 

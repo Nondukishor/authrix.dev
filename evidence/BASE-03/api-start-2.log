@@ -1,1 +1,50 @@
-SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+warning: xmlsec1 not found (set XMLSEC1_PATH or install libxmlsec1/xmlsec1); SAML assertions will be rejected
+email delivery: not configured; password recovery and email verification are unavailable
+kerberos: disabled (kerberos is not configured)
+{"duration_us":180,"event":"http.request","method":"GET","request_id":"5d070e08-e7aa-4026-b956-64428206624d","route":"/health","status":200}
+{"duration_us":3474,"event":"http.request","method":"POST","request_id":"5bade00e-f694-4769-963f-57bb7ecb70db","route":"/v1/tenants","status":201}
+{"duration_us":93295,"event":"http.request","method":"POST","request_id":"34a6c605-5b65-4828-b642-121568b5613e","route":"/v1/realms","status":201}
+{"duration_us":2134,"event":"http.request","method":"POST","request_id":"3cb36422-5558-4950-a8ba-68899b59ccd2","route":"/v1/users","status":201}
+{"duration_us":231657,"event":"http.request","method":"POST","request_id":"6fff9d60-4bdf-4784-a042-549c9c9a76c4","route":"/v1/credentials/password","status":204}
+{"duration_us":250934,"event":"http.request","method":"POST","request_id":"be5fdfcd-6aaf-4c78-ad10-a9ce74106dd3","route":"/browser/login","status":303}
+{"duration_us":11915,"event":"http.request","method":"POST","request_id":"9f0944ed-5e6a-409a-a06b-7dfd2f14437a","route":"/realms/{realm_id}/account-api/recovery-codes","status":409}
+{"duration_us":955,"event":"http.request","method":"POST","request_id":"7e246701-0507-4586-9add-eb89cc5f3752","route":"/v1/users","status":201}
+{"duration_us":250510,"event":"http.request","method":"POST","request_id":"d38cb6cf-1e6f-43c5-9de8-67ca85faa325","route":"/v1/credentials/password","status":204}
+{"duration_us":233199,"event":"http.request","method":"POST","request_id":"c7aa7367-345c-4fba-a4f6-6b9340f8ee13","route":"/v1/login","status":200}
+{"duration_us":1441,"event":"http.request","method":"POST","request_id":"10e707c0-8088-443b-8231-ed65df2e1397","route":"/v1/mfa/totp/setup","status":200}
+{"duration_us":2665,"event":"http.request","method":"POST","request_id":"f9935f2e-42bd-4977-a8a7-6da2afecad7b","route":"/v1/mfa/totp/confirm","status":204}
+{"duration_us":232630,"event":"http.request","method":"POST","request_id":"c8576103-62d9-4a32-8994-ab451776f303","route":"/browser/login","status":303}
+{"duration_us":3284,"event":"http.request","method":"POST","request_id":"74dda2f9-2d24-498f-8c72-2fdcecbbd5c6","route":"/browser/mfa","status":303}
+{"duration_us":12323,"event":"http.request","method":"GET","request_id":"e22df0a4-68c0-493d-ab6e-2fe448ac46a3","route":"/realms/{realm_id}/account-api","status":200}
+{"duration_us":18,"event":"http.request","method":"POST","request_id":"7725432e-3b56-42e0-b923-57ddee9d3a88","route":"/realms/{realm_id}/account-api/recovery-codes","status":403}
+{"duration_us":16,"event":"http.request","method":"POST","request_id":"49ea2b2f-f155-41c0-9146-0a2890878904","route":"/realms/{realm_id}/account-api/recovery-codes","status":403}
+{"duration_us":9846,"event":"http.request","method":"POST","request_id":"df8e0122-237f-4d34-b5a3-d85b97e72030","route":"/realms/{realm_id}/account-api/recovery-codes","status":200}
+{"duration_us":8480,"event":"http.request","method":"GET","request_id":"bf9d971e-b625-41dd-a887-19bef4e00141","route":"/realms/{realm_id}/account-api","status":200}
+{"duration_us":8142,"event":"http.request","method":"POST","request_id":"667126a5-d832-47a1-985d-0bc1235d4d7b","route":"/realms/{realm_id}/account-api/recovery-codes","status":403}
+{"duration_us":230583,"event":"http.request","method":"POST","request_id":"14e2ab8c-29e4-4940-8a25-861c7f4f58fb","route":"/v1/login","status":200}
+{"duration_us":2903,"event":"http.request","method":"POST","request_id":"a337e95a-0c58-415c-9ac6-d6789e2fca34","route":"/v1/mfa/totp/verify-login","status":200}
+{"duration_us":228519,"event":"http.request","method":"POST","request_id":"518ead34-371f-4232-9a3f-be6d5e637d81","route":"/v1/login","status":200}
+{"duration_us":995,"event":"http.request","method":"POST","request_id":"27e10b88-7ae7-4f9a-b450-2dc326831692","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":236874,"event":"http.request","method":"POST","request_id":"a791dc63-3100-4bab-a317-a30d3b1b6fd5","route":"/browser/login","status":303}
+{"duration_us":1823,"event":"http.request","method":"POST","request_id":"8e381470-2be2-4683-84b3-7c7aa716f464","route":"/browser/mfa","status":303}
+{"duration_us":9408,"event":"http.request","method":"GET","request_id":"17fba152-8be2-4ff5-8be6-8b03916be217","route":"/realms/{realm_id}/account-api","status":200}
+{"duration_us":237544,"event":"http.request","method":"POST","request_id":"66a51d88-cd7b-48b8-a786-e824ddf3e080","route":"/v1/login","status":200}
+{"duration_us":1062,"event":"http.request","method":"POST","request_id":"ac5e7e4c-d988-4b4e-880a-fbacefa367b7","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":918,"event":"http.request","method":"POST","request_id":"fe2e4327-77e4-4a86-b9ad-9aa53d5fc5ec","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":761,"event":"http.request","method":"POST","request_id":"5c8360a5-b3b2-4981-b1fc-44410fe76dbe","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":667,"event":"http.request","method":"POST","request_id":"1e701357-0c4a-4f42-ada1-a57740e4e1bf","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":596,"event":"http.request","method":"POST","request_id":"d75996c4-6d10-4fd6-b46b-736ec1229a6f","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":315,"event":"http.request","method":"POST","request_id":"ae1b7354-2fa0-4758-8733-600d86295215","route":"/v1/mfa/totp/verify-login","status":429}
+{"duration_us":8447,"event":"http.request","method":"GET","request_id":"a6c6530e-6868-4aa2-9683-2fef2501c026","route":"/realms/{realm_id}/account-api","status":200}
+{"duration_us":953,"event":"http.request","method":"POST","request_id":"283f7da9-5b00-43d1-872e-a64b20bfcd25","route":"/v1/users","status":201}
+{"duration_us":251007,"event":"http.request","method":"POST","request_id":"eb2dc306-8bc5-4364-9adb-2efe49fb9e18","route":"/v1/credentials/password","status":204}
+{"duration_us":232542,"event":"http.request","method":"POST","request_id":"697fca19-5612-4244-9888-3e90d896f8a9","route":"/v1/login","status":200}
+{"duration_us":2770,"event":"http.request","method":"POST","request_id":"12b9fb03-e386-40de-bb0c-d78d8c3fa21f","route":"/v1/mfa/totp/setup","status":200}
+{"duration_us":2773,"event":"http.request","method":"POST","request_id":"eb30ee30-75c0-4829-9512-a344605be110","route":"/v1/mfa/totp/confirm","status":204}
+{"duration_us":231902,"event":"http.request","method":"POST","request_id":"f0f7bf4e-3fad-4015-8b0c-18bc4aeec521","route":"/v1/login","status":200}
+{"duration_us":792,"event":"http.request","method":"POST","request_id":"553dbe46-29b1-404d-90af-4cbd9e42d43b","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":10018,"event":"http.request","method":"POST","request_id":"0e7b10aa-e233-4b79-9f85-d168a3953da8","route":"/realms/{realm_id}/account-api/recovery-codes","status":200}
+{"duration_us":232068,"event":"http.request","method":"POST","request_id":"ccfd6c94-2c48-4a93-b455-85696717489e","route":"/v1/login","status":200}
+{"duration_us":974,"event":"http.request","method":"POST","request_id":"197b5caf-bd38-464d-a48f-84444d6c92b9","route":"/v1/mfa/totp/verify-login","status":401}
+{"duration_us":229247,"event":"http.request","method":"POST","request_id":"964672db-c96e-4233-818c-688249d09335","route":"/v1/login","status":200}
+{"duration_us":3046,"event":"http.request","method":"POST","request_id":"cd3400e3-e9d2-4e70-8ca7-791268537473","route":"/v1/mfa/totp/verify-login","status":200}

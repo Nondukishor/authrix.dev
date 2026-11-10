@@ -1,0 +1,39 @@
+{
+  "task": "ENV-ISO-01",
+  "date": "2026-11-09",
+  "status": "implemented_unverified",
+  "slice": "SCIM directory isolation",
+  "changes": [
+    "SCIM list, fetch, replace, patch, deprovision, and bulk operations bind tenant and realm for every user query or mutation.",
+    "Migration 0069 replaces tenant-wide SCIM externalId uniqueness with tenant-and-realm uniqueness, matching username and email isolation.",
+    "SCIM runtime regression now denies cross-environment read, list, patch, and delete, checks the source user is unchanged, and allows matching externalId/email values in a separate environment."
+  ],
+  "checks": [
+    {
+      "command": "cargo fmt --manifest-path backend/Cargo.toml --all -- --check",
+      "result": "passed"
+    },
+    {
+      "command": "python3 -m py_compile scripts/scim_regression.py",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    },
+    {
+      "command": "cargo check --manifest-path backend/Cargo.toml -p identity-api --locked",
+      "result": "blocked_before_project_compile",
+      "summary": "Local macOS libgssapi 0.9.1 bindings lack gss_localname, gss_store_cred, gss_unwrap_iov, gss_wrap_iov, and gss_wrap_iov_length."
+    },
+    {
+      "command": "scripts/scim_regression.py against a disposable PostgreSQL/API stack",
+      "result": "not_run",
+      "summary": "The local PostgreSQL tools are unavailable and Docker socket access is denied; no database was modified."
+    }
+  ],
+  "remaining": [
+    "Run the SCIM and environment isolation regressions against a disposable PostgreSQL/API stack after resolving the local build/runtime blocker.",
+    "Validate migration 0069 backfill, constraints, retry behavior, and audit preservation on fresh and upgrade databases."
+  ]
+}

@@ -461,12 +461,11 @@ pub(crate) async fn browser(
             } else {
                 ""
             };
-            let max_age = security_policy::session_lifetime_seconds(&s.pool, p.tenant).await?;
             let mut response = Redirect::to(&q.return_to).into_response();
             response.headers_mut().insert(
                 axum::http::header::SET_COOKIE,
                 format!(
-                    "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+                    "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{secure}"
                 )
                 .parse()
                 .map_err(|_| invalid("cookie"))?,

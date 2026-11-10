@@ -1,0 +1,40 @@
+{
+  "task": "GAP-SOCIAL",
+  "date": "2026-11-08",
+  "environment": "macOS host; Rust 1.99.1 debug build; disposable Postgres.app clusters; one local self-signed HTTPS mock provider (Google, Microsoft, Apple, LinkedIn, GitHub, Facebook); Docker Compose Postgres throwaway databases for runtime suites. No real provider or account contacted.",
+  "commands": [
+    {
+      "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --workspace --all-targets",
+      "exit_code": 0,
+      "summary": "109 tests pass, including social::tests (preset round trip and pinned endpoints, exact Microsoft tenant, test-origin rewrite, stable OAuth2 profile IDs, Apple IDs/secret)"
+    },
+    {
+      "command": "PG_BIN=\u2026 .venv/bin/python scripts/social_regression.py",
+      "exit_code": 0,
+      "log": "evidence/GAP-SOCIAL/social-regression.log",
+      "summary": "6 PASS sections: preset configuration and validation (Microsoft tenant, Apple IDs and ES256 key, exact discovery issuer); authorize requests carry state, PKCE S256 and (OIDC) nonce to fixed endpoints; OIDC presets reject wrong nonce/issuer/audience/expiry, other Entra tenant, missing browser binding and replayed state, email match reaches only first broker login, explicit links sign in, Apple ES256 client secret verified by the mock; GitHub/Facebook pinned token+profile with PKCE and client auth, numeric ID as subject, malformed answers refused; OAuth2 first broker login links only after password proof; test origin refused for non-allowed hosts"
+    },
+    {
+      "command": "PG_BIN=\u2026 python3 scripts/environment_regression.py",
+      "exit_code": 0
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --port 8080 --fed|--flows|--saml|--ext",
+      "exit_code": 0
+    },
+    {
+      "command": "apps/dashboard: npm run typecheck; npm run lint; playwright ui.spec.mjs + applications.spec.mjs",
+      "exit_code": 1,
+      "summary": "typecheck and lint pass; 26 passed, 2 skipped, 1 failed: the pre-existing 'existing buyers sign in with email and password' ambiguous Password label (unrelated). The owner dashboard test now creates a GitHub preset connection and checks the request body."
+    }
+  ],
+  "notes": [
+    "Interoperability with the real providers is untested by design (no real accounts).",
+    "Microsoft multi-tenant/personal-account sign-in and Apple form_post with name/email are not supported.",
+    "Docker images not rebuilt."
+  ]
+}

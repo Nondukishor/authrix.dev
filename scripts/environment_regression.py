@@ -55,7 +55,9 @@ def run(web):
         cert, key = Path(tmp) / "provider.crt", Path(tmp) / "provider.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                         "-days", "1", "-subj", "/CN=localhost",
-                        "-addext", "subjectAltName=DNS:localhost", "-keyout", key,
+                        "-addext", "subjectAltName=DNS:localhost",
+                        # OpenSSL 3 marks self-signed certificates CA:TRUE, which rustls refuses as a server certificate.
+                        "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", key,
                         "-out", cert], check=True, capture_output=True)
         provider_port = port()
         provider_issuer = f"https://localhost:{provider_port}/tenant"
@@ -69,6 +71,20 @@ def run(web):
                     body = (token if provider_state["challenge_matches"] else "wrong-token").encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == "/client-metadata.json":
+                    origin = provider_issuer.removesuffix("/tenant")
+                    body = json.dumps({
+                        "client_id": origin + "/client-metadata.json",
+                        "client_name": "Imported Partner",
+                        "token_endpoint_auth_method": "none",
+                        "redirect_uris": [origin + "/callback"],
+                    }).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
@@ -103,7 +119,7 @@ def run(web):
                        check=True, stdout=subprocess.DEVNULL)
         try:
             with (Path(tmp) / "api.log").open("w") as log:
-                process = subprocess.Popen([ROOT / "target/debug/identity-api"], cwd=tmp,
+                process = subprocess.Popen([ROOT / "backend/target/debug/identity-api"], cwd=tmp,
                     stdout=log, stderr=subprocess.STDOUT, env={
                         "PATH": os.environ["PATH"],
                         "DATABASE_URL": f"postgresql://identity@127.0.0.1:{pg_port}/postgres",
@@ -179,9 +195,12 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         raise RuntimeError("Disposable API health timed out")
 
     def sql(statement, check=True):
-        return subprocess.run([pg_bin / "psql", "-XAtq", "-h", tmp, "-p", str(pg_port),
-                               "-U", "identity", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
-                              input=statement, text=True, capture_output=True, check=check)
+        result = subprocess.run([pg_bin / "psql", "-XAtq", "-h", tmp, "-p", str(pg_port),
+                                 "-U", "identity", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+                                input=statement, text=True, capture_output=True)
+        if check and result.returncode != 0:
+            raise RuntimeError(f"psql failed: {result.stderr.strip()}")
+        return result
 
     def set_password(tenant, user, password):
         request = Request(base + "/v1/credentials/password",
@@ -232,17 +251,18 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         INSERT INTO realms(id,tenant_id,workspace_id,name,environment,enabled) VALUES
           ('{dev}','{a}','{project}','project-alpha-development','development',true),
           ('{second}','{a}','{project}','project-alpha-staging','staging',true),
-          ('{disabled}','{a}','{project}','Disabled', 'development', false);
+          ('{disabled}','{a}','{project}','Disabled', 'production', false);
         INSERT INTO realms(id,tenant_id,name,enabled) VALUES ('{foreign}','{b}','Foreign',true);
         INSERT INTO users(id,tenant_id,username) VALUES
           ('{owner}','{a}','owner'),('{reader}','{a}','reader'),('{other}','{b}','other');
         INSERT INTO organizations(id,tenant_id,name) VALUES
           ('{org}','{a}','Root'),('{other_org}','{b}','Root');
         INSERT INTO organizations(id,tenant_id,parent_id,name) VALUES ('{child}','{a}','{org}','Child');
+        INSERT INTO organizations(tenant_id,realm_id,name) VALUES ('{a}','{second}','Staging root');
         INSERT INTO memberships(tenant_id,user_id,organization_id) VALUES
           ('{a}','{owner}','{org}'),('{a}','{reader}','{org}'),('{a}','{reader}','{child}'),('{b}','{other}','{other_org}');
-        INSERT INTO roles(id,tenant_id,name) VALUES
-          ('{promoter}','{a}','Workspace owner'),('{viewer}','{a}','Viewer'),('{other_role}','{b}','Owner');
+        INSERT INTO roles(id,tenant_id,name,workspace_operator) VALUES
+          ('{promoter}','{a}','Workspace owner',true),('{viewer}','{a}','Viewer',false),('{other_role}','{b}','Owner',false);
         INSERT INTO role_permissions(tenant_id,role_id,permission) VALUES
           ('{a}','{promoter}','admin:subscription:read'),
           ('{a}','{promoter}','admin:applications:manage'),
@@ -256,6 +276,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
           ('{a}','{promoter}','admin:roles:assign'),
           ('{b}','{other_role}','admin:audit:read'),
           ('{a}','{promoter}','admin:environments:promote'),
+          ('{a}','{promoter}','admin:realms:manage'),
           ('{a}','{viewer}','admin:subscription:read'),
           ('{b}','{other_role}','admin:subscription:read');
         SELECT provision_workspace_team_roles('{a}');
@@ -268,6 +289,42 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
           ('{a}','{reader}',decode('{reader_hash}','hex'),now()+interval '1 hour'),
           ('{b}','{other}',decode('{other_hash}','hex'),now()+interval '1 hour');
     """)
+
+    # Environment directory identity data must be local even when a buyer owner
+    # has a workspace-level grant evaluated from Development.
+    assert sql(f"SELECT realm_id FROM users WHERE tenant_id='{a}' AND id='{owner}';").stdout.strip() == dev
+    staging_root = sql(f"SELECT id FROM organizations WHERE tenant_id='{a}' AND realm_id='{second}' AND parent_id IS NULL LIMIT 1;").stdout.strip()
+    assert staging_root
+    assert sql(f"SELECT count(*) FROM effective_permissions('{a}','{owner}','{staging_root}') WHERE permission='admin:users:manage';").stdout.strip() == "1"
+    assert sql(f"SELECT count(*) FROM effective_permissions('{a}','{reader}','{staging_root}') WHERE permission='admin:users:manage';").stdout.strip() == "0"
+    cross_environment_membership = sql(
+        f"INSERT INTO memberships(tenant_id,user_id,organization_id) VALUES('{a}','{owner}','{staging_root}');",
+        check=False,
+    )
+    assert cross_environment_membership.returncode != 0, "cross-environment membership was accepted"
+    development_client = str(uuid4())
+    staging_client = str(uuid4())
+    sql(f"INSERT INTO oauth_clients(id,realm_id,client_id) VALUES('{development_client}','{dev}','isolation-check-dev'),('{staging_client}','{second}','isolation-check-stage');")
+    same_environment_token = sql(
+        f"INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash) "
+        f"VALUES(decode('{secrets.token_hex(32)}','hex'),'{uuid4()}','{dev}','{development_client}','{a}','{owner}','access','openid',now()+interval '5 minutes',decode('{owner_hash}','hex'));",
+        check=False,
+    )
+    assert same_environment_token.returncode == 0, "same-environment OAuth token was rejected"
+    cross_environment_token = sql(
+        f"INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash) "
+        f"VALUES(decode('{secrets.token_hex(32)}','hex'),'{uuid4()}','{second}','{staging_client}','{a}','{owner}','access','openid',now()+interval '5 minutes',decode('{owner_hash}','hex'));",
+        check=False,
+    )
+    assert cross_environment_token.returncode != 0, "cross-environment OAuth token was accepted"
+    sql(f"DELETE FROM oauth_tokens WHERE client_pk='{development_client}'; "
+        f"DELETE FROM oauth_clients WHERE id IN ('{development_client}','{staging_client}');")
+    duplicate_login = sql(
+        f"INSERT INTO users(id,tenant_id,realm_id,username) VALUES('{uuid4()}','{a}','{second}','owner');",
+        check=False,
+    )
+    assert duplicate_login.returncode == 0, "same username could not exist in a separate environment"
+    print("PASS: directory users are realm-bound, workspace owners retain cross-environment administration, ordinary users and foreign memberships are denied")
 
     buyer_email = "buyer-owner@example.test"
     buyer_password = "Buyer-login-fixture-password-123!"
@@ -366,6 +423,66 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert call(dev, other_session)[0] == 403
     print("PASS: environment listing is restricted to its parent workspace and authenticated tenant")
 
+    # Console administration acts on the environment named in the URL. The workspace owner may
+    # enter every environment, but each console only shows and changes that environment's directory.
+    status, dev_scopes = call(dev, owner_session, path="/admin-api/scopes")
+    assert status == 200 and {scope["organization_id"] for scope in dev_scopes} == {org}, dev_scopes
+    status, stage_scopes = call(second, owner_session, path="/admin-api/scopes")
+    assert status == 200 and {scope["organization_id"] for scope in stage_scopes} == {staging_root}, stage_scopes
+    status, dev_users = call(dev, owner_session, path=f"/admin-api/orgs/{org}/users")
+    assert status == 200 and {user["username"] for user in dev_users} == {"owner", "reader"}, dev_users
+    status, stage_users = call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/users")
+    assert status == 200 and stage_users == [], stage_users
+    status, stage_roles = call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/roles")
+    assert status == 200 and stage_roles == [], stage_roles
+    for resource in ("users", "organizations", "roles"):
+        assert call(dev, owner_session, path=f"/admin-api/orgs/{staging_root}/{resource}")[0] == 403, resource
+        assert call(second, owner_session, path=f"/admin-api/orgs/{org}/{resource}")[0] == 403, resource
+    assert call(dev, owner_session, {"action": "create", "name": "Leak"},
+                path=f"/admin-api/orgs/{staging_root}/lifecycle")[0] == 403
+    assert call(second, owner_session, {"action": "move", "parent_id": org},
+                path=f"/admin-api/orgs/{staging_root}/lifecycle")[0] == 403
+    cross_grant = {"user_id": reader, "role_id": viewer, "organization_id": staging_root, "scope": "local"}
+    assert call(dev, owner_session, cross_grant, path="/admin-api/role-assignments")[0] == 403
+    assert call(second, owner_session, cross_grant, path="/admin-api/role-assignments")[0] == 403
+    assert sql(f"SELECT count(*) FROM organizations WHERE tenant_id='{a}' AND name='Leak';").stdout.strip() == "0"
+    assert sql(f"SELECT count(*) FROM role_assignments WHERE tenant_id='{a}' AND organization_id='{staging_root}';").stdout.strip() == "0"
+    # An ordinary Development administrator cannot enter another environment at all.
+    assert call(second, reader_session, path="/admin-api/scopes")[0] == 403
+    assert call(second, reader_session, path=f"/admin-api/orgs/{staging_root}/users")[0] == 403
+    status, created_child = call(second, owner_session, {"action": "create", "name": "Stage team"},
+                                 path=f"/admin-api/orgs/{staging_root}/lifecycle")
+    assert status == 201, status
+    assert sql(f"SELECT realm_id FROM organizations WHERE id='{created_child['id']}';").stdout.strip() == second
+    assert call(second, owner_session, {"action": "delete", "confirm_name": "Stage team"},
+                path=f"/admin-api/orgs/{created_child['id']}/lifecycle")[0] in (200, 204)
+
+    # A Development browser session is not a login for a Stage application: no code is issued
+    # and the browser is sent to Stage's own sign-in.
+    stage_app = str(uuid4())
+    sql(f"INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris) VALUES"
+        f"('{stage_app}','{second}','stage-isolation','[\"https://example.test/callback\"]'::jsonb);")
+    authorize = (f"{base}/realms/{second}/protocol/openid-connect/auth?" + urlencode({
+        "client_id": "stage-isolation", "redirect_uri": "https://example.test/callback",
+        "response_type": "code", "scope": "openid", "state": secrets.token_urlsafe(16),
+        "nonce": secrets.token_urlsafe(16), "code_challenge_method": "S256",
+        "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(b"v" * 48).digest()).rstrip(b"=").decode()}))
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    try:
+        build_opener(NoRedirect).open(Request(authorize, headers={"Cookie": f"identity_session={owner_session}"}), timeout=10)
+        raise AssertionError("foreign-environment session was accepted by authorize")
+    except HTTPError as error:
+        assert error.code == 303 and error.headers["Location"].startswith("/browser/login?"), (
+            error.code, error.headers.get("Location"))
+    assert sql(f"SELECT count(*) FROM oauth_codes WHERE realm_id='{second}';").stdout.strip() == "0"
+    sql(f"DELETE FROM oauth_clients WHERE id='{stage_app}';")
+    print("PASS: console scopes, users, roles, organization changes and grants are bound to the route environment; "
+          "foreign-environment sessions are sent to that environment's sign-in")
+
     no_scope_workspace = call(dev, reader_session, {"name": "NotAllowed"}, path="workspaces", method="POST")
     assert no_scope_workspace[0] == 403
     assert call(dev, owner_session, {"name": "x"}, path="workspaces", method="POST")[0] == 400
@@ -378,7 +495,8 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     new_workspace_id = created["id"]
     created_dev = created["environments"][0]["id"]
     add_environment_path = f"workspaces/{new_workspace_id}/environments"
-    assert call(created_dev, owner_session, {"environment": "qa"}, path=add_environment_path, method="POST")[0] == 400
+    invalid_environment = call(created_dev, owner_session, {"environment": "qa"}, path=add_environment_path, method="POST")
+    assert invalid_environment[0] == 400, invalid_environment
     assert call(created_dev, owner_session, {"environment": "development"}, path=add_environment_path, method="POST")[0] == 409
     assert call(dev, owner_session, {"environment": "uat"}, path=add_environment_path, method="POST")[0] == 403
     sql(f"INSERT INTO role_permissions(tenant_id,role_id,permission) VALUES('{a}','{viewer}','admin:realms:manage');")
@@ -402,11 +520,21 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' AND action='workspace.environment_created' AND details->>'workspace_id'='{new_workspace_id}';").stdout.strip() == "4"
     print("PASS: workspace creation, Development default, environment add/duplicate/validation, production permission, tenant/CSRF isolation, and audit attribution")
 
-    registration = {"client_id": "buyer-fixture", "confidential": True,
+    registration = {"name": "Buyer fixture", "application_type": "regular_web",
                     "redirect_uris": ["https://example.test/callback"]}
+    assert call(dev, owner_session, {**registration, "client_id": "chosen"}, path="applications")[0] == 422
     status, app = call(dev, owner_session, registration, path="applications")
     assert status == 201, status
+    assert app["name"] == "Buyer fixture" and app["application_type"] == "regular_web"
+    assert app["confidential"] and not app["third_party"] and app["environment"] == "development"
+    assert len(app["client_id"]) == 32 and app["created_at"] and app["updated_at"]
+    fixture_client_id = app["client_id"]
     original = app["client_secret"]
+    assert sql(f"SELECT secret_hash LIKE '$argon2%' AND secret_hash NOT LIKE '%{original}%' "
+               f"FROM oauth_clients WHERE id='{app['id']}';").stdout.strip() == "t"
+    # Names are unique per environment, ignoring case; the same name is allowed elsewhere.
+    duplicate = call(dev, owner_session, {**registration, "name": "BUYER FIXTURE"}, path="applications")
+    assert duplicate[0] == 409 and "already exists" in duplicate[1], duplicate
     endpoint = "applications/" + app["id"]
     edit = {"expected_revision": 0, "redirect_uris": ["https://example.test/new"],
             "post_logout_redirect_uris": ["https://example.test/logout"]}
@@ -431,7 +559,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
 
     def token_error(secret):
         request = Request(f"{base}/realms/{dev}/protocol/openid-connect/token",
-                          urlencode({"grant_type": "authorization_code", "client_id": registration["client_id"],
+                          urlencode({"grant_type": "authorization_code", "client_id": fixture_client_id,
                                      "client_secret": secret}).encode(),
                           {"Content-Type": "application/x-www-form-urlencoded"})
         try:
@@ -468,9 +596,9 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert call(dev, owner_session, scopes, path=endpoint + "/scopes", method="PUT")[0] == 204
     status, apps = call(dev, owner_session, path="applications")
     assert status == 200 and len(apps[0]["scope_assignments"]) == 2
-    disable = {"action": "disable", "expected_revision": 3, "confirm_client_id": registration["client_id"]}
+    disable = {"action": "disable", "expected_revision": 3, "confirm_client_id": fixture_client_id}
     delete = {**disable, "action": "delete", "expected_revision": 4}
-    assert call(dev, owner_session, {**delete, "expected_revision": 3}, path=endpoint + "/lifecycle")[0] == 409
+    assert call(dev, owner_session, {**delete, "expected_revision": 2}, path=endpoint + "/lifecycle")[0] == 409
     assert call(second, owner_session, disable, path=endpoint + "/lifecycle")[0] == 409
     assert call(dev, owner_session, {**disable, "confirm_client_id": "incorrect"}, path=endpoint + "/lifecycle")[0] == 409
     sql(f"""
@@ -487,19 +615,129 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert token_error(rotated["client_secret"]) == "invalid_client"
     assert call(dev, owner_session, delete, path=endpoint + "/lifecycle")[0] == 204
     assert call(dev, owner_session, path="applications") == (200, [])
-    assert call(dev, owner_session, registration, path="applications")[0] == 409
+    # Deletion releases the name but never the generated client ID.
+    status, recreated = call(dev, owner_session, registration, path="applications")
+    assert status == 201 and recreated["client_id"] != fixture_client_id
+    assert call(dev, owner_session, {"action": "delete", "expected_revision": 0,
+                                     "confirm_client_id": recreated["client_id"]},
+                path=f"applications/{recreated['id']}/lifecycle")[0] == 204
     assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' "
                f"AND resource_id='{app['id']}' AND action IN "
                "('application.scopes_updated','application.disabled','application.deleted');").stdout.strip() == "3"
     print("PASS: scope catalog isolation, scoped assignment, disable/delete confirmation, credential denial and reserved client ID")
+
+    def create_app(realm, name, kind, **extra):
+        return call(realm, owner_session, {"name": name, "application_type": kind, **extra}, path="applications")
+
+    callback = ["https://types.example.test/callback"]
+    for kind, confidential in (("native", False), ("spa", False), ("regular_web", True),
+                               ("machine_to_machine", True)):
+        status, typed = create_app(dev, f"Type {kind}", kind,
+                                   **({} if kind == "machine_to_machine" else {"redirect_uris": callback}))
+        assert status == 201 and typed["confidential"] == confidential, (kind, status)
+        assert ("client_secret" in typed) == confidential, kind
+        status, listed = call(dev, owner_session, path="applications")
+        assert status == 200 and all("client_secret" not in item for item in listed)
+        assert call(dev, owner_session, {"action": "delete", "expected_revision": 0,
+                                         "confirm_client_id": typed["client_id"]},
+                    path=f"applications/{typed['id']}/lifecycle")[0] == 204
+    assert create_app(dev, "M2M redirect", "machine_to_machine", redirect_uris=callback)[0] == 400
+    assert create_app(dev, "Third-party M2M", "machine_to_machine", third_party=True)[0] == 400
+    assert create_app(dev, "Bad type", "implicit")[0] == 422
+    assert create_app(dev, " ", "spa")[0] == 400
+    assert create_app(dev, "x" * 101, "spa")[0] == 400
+    status, partner = create_app(dev, "Partner app", "spa", third_party=True, redirect_uris=callback)
+    assert status == 201 and partner["third_party"] and "client_secret" not in partner
+    partner_path = f"applications/{partner['id']}"
+    assert call(dev, owner_session, {"expected_revision": 0, "redirect_uris": []},
+                path=partner_path, method="PATCH")[0] == 400
+    assert call(dev, owner_session, {"expected_revision": 0, "name": "Partner renamed", "third_party": False},
+                path=partner_path, method="PATCH")[0] == 204
+    sql(f"""
+        INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at)
+        VALUES (decode(repeat('56',32),'hex'),gen_random_uuid(),'{dev}','{partner["id"]}','{a}','{owner}',
+                'refresh','openid',now()+interval '7 days');
+    """)
+    assert call(dev, owner_session, {"expected_revision": 1, "third_party": True},
+                path=partner_path, method="PATCH")[0] == 204
+    # Turning on the third-party policy ends grants issued under first-party lifetimes.
+    assert sql(f"SELECT revoked_at IS NOT NULL FROM oauth_tokens WHERE client_pk='{partner['id']}';").stdout.strip() == "t"
+    status, listed = call(dev, owner_session, path="applications")
+    renamed = next(item for item in listed if item["id"] == partner["id"])
+    assert renamed["name"] == "Partner renamed" and renamed["third_party"] and renamed["revision"] == 2
+    assert call(dev, owner_session, {"expected_revision": 2, "confirmed": True},
+                path=partner_path + "/rotate-secret")[0] == 409
+    assert call(dev, other_session, {"action": "delete", "expected_revision": 2,
+                                     "confirm_client_id": partner["client_id"]},
+                path=partner_path + "/lifecycle")[0] == 403
+    assert call(dev, owner_session, {"action": "delete", "expected_revision": 2,
+                                     "confirm_client_id": partner["client_id"]},
+                path=partner_path + "/lifecycle")[0] == 204
+    assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' "
+               f"AND resource_id='{partner['id']}' AND action IN "
+               "('application.created','application.updated','application.deleted');").stdout.strip() == "4"
+    print("PASS: application types, one-time secrets, third-party rules and grant revocation, name validation and audit")
+
+    # The plan limit counts live applications across every environment of the tenant.
+    status, summary = call(dev, owner_session, path="summary")
+    assert status == 200 and summary["application_limit"] == 10 and summary["trial_ends_at"] is None
+    used = int(sql(f"SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id "
+                   f"WHERE r.tenant_id='{a}' AND c.buyer_deleted_at IS NULL;").stdout.strip())
+    fillers = []
+    for index in range(9 - used):
+        status, filler = create_app(dev if index % 2 else second, f"Filler {index}", "spa")
+        assert status == 201, status
+        fillers.append(filler)
+    # One slot left: concurrent creations are serialized, so exactly one succeeds.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        racing = list(pool.map(lambda index: create_app(dev, f"Race {index}", "spa"), range(4)))
+    assert sorted(status for status, _ in racing) == [201, 409, 409, 409], racing
+    fillers.extend(body for status, body in racing if status == 201)
+    limited = create_app(dev, "Over limit", "spa")
+    assert limited[0] == 409 and "application limit reached" in limited[1], limited
+    assert call(dev, owner_session, path="summary")[1]["applications"] == 10
+    sql(f"INSERT INTO tenant_subscriptions(tenant_id,effective_plan) VALUES('{a}','essentials') "
+        "ON CONFLICT (tenant_id) DO UPDATE SET effective_plan=EXCLUDED.effective_plan;")
+    status, upgraded = create_app(dev, "Upgraded", "spa")
+    assert status == 201
+    assert call(dev, owner_session, path="summary")[1]["application_limit"] == 50
+    sql(f"UPDATE tenant_subscriptions SET effective_plan='free', trial_ends_at=now()+interval '3 days' WHERE tenant_id='{a}';")
+    assert call(dev, owner_session, path="summary")[1]["trial_ends_at"].endswith("Z")
+    sql(f"UPDATE tenant_subscriptions SET trial_ends_at=NULL WHERE tenant_id='{a}';")
+    for item in [upgraded, *fillers]:
+        realm_of = sql(f"SELECT realm_id FROM oauth_clients WHERE id='{item['id']}';").stdout.strip()
+        assert call(realm_of, owner_session, {"action": "delete", "expected_revision": 0,
+                                              "confirm_client_id": item["client_id"]},
+                    path=f"applications/{item['id']}/lifecycle")[0] == 204
+    assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND action='application.created' "
+               "AND details->>'name' LIKE 'Race %';").stdout.strip() == "1"
+    print("PASS: server-side plan application limit, concurrent creation, upgrade and trial summary")
+
+    for target in ["http://client.example.test/metadata.json", "https://127.0.0.1/metadata.json",
+                   "https://169.254.169.254/latest/meta-data"]:
+        assert call(dev, owner_session, {"url": target}, path="application-metadata")[0] == 400, target
+    assert call(dev, other_session, {"url": "https://client.example.test/m.json"},
+                path="application-metadata")[0] == 403
+    metadata_url = provider_issuer.removesuffix("/tenant") + "/client-metadata.json"
+    before = sql(f"SELECT count(*) FROM oauth_clients WHERE realm_id='{dev}';").stdout.strip()
+    status, prefill = call(dev, owner_session, {"url": metadata_url}, path="application-metadata")
+    assert status == 200 and prefill == {
+        "name": "Imported Partner", "application_type": "spa",
+        "redirect_uris": [provider_issuer.removesuffix("/tenant") + "/callback"],
+        "post_logout_redirect_uris": [],
+    }, prefill
+    # Import only prefills the form; nothing is created until the owner submits it.
+    assert sql(f"SELECT count(*) FROM oauth_clients WHERE realm_id='{dev}';").stdout.strip() == before
+    print("PASS: metadata import prefills from a guarded HTTPS fetch, refuses insecure and internal URLs, and requires application management")
 
     assert call(dev, owner_session, path="activity?days=3")[0] == 400
     assert call(dev, reader_session, path="activity")[0] == 403
     assert call(dev, other_session, path="activity")[0] == 403
     assert call(foreign, other_session, path="activity?action=application.deleted") == (200, [])
     status, events = call(dev, owner_session, path="activity?days=1&action=application.deleted")
-    assert status == 200 and len(events) == 1
-    assert events[0]["actor_id"] == owner and events[0]["resource_id"] == app["id"]
+    assert status == 200 and all(event["action"] == "application.deleted" for event in events)
+    events = [event for event in events if event["resource_id"] == app["id"]]
+    assert len(events) == 1 and events[0]["actor_id"] == owner
     assert events[0]["recorded_at"].endswith("Z") and "details" not in events[0]
     print("PASS: bounded Activity filter, tenant and delegated permission isolation, and metadata-only response")
 
@@ -546,7 +784,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert call(dev, reader_session, path=roles_path)[0] == 403
     assert call(foreign, owner_session, path=roles_path)[0] == 403
     policy = {"otp": "role", "otp_roles": [viewer], "verify_email": False,
-              "terms_required": False, "reset_password_allowed": True}
+              "terms_required": False, "reset_password_allowed": True, "passwordless_email": True}
     assert call(dev, reader_session, path=policy_path)[0] == 403
     assert call(foreign, owner_session, path=policy_path)[0] == 403
     assert call(dev, owner_session, {**policy, "otp": "broken"}, path=policy_path, method="PUT")[0] == 400
@@ -565,6 +803,9 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         "login_max_attempts": 5,
         "login_window_minutes": 15,
         "login_lockout_minutes": 15,
+        "password_min_character_classes": 1,
+        "password_history": 0,
+        "breached_password_check": "off",
     }
     assert call(dev, owner_session, path=security_path) == (200, default_security_policy)
     assert call(dev, reader_session, path=security_path)[0] == 403
@@ -580,7 +821,10 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     }
     assert call(dev, owner_session, configured_security_policy,
                 path=security_path, method="PUT")[0] == 204
-    assert call(dev, owner_session, path=security_path) == (200, configured_security_policy)
+    # Older clients omit the password-rule fields; they take their defaults.
+    assert call(dev, owner_session, path=security_path) == (200, {
+        **configured_security_policy, "password_min_character_classes": 1, "password_history": 0,
+        "breached_password_check": "off"})
     too_short_password = call(dev, owner_session, {"new_password": "Password123!"},
                               path="/account-api/password", method="POST")
     assert too_short_password[0] == 400, too_short_password
@@ -646,12 +890,12 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     encrypted_secret = sql(f"SELECT encode(encrypted_client_secret,'hex') FROM external_identity_provider_secrets WHERE provider_id='{connection_id}';").stdout.strip()
     assert test_secret.encode().hex() not in encrypted_secret and len(encrypted_secret) > 60
     status, connection_app = call(dev, owner_session, {
-        "client_id": "connection-app", "confidential": False,
+        "name": "connection-app", "application_type": "spa",
         "redirect_uris": ["https://connection.example.test/callback"],
     }, path="applications")
     assert status == 201
     status, foreign_app = call(second, owner_session, {
-        "client_id": "foreign-connection-app", "confidential": False,
+        "name": "foreign-connection-app", "application_type": "spa",
         "redirect_uris": ["https://connection.example.test/callback"],
     }, path="applications")
     assert status == 201
@@ -713,7 +957,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     except HTTPError as error:
         assert error.code == 403
         error.read()
-    assigned_return = urlencode({"return_to": f"/realms/{dev}/protocol/openid-connect/auth?client_id=connection-app"})
+    assigned_return = urlencode({"return_to": f"/realms/{dev}/protocol/openid-connect/auth?client_id={connection_app['client_id']}"})
     class StopRedirect(HTTPRedirectHandler):
         def redirect_request(self, *_args, **_kwargs):
             return None
@@ -732,16 +976,16 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert call(dev, owner_session, {"application_ids": []},
                 path=assignments_path, method="PUT")[0] == 204
     assert call(dev, owner_session, {
-        "action": "disable", "expected_revision": 0, "confirm_client_id": "connection-app",
+        "action": "disable", "expected_revision": 0, "confirm_client_id": connection_app["client_id"],
     }, path=f"applications/{connection_app['id']}/lifecycle")[0] == 204
     assert call(dev, owner_session, {
-        "action": "delete", "expected_revision": 1, "confirm_client_id": "connection-app",
+        "action": "delete", "expected_revision": 1, "confirm_client_id": connection_app["client_id"],
     }, path=f"applications/{connection_app['id']}/lifecycle")[0] == 204
     assert call(second, owner_session, {
-        "action": "disable", "expected_revision": 0, "confirm_client_id": "foreign-connection-app",
+        "action": "disable", "expected_revision": 0, "confirm_client_id": foreign_app["client_id"],
     }, path=f"applications/{foreign_app['id']}/lifecycle")[0] == 204
     assert call(second, owner_session, {
-        "action": "delete", "expected_revision": 1, "confirm_client_id": "foreign-connection-app",
+        "action": "delete", "expected_revision": 1, "confirm_client_id": foreign_app["client_id"],
     }, path=f"applications/{foreign_app['id']}/lifecycle")[0] == 204
     assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' "
                f"AND resource_id='{connection_id}' AND action LIKE 'identity_provider.%';").stdout.strip() == "8"
@@ -823,7 +1067,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     status, targets = call(dev, owner_session, path="branding/scopes")
     assert status == 200 and any(item["id"] == org for item in targets["organizations"])
     status, branding_app = call(dev, owner_session, {
-        "client_id": "branding-app", "confidential": False,
+        "name": "branding-app", "application_type": "spa",
         "redirect_uris": ["https://branding.example.test/callback"],
     }, path="applications")
     assert status == 201
@@ -845,7 +1089,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         with urlopen(f"{base}/browser/login-config?{query}", timeout=5) as response:
             return json.loads(response.read())
 
-    authorize_url = f"/realms/{dev}/protocol/openid-connect/auth?client_id=branding-app"
+    authorize_url = f"/realms/{dev}/protocol/openid-connect/auth?client_id={branding_app['client_id']}"
     assert branding_config(authorize_url)["branding"] == {**app_branding, "logo_url": logo_url}
     organization_authorize_url = f"{authorize_url}&organization_id={org}"
     selected_branding = branding_config(organization_authorize_url)
@@ -869,7 +1113,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         error.read()
     assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' "
                "AND action LIKE 'realm.login_branding.%';").stdout.strip() == "7"
-    duplicate_context = f"/realms/{dev}/protocol/openid-connect/auth?client_id=branding-app&client_id=branding-app"
+    duplicate_context = f"/realms/{dev}/protocol/openid-connect/auth?client_id={branding_app['client_id']}&client_id={branding_app['client_id']}"
     try:
         branding_config(duplicate_context)
         raise AssertionError("duplicate client_id branding context was accepted")
@@ -877,15 +1121,15 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
         assert error.code == 400
         error.read()
     assert call(dev, owner_session, {
-        "action": "disable", "expected_revision": 0, "confirm_client_id": "branding-app",
+        "action": "disable", "expected_revision": 0, "confirm_client_id": branding_app["client_id"],
     }, path=f"applications/{branding_app['id']}/lifecycle")[0] == 204
     assert call(dev, owner_session, {
-        "action": "delete", "expected_revision": 1, "confirm_client_id": "branding-app",
+        "action": "delete", "expected_revision": 1, "confirm_client_id": branding_app["client_id"],
     }, path=f"applications/{branding_app['id']}/lifecycle")[0] == 204
     print("PASS: application/organization branding isolation, precedence, reset-to-inherit, duplicate-hint rejection and audit")
 
-    status, _ = call(dev, owner_session, {
-        "client_id": "live-browser-fixture", "confidential": False,
+    status, live_app = call(dev, owner_session, {
+        "name": "live-browser-fixture", "application_type": "spa",
         "redirect_uris": [https_origin + "/dashboard/test-login"],
     }, path="applications")
     assert status == 201
@@ -896,7 +1140,8 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     status, _ = call(dev, owner_session, {"domain": "localhost"},
                      path="/buyer-api/domains", method="POST")
     assert status == 201
-    return {"WEB_TEST_REALM": dev, "WEB_TEST_SESSION": owner_session}
+    return {"WEB_TEST_REALM": dev, "WEB_TEST_SESSION": owner_session,
+            "WEB_TEST_CLIENT_ID": live_app["client_id"]}
 
 
 if __name__ == "__main__":

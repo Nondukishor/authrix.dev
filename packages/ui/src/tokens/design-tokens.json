@@ -26,9 +26,20 @@
   "environmentGradient": "linear-gradient(120deg,#08261A 0%,#104C31 100%)",
   "ctaGradient": "radial-gradient(ellipse at 90% 10%, #167A49, transparent 65%), linear-gradient(120deg,#08261A,#104C31)",
   "borderOnDark": "#3B7957",
-  "onDarkMuted": "#B9D5C4",
+  "onDarkMuted": "#D5E9DE",
   "heroBorder": "#AFD5BE",
   "hover": "#EDF5F0",
   "chartActive": "#087A4E",
-  "chartRetention": "#98600E"
+  "chartRetention": "#98600E",
+  "onDarkBorder": "rgba(255,255,255,.3)",
+  "onDarkDivider": "rgba(255,255,255,.15)",
+  "onDarkHover": "rgba(255,255,255,.1)",
+  "glass": "rgba(255,255,255,.95)",
+  "shadowCard": "0 5px 22px rgba(6,27,19,.06)",
+  "shadowRaised": "0 16px 38px rgba(6,27,19,.12)",
+  "shadowHero": "0 32px 80px rgba(6,27,19,.3)",
+  "shadowFloating": "0 12px 30px rgba(6,27,19,.2)",
+  "shadowPanel": "0 14px 42px rgba(6,27,19,.07)",
+  "shadowFeatured": "0 12px 34px rgba(8,122,78,.14)",
+  "onDarkTint": "rgba(255,255,255,.04)"
 }

@@ -63,7 +63,7 @@ async def main(work):
     )
     async with server:
         api = await asyncio.create_subprocess_exec(
-            str(ROOT / 'target/debug/identity-api'), env=env,
+            str(ROOT / 'backend/target/debug/identity-api'), env=env,
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
         )
         try:

@@ -382,12 +382,12 @@ fn resource(row: &sqlx::postgres::PgRow, loc: &str) -> Result<Value, ScimError> 
     Ok(body)
 }
 
-const NOT_DELETED: &str = "tenant_id=$1 AND scim_deleted_at IS NULL";
+const NOT_DELETED: &str = "tenant_id=$1 AND realm_id=$2 AND scim_deleted_at IS NULL";
 fn list_sql(predicate: &str, with_value: bool) -> String {
     let (limit, offset) = if with_value {
-        ("$3", "$4")
+        ("$4", "$5")
     } else {
-        ("$2", "$3")
+        ("$3", "$4")
     };
     format!(
         "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND {predicate} ORDER BY lower(username), id LIMIT {limit} OFFSET {offset}"
@@ -400,20 +400,44 @@ fn count_sql(predicate: &str) -> String {
 async fn search(
     pool: &PgPool,
     tenant: Uuid,
+    realm: Uuid,
     filter: Option<Filter>,
     limit: i64,
     offset: i64,
 ) -> Result<(i64, Vec<sqlx::postgres::PgRow>), ScimError> {
     match filter {
-        None => fetch(pool, "TRUE", tenant, None::<String>, None, limit, offset).await,
+        None => {
+            fetch(
+                pool,
+                "TRUE",
+                tenant,
+                realm,
+                None::<String>,
+                None,
+                limit,
+                offset,
+            )
+            .await
+        }
         Some(Filter::ActiveEq(value)) => {
-            fetch(pool, "enabled=$2", tenant, None, Some(value), limit, offset).await
+            fetch(
+                pool,
+                "enabled=$3",
+                tenant,
+                realm,
+                None,
+                Some(value),
+                limit,
+                offset,
+            )
+            .await
         }
         Some(Filter::UserNameEq(value)) => {
             text(
                 pool,
-                "lower(username)=lower($2)",
+                "lower(username)=lower($3)",
                 tenant,
+                realm,
                 value,
                 limit,
                 offset,
@@ -423,8 +447,9 @@ async fn search(
         Some(Filter::UserNameSw(value)) => {
             text(
                 pool,
-                "lower(username) LIKE lower($2) ESCAPE '\\'",
+                "lower(username) LIKE lower($3) ESCAPE '\\'",
                 tenant,
+                realm,
                 like_pattern(&value, false),
                 limit,
                 offset,
@@ -434,8 +459,9 @@ async fn search(
         Some(Filter::UserNameCo(value)) => {
             text(
                 pool,
-                "lower(username) LIKE lower($2) ESCAPE '\\'",
+                "lower(username) LIKE lower($3) ESCAPE '\\'",
                 tenant,
+                realm,
                 like_pattern(&value, true),
                 limit,
                 offset,
@@ -443,16 +469,26 @@ async fn search(
             .await
         }
         Some(Filter::ExternalEq(value)) => {
-            text(pool, "external_id=$2", tenant, value, limit, offset).await
+            text(pool, "external_id=$3", tenant, realm, value, limit, offset).await
         }
         Some(Filter::EmailEq(value)) => {
-            text(pool, "lower(email)=lower($2)", tenant, value, limit, offset).await
+            text(
+                pool,
+                "lower(email)=lower($3)",
+                tenant,
+                realm,
+                value,
+                limit,
+                offset,
+            )
+            .await
         }
         Some(Filter::GivenEq(value)) => {
             text(
                 pool,
-                "lower(first_name)=lower($2)",
+                "lower(first_name)=lower($3)",
                 tenant,
+                realm,
                 value,
                 limit,
                 offset,
@@ -462,8 +498,9 @@ async fn search(
         Some(Filter::FamilyEq(value)) => {
             text(
                 pool,
-                "lower(last_name)=lower($2)",
+                "lower(last_name)=lower($3)",
                 tenant,
+                realm,
                 value,
                 limit,
                 offset,
@@ -476,16 +513,28 @@ async fn text(
     pool: &PgPool,
     predicate: &str,
     tenant: Uuid,
+    realm: Uuid,
     value: String,
     limit: i64,
     offset: i64,
 ) -> Result<(i64, Vec<sqlx::postgres::PgRow>), ScimError> {
-    fetch(pool, predicate, tenant, Some(value), None, limit, offset).await
+    fetch(
+        pool,
+        predicate,
+        tenant,
+        realm,
+        Some(value),
+        None,
+        limit,
+        offset,
+    )
+    .await
 }
 async fn fetch(
     pool: &PgPool,
     predicate: &str,
     tenant: Uuid,
+    realm: Uuid,
     text: Option<String>,
     flag: Option<bool>,
     limit: i64,
@@ -495,12 +544,14 @@ async fn fetch(
         (None, None) => {
             sqlx::query_scalar(&count_sql(predicate))
                 .bind(tenant)
+                .bind(realm)
                 .fetch_one(pool)
                 .await
         }
         (Some(value), None) => {
             sqlx::query_scalar(&count_sql(predicate))
                 .bind(tenant)
+                .bind(realm)
                 .bind(value)
                 .fetch_one(pool)
                 .await
@@ -508,6 +559,7 @@ async fn fetch(
         (None, Some(value)) => {
             sqlx::query_scalar(&count_sql(predicate))
                 .bind(tenant)
+                .bind(realm)
                 .bind(value)
                 .fetch_one(pool)
                 .await
@@ -520,6 +572,7 @@ async fn fetch(
         (None, None) => {
             sqlx::query(&list_sql(predicate, with_value))
                 .bind(tenant)
+                .bind(realm)
                 .bind(limit)
                 .bind(offset)
                 .fetch_all(pool)
@@ -528,6 +581,7 @@ async fn fetch(
         (Some(value), None) => {
             sqlx::query(&list_sql(predicate, with_value))
                 .bind(tenant)
+                .bind(realm)
                 .bind(value)
                 .bind(limit)
                 .bind(offset)
@@ -537,6 +591,7 @@ async fn fetch(
         (None, Some(value)) => {
             sqlx::query(&list_sql(predicate, with_value))
                 .bind(tenant)
+                .bind(realm)
                 .bind(value)
                 .bind(limit)
                 .bind(offset)
@@ -593,7 +648,7 @@ pub(crate) async fn list_users(
         })?),
     };
     let tenant = tenant_of(&s.pool, realm).await?;
-    let (total, rows) = search(&s.pool, tenant, filter, count, start - 1).await?;
+    let (total, rows) = search(&s.pool, tenant, realm, filter, count, start - 1).await?;
     let mut resources = Vec::new();
     for row in rows {
         let id: Uuid = row.try_get("id").map_err(db)?;
@@ -618,17 +673,23 @@ pub(crate) async fn get_user(
     let tenant = tenant_of(&s.pool, realm).await?;
     let id =
         Uuid::parse_str(&raw).map_err(|_| fail(StatusCode::NOT_FOUND, None, "user not found"))?;
-    let row = load(&s.pool, tenant, id).await?;
+    let row = load(&s.pool, tenant, realm, id).await?;
     Ok(scim_response(
         StatusCode::OK,
         resource(&row, &location(&s.oidc.issuer_base, realm, id))?,
     ))
 }
-async fn load(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<sqlx::postgres::PgRow, ScimError> {
+async fn load(
+    pool: &PgPool,
+    tenant: Uuid,
+    realm: Uuid,
+    id: Uuid,
+) -> Result<sqlx::postgres::PgRow, ScimError> {
     sqlx::query(&format!(
-        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$2"
+        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$3"
     ))
     .bind(tenant)
+    .bind(realm)
     .bind(id)
     .fetch_optional(pool)
     .await
@@ -645,11 +706,11 @@ pub(crate) async fn create_user(
     let tenant = tenant_of(&s.pool, realm).await?;
     let id = Uuid::new_v4();
     let mut tx = s.pool.begin().await.map_err(db)?;
-    sqlx::query("INSERT INTO users(id,tenant_id,username,external_id,enabled,email,email_verified,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6,false,$7,$8)")
-        .bind(id).bind(tenant).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
+    sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username,external_id,enabled,email,email_verified,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6,$7,false,$8,$9)")
+        .bind(id).bind(tenant).bind(realm).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
         .bind(&draft.email).bind(&draft.given).bind(&draft.family)
         .execute(&mut *tx).await.map_err(db)?;
-    let row = load_tx(&mut tx, tenant, id).await?;
+    let row = load_tx(&mut tx, tenant, realm, id).await?;
     tx.commit().await.map_err(db)?;
     audit(&s.pool, tenant, "scim.user.created", id)
         .await
@@ -666,12 +727,14 @@ pub(crate) async fn create_user(
 async fn load_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
+    realm: Uuid,
     id: Uuid,
 ) -> Result<sqlx::postgres::PgRow, ScimError> {
     sqlx::query(&format!(
-        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$2"
+        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$3"
     ))
     .bind(tenant)
+    .bind(realm)
     .bind(id)
     .fetch_optional(&mut **tx)
     .await
@@ -698,13 +761,13 @@ pub(crate) async fn replace_user(
     let draft = read_user(&body, true)?;
     let tenant = tenant_of(&s.pool, realm).await?;
     let mut tx = s.pool.begin().await.map_err(db)?;
-    let existing = lock_user(&mut tx, tenant, id).await?;
+    let existing = lock_user(&mut tx, tenant, realm, id).await?;
     let verified = keep_verified(&existing, draft.email.as_deref());
-    write_user(&mut tx, tenant, id, &draft, verified).await?;
+    write_user(&mut tx, tenant, realm, id, &draft, verified).await?;
     if !draft.active {
-        end_access(&mut tx, tenant, id).await?;
+        end_access(&mut tx, tenant, realm, id).await?;
     }
-    let row = load_tx(&mut tx, tenant, id).await?;
+    let row = load_tx(&mut tx, tenant, realm, id).await?;
     tx.commit().await.map_err(db)?;
     Ok(scim_response(
         StatusCode::OK,
@@ -721,17 +784,17 @@ pub(crate) async fn patch_user(
         Uuid::parse_str(&raw).map_err(|_| fail(StatusCode::NOT_FOUND, None, "user not found"))?;
     let tenant = tenant_of(&s.pool, realm).await?;
     let mut tx = s.pool.begin().await.map_err(db)?;
-    let row = lock_user(&mut tx, tenant, id).await?;
+    let row = lock_user(&mut tx, tenant, realm, id).await?;
     let mut draft = draft_from(&row)?;
     let verified_before: bool = row.try_get("email_verified").map_err(db)?;
     let email_before: Option<String> = row.try_get("email").map_err(db)?;
     apply_patch(&body, &mut draft)?;
     let verified = verified_before && same_email(email_before.as_deref(), draft.email.as_deref());
-    write_user(&mut tx, tenant, id, &draft, verified).await?;
+    write_user(&mut tx, tenant, realm, id, &draft, verified).await?;
     if !draft.active {
-        end_access(&mut tx, tenant, id).await?;
+        end_access(&mut tx, tenant, realm, id).await?;
     }
-    let row = load_tx(&mut tx, tenant, id).await?;
+    let row = load_tx(&mut tx, tenant, realm, id).await?;
     tx.commit().await.map_err(db)?;
     audit(&s.pool, tenant, "scim.user.patched", id)
         .await
@@ -750,11 +813,11 @@ pub(crate) async fn delete_user(
         Uuid::parse_str(&raw).map_err(|_| fail(StatusCode::NOT_FOUND, None, "user not found"))?;
     let tenant = tenant_of(&s.pool, realm).await?;
     let mut tx = s.pool.begin().await.map_err(db)?;
-    let done = tombstone(&mut tx, tenant, id).await?;
+    let done = tombstone(&mut tx, tenant, realm, id).await?;
     if !done {
         return Err(fail(StatusCode::NOT_FOUND, None, "user not found"));
     }
-    end_access(&mut tx, tenant, id).await?;
+    end_access(&mut tx, tenant, realm, id).await?;
     tx.commit().await.map_err(db)?;
     audit(&s.pool, tenant, "scim.user.deprovisioned", id)
         .await
@@ -786,12 +849,14 @@ fn same_email(left: Option<&str>, right: Option<&str>) -> bool {
 async fn lock_user(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
+    realm: Uuid,
     id: Uuid,
 ) -> Result<sqlx::postgres::PgRow, ScimError> {
     sqlx::query(&format!(
-        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$2 FOR UPDATE"
+        "SELECT {COLS} FROM users WHERE {NOT_DELETED} AND id=$3 FOR UPDATE"
     ))
     .bind(tenant)
+    .bind(realm)
     .bind(id)
     .fetch_optional(&mut **tx)
     .await
@@ -801,12 +866,13 @@ async fn lock_user(
 async fn write_user(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
+    realm: Uuid,
     id: Uuid,
     draft: &Draft,
     verified: bool,
 ) -> Result<(), ScimError> {
-    sqlx::query("UPDATE users SET username=$3, external_id=$4, enabled=$5, email=$6, email_verified=$7, first_name=$8, last_name=$9, scim_updated_at=now() WHERE tenant_id=$1 AND id=$2 AND scim_deleted_at IS NULL")
-        .bind(tenant).bind(id).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
+    sqlx::query("UPDATE users SET username=$4, external_id=$5, enabled=$6, email=$7, email_verified=$8, first_name=$9, last_name=$10, scim_updated_at=now() WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND scim_deleted_at IS NULL")
+        .bind(tenant).bind(realm).bind(id).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
         .bind(&draft.email).bind(verified).bind(&draft.given).bind(&draft.family)
         .execute(&mut **tx).await.map_err(db)?;
     Ok(())
@@ -814,10 +880,12 @@ async fn write_user(
 async fn end_access(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
+    realm: Uuid,
     id: Uuid,
 ) -> Result<(), ScimError> {
-    sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
+    sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND realm_id=$2 AND user_id=$3")
         .bind(tenant)
+        .bind(realm)
         .bind(id)
         .execute(&mut **tx)
         .await
@@ -833,11 +901,12 @@ async fn end_access(
 async fn tombstone(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
+    realm: Uuid,
     id: Uuid,
 ) -> Result<bool, ScimError> {
     let username = format!("scim-deleted-{id}");
-    let done = sqlx::query("UPDATE users SET enabled=false, username=$3, email=NULL, email_verified=false, external_id=NULL, first_name=NULL, last_name=NULL, scim_deleted_at=now(), scim_updated_at=now() WHERE tenant_id=$1 AND id=$2 AND scim_deleted_at IS NULL")
-        .bind(tenant).bind(id).bind(&username).execute(&mut **tx).await.map_err(db)?;
+    let done = sqlx::query("UPDATE users SET enabled=false, username=$4, email=NULL, email_verified=false, external_id=NULL, first_name=NULL, last_name=NULL, scim_deleted_at=now(), scim_updated_at=now() WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND scim_deleted_at IS NULL")
+        .bind(tenant).bind(realm).bind(id).bind(&username).execute(&mut **tx).await.map_err(db)?;
     Ok(done.rows_affected() == 1)
 }
 
@@ -1169,11 +1238,11 @@ async fn bulk_one(
             let draft = read_user(data.unwrap_or(&Value::Null), false)?;
             let user = Uuid::new_v4();
             let mut tx = s.pool.begin().await.map_err(db)?;
-            sqlx::query("INSERT INTO users(id,tenant_id,username,external_id,enabled,email,email_verified,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6,false,$7,$8)")
-                .bind(user).bind(tenant).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
+            sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username,external_id,enabled,email,email_verified,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6,$7,false,$8,$9)")
+                .bind(user).bind(tenant).bind(realm).bind(&draft.username).bind(&draft.external_id).bind(draft.active)
                 .bind(&draft.email).bind(&draft.given).bind(&draft.family)
                 .execute(&mut *tx).await.map_err(db)?;
-            let row = load_tx(&mut tx, tenant, user).await?;
+            let row = load_tx(&mut tx, tenant, realm, user).await?;
             tx.commit().await.map_err(db)?;
             let loc = location(&s.oidc.issuer_base, realm, user);
             Ok((
@@ -1184,18 +1253,18 @@ async fn bulk_one(
         }
         ("PATCH", Some(user)) => {
             let mut tx = s.pool.begin().await.map_err(db)?;
-            let row = lock_user(&mut tx, tenant, user).await?;
+            let row = lock_user(&mut tx, tenant, realm, user).await?;
             let mut draft = draft_from(&row)?;
             let verified_before: bool = row.try_get("email_verified").map_err(db)?;
             let email_before: Option<String> = row.try_get("email").map_err(db)?;
             apply_patch(data.unwrap_or(&Value::Null), &mut draft)?;
             let verified =
                 verified_before && same_email(email_before.as_deref(), draft.email.as_deref());
-            write_user(&mut tx, tenant, user, &draft, verified).await?;
+            write_user(&mut tx, tenant, realm, user, &draft, verified).await?;
             if !draft.active {
-                end_access(&mut tx, tenant, user).await?;
+                end_access(&mut tx, tenant, realm, user).await?;
             }
-            let row = load_tx(&mut tx, tenant, user).await?;
+            let row = load_tx(&mut tx, tenant, realm, user).await?;
             tx.commit().await.map_err(db)?;
             let loc = location(&s.oidc.issuer_base, realm, user);
             Ok((
@@ -1206,10 +1275,10 @@ async fn bulk_one(
         }
         ("DELETE", Some(user)) => {
             let mut tx = s.pool.begin().await.map_err(db)?;
-            if !tombstone(&mut tx, tenant, user).await? {
+            if !tombstone(&mut tx, tenant, realm, user).await? {
                 return Err(fail(StatusCode::NOT_FOUND, None, "user not found"));
             }
-            end_access(&mut tx, tenant, user).await?;
+            end_access(&mut tx, tenant, realm, user).await?;
             tx.commit().await.map_err(db)?;
             Ok((StatusCode::NO_CONTENT, None, None))
         }

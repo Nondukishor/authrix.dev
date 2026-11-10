@@ -68,7 +68,7 @@ def main():
     def node(port,db):
         private=env.copy();private.update(LISTEN_ADDR=f'127.0.0.1:{port}',DATABASE_URL=urllib.parse.urlunsplit(base._replace(path='/'+db)))
         log=(OUT/f'api-{port}.log').open('w');logs.append(log)
-        proc=subprocess.Popen([str(ROOT/'target/debug/identity-api')],env=private,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT);processes.append(proc)
+        proc=subprocess.Popen([str(ROOT/'backend/target/debug/identity-api')],env=private,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT);processes.append(proc)
         for _ in range(100):
             assert proc.poll() is None,'exercise API exited'
             try:

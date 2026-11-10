@@ -81,7 +81,12 @@ pub(crate) async fn logout_start(
         StatusCode::UNAUTHORIZED,
         "authenticated browser session required".into(),
     ))?;
-    let hash = Sha256::digest(token.as_bytes()).to_vec();
+    let hash = session_refresh::binding_hash(&s, &token, false)
+        .await?
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "authenticated browser session required".into(),
+        ))?;
     let (pid, _, _) = saml::provider(&s, realm, &alias).await?;
     // Only a session established through this provider can be logged out there.
     let row=sqlx::query("SELECT fs.user_id,fs.tenant_id,fs.name_id,fs.name_id_format,fs.session_index FROM federation_saml_sessions fs JOIN user_sessions ss ON ss.token_hash=fs.session_hash WHERE fs.session_hash=$1 AND fs.realm_id=$2 AND fs.provider_id=$3 AND ss.expires_at>now()")
@@ -538,6 +543,8 @@ async fn idp_logout(
     );
     let redirect =
         saml::signed_redirect(&slo, &xml, inbound.relay.as_deref(), "SAMLResponse").await?;
+    // Resolve this browser's rotating cookie before the sessions are deleted.
+    let presented = session_refresh::cookie_binding(s, headers, false).await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let fresh = sqlx::query("INSERT INTO federation_saml_logout_request_replay(provider_id,request_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
         .bind(pid).bind(&request.id).execute(&mut *tx).await.map_err(db_error)?;
@@ -550,9 +557,7 @@ async fn idp_logout(
         .fetch_all(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     let mut response = redirect.into_response();
-    if session_cookie(headers)
-        .is_some_and(|t| ended.contains(&Sha256::digest(t.as_bytes()).to_vec()))
-    {
+    if presented.as_ref().is_some_and(|hash| ended.contains(hash)) {
         response.headers_mut().insert(SET_COOKIE, expired_cookie());
     }
     Ok(response)

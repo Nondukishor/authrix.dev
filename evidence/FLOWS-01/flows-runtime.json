@@ -11,7 +11,7 @@
     "verify email: link bound to the address it was sent to; addresses unique per tenant (case-insensitive)",
     "recovery: realm opt-in, clickable HTML and plain-text reset link, uniform response, per-account throttle, Origin/mismatch/weak/reuse negatives, sessions revoked",
     "recovery: case-insensitive email lookup, expired link refused, tenant-scoped lookup",
-    "self-service onboarding: all four plan IDs, clickable HTML/plain-text verification link, origin/input negatives, owner provisioning, verified email gate, tenant-scoped provisioning and privilege-boundary negatives",
+    "self-service onboarding: all four plan IDs, email verification, owner provisioning, privilege-boundary negatives, workspace creation and environment grouping",
     "first-broker-login: link-only provider, proof by password, Origin/cookie/wrong-password/reuse/duplicate negatives, broker session kept",
     "first-broker-login: TOTP-enrolled account requires its code to link",
     "first-broker-login: five failed proofs lock the context; cancel discards it",

@@ -1,0 +1,4 @@
+{
+  "extends": "@identity/typescript-config/base.json",
+  "include": ["src", "messages/*.json"]
+}

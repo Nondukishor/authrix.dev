@@ -154,7 +154,7 @@ def main():
     try:
         log = open(log_path, 'w')
         process = subprocess.Popen(
-            [str(ROOT / 'target/debug/identity-api')], env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+            [str(ROOT / 'backend/target/debug/identity-api')], env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.time() + 30
         while time.time() < deadline:
             if process.poll() is not None:

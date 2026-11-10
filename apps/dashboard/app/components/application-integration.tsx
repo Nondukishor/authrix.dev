@@ -1,10 +1,16 @@
 "use client";
 
-import { identityColors } from "../design-tokens";
+import { useText } from "@identity/i18n/text";
+
+
+import { identityColors } from "@identity/ui/tokens";
 
 
 import { Button, Box } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+/** The page origin never changes during a session, so there is nothing to subscribe to. */
+const subscribeNever = () => () => {};
 
 const storageKey = "identity.dashboard.test-login";
 const maxAge = 5 * 60 * 1000;
@@ -15,9 +21,10 @@ export function ApplicationIntegration({ realm, app }: {
   realm: string;
   app: { client_id: string; confidential: boolean; redirect_uris: string[] };
 }) {
-  const [origin, setOrigin] = useState("");
+  const tx = useText();
+
+  const origin = useSyncExternalStore(subscribeNever, () => window.location.origin, () => "");
   const [error, setError] = useState("");
-  useEffect(() => setOrigin(window.location.origin), []);
   const callback = `${origin}/dashboard/test-login`;
   const endpoints = `/realms/${realm}/protocol/openid-connect`;
   const testReady = !app.confidential && origin.startsWith("https://") && app.redirect_uris.includes(callback);
@@ -32,6 +39,8 @@ export function ApplicationIntegration({ realm, app }: {
         client_id: app.client_id, redirect_uri: callback, response_type: "code", scope: "openid",
         state, code_challenge: challenge, code_challenge_method: "S256",
       });
+      // Full navigation: the authorize endpoint is served by the backend, not a Next.js page.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign(`${endpoints}/auth?${params}`);
     } catch {
       setError("Could not start the authorization test in this browser.");
@@ -40,8 +49,8 @@ export function ApplicationIntegration({ realm, app }: {
 
   return (
     <Box component="section" sx={{"mt":2,"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1.5},"borderTopWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"pt":1.5}}>
-      <Box component="h3" sx={{"fontWeight":600}}>Integration settings</Box>
-      <Box component="p" sx={{"color":identityColors.muted}}>Use OIDC discovery with an authorization code flow and S256 PKCE. Validate issuer, ID token signature, audience, expiry, state, and nonce in your application.</Box>
+      <Box component="h3" sx={{"fontWeight":600}}>{tx("Integration settings")}</Box>
+      <Box component="p" sx={{"color":identityColors.muted}}>{tx("Use OIDC discovery with an authorization code flow and S256 PKCE. Validate issuer, ID token signature, audience, expiry, state, and nonce in your application.")}</Box>
       {origin ? <Box component="pre" sx={{"overflowX":"auto","borderRadius":"8px","backgroundColor":identityColors.background,"p":1.5,"fontSize":"0.75rem"}}>{JSON.stringify({
         discoveryUrl: `${origin}/realms/${realm}/.well-known/openid-configuration`,
         clientId: app.client_id,
@@ -49,16 +58,18 @@ export function ApplicationIntegration({ realm, app }: {
         responseType: "code", scope: "openid", pkceMethod: "S256",
       }, null, 2)}</Box> : null}
       {testReady ? (
-        <Button  type="button" onClick={() => void start()}  variant="text">Run test login</Button>
+        <Button  type="button" onClick={() => void start()}  variant="text">{tx("Run test login")}</Button>
       ) : app.confidential ? (
-        <Box component="p" sx={{"color":identityColors.muted}}>Run the confidential client flow from your application server using its stored secret.</Box>
-      ) : <Box component="p" sx={{"overflowWrap":"anywhere","color":identityColors.muted}}>To enable the browser test, register this dashboard’s exact HTTPS callback: {callback}</Box>}
-      {error ? <p role="alert">{error}</p> : null}
+        <Box component="p" sx={{"color":identityColors.muted}}>{tx("Run the confidential client flow from your application server using its stored secret.")}</Box>
+      ) : <Box component="p" sx={{"overflowWrap":"anywhere","color":identityColors.muted}}>{tx("To enable the browser test, register this dashboard’s exact HTTPS callback: ")}{callback}</Box>}
+      {error ? <p role="alert">{tx(error)}</p> : null}
     </Box>
   );
 }
 
 export function ApplicationTestResult() {
+  const tx = useText();
+
   const [status, setStatus] = useState("Checking authorization…");
   const consumed = useRef(false);
   const [returnHref, setReturnHref] = useState("/dashboard");
@@ -89,20 +100,24 @@ export function ApplicationTestResult() {
       if (!tokenResponse.ok) throw new Error();
       const { access_token, refresh_token } = await tokenResponse.json();
       if (typeof access_token !== "string" || !access_token) throw new Error();
+      // Always revoke the disposable test token, even when UserInfo fails.
+      let verified = false;
+      let revokedOk = false;
       try {
         const response = await fetch(`${endpoints}/userinfo`, {
           headers: { Authorization: `Bearer ${access_token}` },
           credentials: "omit", cache: "no-store", redirect: "error",
         });
-        if (!response.ok || typeof (await response.json()).sub !== "string") throw new Error();
+        verified = response.ok && typeof (await response.json()).sub === "string";
       } finally {
         const revoked = await fetch(`${endpoints}/revoke`, {
           method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
           body: new URLSearchParams({ client_id: client,
             token: typeof refresh_token === "string" && refresh_token ? refresh_token : access_token }),
         });
-        if (!revoked.ok) throw new Error();
+        revokedOk = revoked.ok;
       }
+      if (!verified || !revokedOk) throw new Error();
       setStatus("Authorization code, PKCE, and UserInfo checks passed.");
     };
     void run().catch(() => setStatus("Test login failed. Start a new test from Applications."));
@@ -110,9 +125,9 @@ export function ApplicationTestResult() {
 
   return (
     <Box component="main" sx={{"mx":"auto","maxWidth":"36rem","px":2.5,"py":6}}>
-      <Box component="h1" sx={{"fontSize":"1.5rem","fontWeight":600}}>Application test login</Box>
-      <Box component="p" role="status" sx={{"mt":1.5}}>{status}</Box>
-      <Box component="a" sx={{"mt":2,"display":"inline-flex","minHeight":5.5,"alignItems":"center","textDecoration":"underline"}} href={returnHref}>Return to workspace</Box>
+      <Box component="h1" sx={{"fontSize":"1.5rem","fontWeight":600}}>{tx("Application test login")}</Box>
+      <Box component="p" role="status" sx={{"mt":1.5}}>{tx(status)}</Box>
+      <Box component="a" sx={{"mt":2,"display":"inline-flex","minHeight":5.5,"alignItems":"center","textDecoration":"underline"}} href={returnHref}>{tx("Return to workspace")}</Box>
     </Box>
   );
 }

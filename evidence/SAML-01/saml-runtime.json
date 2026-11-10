@@ -1,6 +1,6 @@
 {
   "xmlsec1": "xmlsec1 1.3.13 (openssl)",
-  "reference_idp": "target/debug/reference_idp",
+  "reference_idp": "backend/target/debug/reference_idp",
   "reference_responses": {
     "keycloak": {
       "encrypted_assertion": false,

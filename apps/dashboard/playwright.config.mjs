@@ -10,7 +10,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 30_000,
-  outputDir: '../target/playwright-web',
+  outputDir: 'test-results',
   reporter: [['list']],
   use: {
     baseURL,
@@ -22,7 +22,7 @@ export default defineConfig({
     video: 'off',
   },
   webServer: {
-    command: tls ? 'npm run dev -- --experimental-https --experimental-https-cert "$WEB_TEST_TLS_CERT" --experimental-https-key "$WEB_TEST_TLS_KEY"' : 'npm run dev',
+    command: `pnpm exec next dev --hostname 127.0.0.1 --port ${port}${tls ? ' --experimental-https --experimental-https-cert "$WEB_TEST_TLS_CERT" --experimental-https-key "$WEB_TEST_TLS_KEY"' : ''}`,
     ignoreHTTPSErrors: tls,
     url: baseURL,
     env: { ...process.env, PORT: port },

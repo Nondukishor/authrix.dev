@@ -1,0 +1,36 @@
+{
+  "task": "ENV-ISO-01",
+  "date": "2026-11-09",
+  "status": "implemented_unverified",
+  "slice": "Compose startup and legacy tenant without a realm",
+  "root_cause": "One existing tenant had a user row but no realms or buyer workspace. Migration 0069 required every tenant with directory rows to already have a Development realm and aborted startup.",
+  "changes": [
+    "Migration 0069 now creates a Development realm for a legacy tenant with directory data and no Development environment.",
+    "The migration reuses an existing workspace where available; when the tenant has no workspace it creates one from the tenant slug. The normal migration backfill then attaches legacy directory rows to Development."
+  ],
+  "checks": [
+    {
+      "command": "docker compose up -d --build",
+      "result": "passed",
+      "summary": "Identity API, dashboard, landing page, Postgres, and Stalwart started; all reported healthy."
+    },
+    {
+      "command": "SELECT version, success FROM _sqlx_migrations WHERE version=69",
+      "result": "passed",
+      "summary": "Migration 69 is recorded successful."
+    },
+    {
+      "command": "Aggregate user-to-realm verification",
+      "result": "passed",
+      "summary": "41 users are assigned to Development realms; 0 users are missing a realm assignment. No usernames or emails were queried."
+    },
+    {
+      "command": "docker compose logs --no-color --tail=35 identity-saas",
+      "result": "passed",
+      "summary": "API startup completed and /health returned HTTP 200."
+    }
+  ],
+  "limits": [
+    "This verifies migration and local Compose startup, not the full disposable environment isolation regression or browser isolation gates. ENV-ISO-01 remains in progress."
+  ]
+}

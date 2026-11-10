@@ -1,6 +1,6 @@
 {
   "kdc": "MIT Kerberos from debian:bookworm-slim krb5-kdc, disposable container",
-  "image": "sha256:2fe25b1dc145006e5774c7229ab04e9278bc13733f5ace2f51ccac67410316b3",
+  "image": "sha256:a7ef1953cc6c804ead83f461dce0593d0bb1365be155d020dfbbb4d02c7e8505",
   "client": "Homebrew krb5 (kinit) and kerberos_probe (libgssapi SPNEGO)",
   "dns_lookups": false
 }

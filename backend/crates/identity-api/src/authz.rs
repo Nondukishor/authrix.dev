@@ -3,7 +3,7 @@
 use super::*;
 use axum::extract::Query;
 
-fn valid_scope(scope: &str) -> bool {
+pub(super) fn valid_scope(scope: &str) -> bool {
     scope == "local" || scope == "subtree"
 }
 fn denied() -> ApiError {
@@ -13,6 +13,8 @@ fn denied() -> ApiError {
 #[derive(Deserialize)]
 pub(super) struct CreateGroup {
     tenant_id: Uuid,
+    /// Environment to create this in; defaults to the tenant's first Development realm.
+    realm_id: Option<Uuid>,
     parent_id: Option<Uuid>,
     name: String,
 }
@@ -32,11 +34,12 @@ pub(super) async fn create_group(
         return Err(invalid("invalid group name"));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO groups(id,tenant_id,parent_id,name) VALUES($1,$2,$3,$4)")
+    sqlx::query("INSERT INTO groups(id,tenant_id,parent_id,name,realm_id) VALUES($1,$2,$3,$4,$5)")
         .bind(id)
         .bind(req.tenant_id)
         .bind(req.parent_id)
         .bind(name)
+        .bind(req.realm_id)
         .execute(&s.pool)
         .await
         .map_err(db_error)?;
@@ -250,9 +253,10 @@ pub(super) async fn may_delegate(
         return Ok(false);
     }
     let role_exists =
-        sqlx::query("SELECT 1 FROM roles WHERE tenant_id=$1 AND id=$2 AND name<>'Workspace owner'")
+        sqlx::query("SELECT 1 FROM roles r JOIN organizations o ON o.tenant_id=r.tenant_id AND o.realm_id=r.realm_id WHERE r.tenant_id=$1 AND r.id=$2 AND o.id=$3 AND r.name<>'Workspace owner' AND NOT r.workspace_operator")
             .bind(tenant)
             .bind(role)
+            .bind(org)
             .fetch_optional(pool)
             .await
             .map_err(db_error)?
@@ -300,7 +304,7 @@ pub(super) async fn delegate(
     // Same requirements as administrative assignment: tenant match, enabled user, active membership.
     let mut tx = pool.begin().await.map_err(db_error)?;
     let id = Uuid::new_v4();
-    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
+    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id AND u.realm_id=r.realm_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.realm_id=u.realm_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
         .bind(id).bind(tenant).bind(req.role_id).bind(req.user_id).bind(req.organization_id).bind(&req.scope)
         .execute(&mut *tx).await.map_err(db_error)?;
     if done.rows_affected() == 0 {

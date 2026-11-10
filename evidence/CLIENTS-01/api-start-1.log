@@ -1,4 +1,4 @@
-SAML XML security runtime: /opt/homebrew/bin/xmlsec1
+warning: xmlsec1 not found (set XMLSEC1_PATH or install libxmlsec1/xmlsec1); SAML assertions will be rejected
 email delivery: not configured; password recovery and email verification are unavailable
 kerberos: disabled (kerberos is not configured)
-{"duration_us":70,"event":"http.request","method":"GET","request_id":"10b3122e-124a-41ad-9a2d-e6365288d369","route":"/health","status":200}
+{"duration_us":78,"event":"http.request","method":"GET","request_id":"024b5048-47a7-4163-a093-135f0cabe943","route":"/health","status":200}

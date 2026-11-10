@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 const { acme, globex } = JSON.parse(readFileSync('target/console-fixture.json', 'utf8'));
-const ORIGIN = 'http://localhost:8080';
+const ORIGIN = process.env.CONSOLE_ORIGIN ?? 'http://localhost:8080';
 const SHOTS = 'evidence/ADMIN-01/screenshots';
 mkdirSync(SHOTS, { recursive: true });
 test.describe.configure({ mode: 'serial' });

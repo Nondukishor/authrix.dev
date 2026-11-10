@@ -58,7 +58,7 @@ pub(super) async fn token(
     let source: Uuid = client.try_get("id").map_err(db_error)?;
     let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;
     let audience = q.audience.as_deref().ok_or(error("invalid_target"))?;
-    let target:Uuid=sqlx::query_scalar("SELECT c.id FROM oauth_clients c JOIN oauth_exchange_permissions p ON p.realm_id=c.realm_id AND p.target_client=c.id WHERE c.realm_id=$1 AND c.client_id=$2 AND p.source_client=$3 AND c.enabled AND c.client_type='confidential'")
+    let (target,target_third_party):(Uuid,bool)=sqlx::query_as("SELECT c.id,c.third_party FROM oauth_clients c JOIN oauth_exchange_permissions p ON p.realm_id=c.realm_id AND p.target_client=c.id WHERE c.realm_id=$1 AND c.client_id=$2 AND p.source_client=$3 AND c.enabled AND c.client_type='confidential'")
         .bind(realm).bind(audience).bind(source).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(error("invalid_target"))?;
     let subject = q
         .subject_token
@@ -66,7 +66,7 @@ pub(super) async fn token(
         .filter(|v| v.len() == 96)
         .ok_or(error("invalid_grant"))?;
     let parent = oauth::digest(subject);
-    let row=sqlx::query("SELECT t.user_id,t.scope,t.session_hash,t.dpop_jkt,t.expires_at,ss.acr FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.enabled JOIN user_sessions ss ON ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now() WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.kind='access' AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND t.parent_token_hash IS NULL FOR UPDATE OF t")
+    let row=sqlx::query("SELECT t.user_id,t.scope,t.session_hash,t.dpop_jkt,t.expires_at,ss.acr FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled JOIN user_sessions ss ON ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now() WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.kind='access' AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND t.parent_token_hash IS NULL FOR UPDATE OF t")
         .bind(&parent).bind(realm).bind(source).bind(tenant).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(error("invalid_grant"))?;
     dpop::require(
         row.try_get::<Option<String>, _>("dpop_jkt")
@@ -122,14 +122,33 @@ pub(super) async fn token(
         .collect::<Vec<_>>()
         .join(" ");
     let expires: chrono::DateTime<chrono::Utc> = row.try_get("expires_at").map_err(db_error)?;
-    let lifetime = (expires - chrono::Utc::now()).num_seconds().min(900);
+    let lifetime = (expires - chrono::Utc::now())
+        .num_seconds()
+        .min(oauth::token_lifetimes(target_third_party).0);
     if lifetime < 1 {
         return Err(error("invalid_grant"));
     }
+    let event = serde_json::json!({
+        "user": hooks::user_summary(&s.pool, tenant, user).await?,
+        "client": { "client_id": q.client_id },
+        "audience": audience,
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "scope": scope,
+    });
+    let hook_claims = hooks::decide(
+        s,
+        tenant,
+        realm,
+        hooks::Trigger::CredentialsExchange,
+        Some(user),
+        event,
+    )
+    .await?
+    .ok_or(error("invalid_grant"))?;
     let access = oauth::opaque();
     let session: Vec<u8> = row.try_get("session_hash").map_err(db_error)?;
-    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,parent_token_hash) VALUES($1,$2,$3,$4,$5,$6,'access',$7,LEAST($8,now()+interval '15 minutes'),$9,$10,$11)")
-        .bind(oauth::digest(&access)).bind(Uuid::new_v4()).bind(realm).bind(target).bind(tenant).bind(user).bind(&scope).bind(expires).bind(session).bind(proof.as_deref()).bind(parent).execute(&mut *tx).await.map_err(db_error)?;
+    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,parent_token_hash,hook_claims) VALUES($1,$2,$3,$4,$5,$6,'access',$7,LEAST($8,now()+make_interval(secs=>$12)),$9,$10,$11,$13)")
+        .bind(oauth::digest(&access)).bind(Uuid::new_v4()).bind(realm).bind(target).bind(tenant).bind(user).bind(&scope).bind(expires).bind(session).bind(proof.as_deref()).bind(parent).bind(lifetime as f64).bind(serde_json::Value::Object(hook_claims)).execute(&mut *tx).await.map_err(db_error)?;
     crate::audit_user(
         &mut tx,
         tenant,

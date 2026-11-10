@@ -1,0 +1,6 @@
+PASS: presets fix issuers (Microsoft needs an exact tenant, Apple needs IDs and an ES256 key), OAuth 2.0 presets are stored as oauth2, OIDC presets need matching discovery, and secrets are never listed
+PASS: every preset sends state and PKCE S256 to its fixed authorize endpoint; OIDC presets add a nonce; Apple uses query response mode
+PASS: OIDC presets validate state, browser binding, nonce, issuer (including the Entra tenant), audience and expiry; an email match only reaches first broker login; explicit links sign in
+PASS: GitHub and Facebook use pinned token and profile endpoints with state, PKCE and client authentication; the stable numeric ID is the subject; email never links; malformed answers are refused
+PASS: an unlinked GitHub identity is linked only after proof of the local account's password, then signs in
+PASS: the social test origin only takes effect for hosts the deployment explicitly allows

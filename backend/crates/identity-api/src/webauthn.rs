@@ -226,6 +226,8 @@ pub(super) async fn registration_finish(
 #[derive(Deserialize)]
 pub(super) struct LoginStart {
     tenant_id: Uuid,
+    /// Environment of the account. Required once the login name exists in more than one.
+    realm_id: Option<Uuid>,
     username: String,
 }
 pub(super) async fn authentication_start(
@@ -236,15 +238,20 @@ pub(super) async fn authentication_start(
         return Err(bad_response());
     }
     login_security::check_throttle(&s, req.tenant_id, &req.username).await?;
-    let user_row = sqlx::query(
-        "SELECT id,auth_version FROM users WHERE tenant_id=$1 AND username=$2 AND enabled",
+    let matches = sqlx::query(
+        "SELECT id,auth_version FROM users WHERE tenant_id=$1 AND username=$2 AND enabled
+         AND ($3::uuid IS NULL OR realm_id=$3) LIMIT 2",
     )
     .bind(req.tenant_id)
     .bind(&req.username)
-    .fetch_optional(&s.pool)
+    .bind(req.realm_id)
+    .fetch_all(&s.pool)
     .await
-    .map_err(db_error)?
-    .ok_or_else(bad_response)?;
+    .map_err(db_error)?;
+    // A login name shared by two environments is ambiguous without the realm: refuse it.
+    let [user_row] = matches.as_slice() else {
+        return Err(bad_response());
+    };
     let user: Uuid = user_row.try_get("id").map_err(db_error)?;
     let auth_version: i64 = user_row.try_get("auth_version").map_err(db_error)?;
     let records = sqlx::query(
@@ -350,8 +357,10 @@ async fn authentication_finish_inner(
         Uuid::new_v4().simple()
     );
     let assurance = assurance::Assurance::passkey();
-    sqlx::query("INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES($1,$2,$3,now()+interval '1 hour',$4,$5)")
- .bind(tenant).bind(user).bind(Sha256::digest(token.as_bytes()).to_vec()).bind(serde_json::json!(assurance.amr)).bind(&assurance.acr).execute(&mut *tx).await.map_err(db_error)?;
+    // The tenant's session-lifetime policy is the access window; refreshing extends it.
+    let session_lifetime = security_policy::session_lifetime_seconds(&s.pool, tenant).await? as f64;
+    sqlx::query("INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES($1,$2,$3,now()+make_interval(secs=>$6),$4,$5)")
+ .bind(tenant).bind(user).bind(Sha256::digest(token.as_bytes()).to_vec()).bind(serde_json::json!(assurance.amr)).bind(&assurance.acr).bind(session_lifetime).execute(&mut *tx).await.map_err(db_error)?;
     let details = activity_details.unwrap_or_else(|| serde_json::json!({ "acr": assurance.acr }));
     audit_user(&mut tx, tenant, user, "session.started", user, details).await?;
     tx.commit().await.map_err(db_error)?;
@@ -377,7 +386,6 @@ pub(super) async fn browser_login_finish(
     let details = browser::session_activity_details(&headers, &assurance::Assurance::passkey().acr);
     let response = authentication_finish_inner(s, req, Some(details)).await?;
     let token = response.0.access_token;
-    let max_age = response.0.expires_in;
     let secure = if browser::secure_cookie() {
         "; Secure"
     } else {
@@ -387,7 +395,7 @@ pub(super) async fn browser_login_finish(
     result.headers_mut().insert(
         SET_COOKIE,
         format!(
-            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+            "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{secure}"
         )
         .parse()
         .map_err(|_| invalid("invalid cookie"))?,

@@ -150,7 +150,7 @@ def main():
         handle = path.open('a')
         logs.append(handle)
         proc = subprocess.Popen(
-            [str(ROOT / 'target/debug/identity-api')],
+            [str(ROOT / 'backend/target/debug/identity-api')],
             env=private,
             cwd=ROOT,
             stdout=handle,

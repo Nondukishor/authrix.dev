@@ -1,0 +1,12 @@
+{
+  "name": "@identity/backend",
+  "private": true,
+  "description": "Turborepo task wrapper for the Rust identity server Cargo workspace.",
+  "scripts": {
+    "dev": "cargo run -p identity-api",
+    "build": "cargo build --release --locked -p identity-api",
+    "lint": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "typecheck": "cargo check --workspace --all-targets --locked",
+    "test": "cargo test --workspace --all-targets --locked"
+  }
+}

@@ -1,12 +1,16 @@
 "use client";
+import { useText } from "@identity/i18n/text";
 
-import { identityColors } from "../design-tokens";
+
+import { identityColors } from "@identity/ui/tokens";
 
 
 import { Alert, Button, Box, TextField } from "@mui/material";
 import { useState, type FormEvent } from "react";
 
 export function OwnerSignupForm({ plan, planName }: { plan: string; planName: string }) {
+  const tx = useText();
+
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const [verificationRealm, setVerificationRealm] = useState("");
@@ -77,24 +81,21 @@ export function OwnerSignupForm({ plan, planName }: { plan: string; planName: st
   if (verificationRealm) {
     const returnTo = `/dashboard?realm=${verificationRealm}`;
     return (
-      <Box component="section" aria-labelledby="verification-title" sx={{"mt":3.5,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":{xs:2.5,sm:3},"boxShadow":"0 1px 2px 0 rgb(0 0 0 / .05)"}}>
-        <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":600,"textTransform":"uppercase","letterSpacing":".025em","color":identityColors.primaryDark}}>One more step</Box>
-        <Box component="h3" sx={{"mt":1,"fontSize":"1.5rem","fontWeight":600,"color":identityColors.ink}} id="verification-title">Verify your email</Box>
+      <Box component="section" aria-labelledby="verification-title" sx={{"mt":3.5,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":{xs:2.5,sm:3},"boxShadow":"0 1px 2px 0 rgb(0 0 0 / .05)"}}>
+        <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":600,"textTransform":"uppercase","letterSpacing":".025em","color":identityColors.primaryDark}}>{tx("One more step")}</Box>
+        <Box component="h3" sx={{"mt":1,"fontSize":"1.5rem","fontWeight":600,"color":identityColors.ink}} id="verification-title">{tx("Verify your email")}</Box>
         <Box component="p" sx={{"mt":1.5,"fontSize":"0.875rem","lineHeight":"1.5rem","color":identityColors.muted}}>
-          We sent a verification link to the address you entered. Verify it before signing in to manage your workspace.
-        </Box>
+          {tx("We sent a verification link to the address you entered. Verify it before signing in to manage your workspace.")}</Box>
         <Box sx={{ mt: 2.5, display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1.25, alignItems: "stretch" }}>
           <Button href={`/browser/login?${new URLSearchParams({ return_to: returnTo })}`} variant="contained" sx={{ flex: 1, minHeight: 42 }}>
-            Continue to sign in
-          </Button>
+            {tx("Continue to sign in")}</Button>
           <Button disabled={pending} onClick={resendVerification} type="button" variant="outlined" sx={{ flex: 1, minHeight: 42 }}>
-            {pending ? "Sending…" : "Resend verification link"}
+            {pending ? tx("Sending…") : tx("Resend verification link")}
           </Button>
         </Box>
         {resendNotice ? <Alert severity="success" role="status" sx={{ mt: 1.5 }}>{resendNotice}</Alert> : null}
         <Box component="p" sx={{"mt":2,"fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>
-          No payment was taken. The selected package is saved for reference only; pricing and plan limits are not configured.
-        </Box>
+          {tx("No payment was taken. The selected package is saved for reference only; pricing and plan limits are not configured.")}</Box>
       </Box>
     );
   }
@@ -102,21 +103,20 @@ export function OwnerSignupForm({ plan, planName }: { plan: string; planName: st
   return (
     <>
     <Alert severity="info" variant="outlined" role="note" sx={{ mt: 3.5 }}>
-      Verify your email after signup. No payment is taken, and package prices and entitlements are not active yet.
-    </Alert>
+      {tx("Verify your email after signup. No payment is taken, and package prices and entitlements are not active yet.")}</Alert>
     <Box component="form" sx={{"mt":2.5,"& > :not([hidden]) ~ :not([hidden])":{"marginTop":2.5}}} onSubmit={submit}>
       {notice ? <Box component="p" sx={{"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.error,"backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{notice}</Box> : null}
-      <TextField id="owner-name" label="Your name" name="owner_name" autoComplete="off" placeholder="e.g. Alex Morgan" required fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
-      <TextField id="owner-email" label="Work email" name="email" type="email" autoComplete="off" placeholder="you@company.example" required fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
-      <TextField id="workspace-name" label="Workspace name" name="workspace_name" autoComplete="off" placeholder="e.g. Acme" required fullWidth slotProps={{ htmlInput: { maxLength: 100 } }} />
+      <TextField id="owner-name" label={tx("Your name")} name="owner_name" autoComplete="off" placeholder={tx("e.g. Alex Morgan")} required fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+      <TextField id="owner-email" label={tx("Work email")} name="email" type="email" autoComplete="off" placeholder={tx("you@company.example")} required fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
+      <TextField id="workspace-name" label={tx("Workspace name")} name="workspace_name" autoComplete="off" placeholder={tx("e.g. Acme")} required fullWidth slotProps={{ htmlInput: { maxLength: 100 } }} />
       <div>
-        <TextField id="owner-password" label="Create a password" name="password" type="password" autoComplete="new-password" required fullWidth slotProps={{ htmlInput: { maxLength: 1024, minLength: 12 } }} />
-        <Box component="p" sx={{"mt":1,"fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>Use at least 12 characters. You will need to verify your email before signing in.</Box>
+        <TextField id="owner-password" label={tx("Create a password")} name="password" type="password" autoComplete="new-password" required fullWidth slotProps={{ htmlInput: { maxLength: 1024, minLength: 12 } }} />
+        <Box component="p" sx={{"mt":1,"fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>{tx("Use at least 12 characters. You will need to verify your email before signing in.")}</Box>
       </div>
-      <TextField id="owner-password-confirm" label="Confirm password" name="password_confirm" type="password" autoComplete="new-password" required fullWidth slotProps={{ htmlInput: { maxLength: 1024, minLength: 12 } }} />
+      <TextField id="owner-password-confirm" label={tx("Confirm password")} name="password_confirm" type="password" autoComplete="new-password" required fullWidth slotProps={{ htmlInput: { maxLength: 1024, minLength: 12 } }} />
       <Box component="div" sx={{"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.background,"p":2}}>
-        <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":500,"color":identityColors.ink}}>Selected plan</Box>
-        <Box component="p" sx={{"mt":0.5,"fontSize":"0.875rem","color":identityColors.muted}}>{planName} · example package</Box>
+        <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":500,"color":identityColors.ink}}>{tx("Selected plan")}</Box>
+        <Box component="p" sx={{"mt":0.5,"fontSize":"0.875rem","color":identityColors.muted}}>{planName} {tx("· example package")}</Box>
         <input name="plan" type="hidden" value={plan} />
       </Box>
       <Button
@@ -125,11 +125,10 @@ export function OwnerSignupForm({ plan, planName }: { plan: string; planName: st
         variant="contained"
         size="large"
         fullWidth>
-        {pending ? "Creating workspace…" : "Create workspace"}
+        {pending ? tx("Creating workspace…") : tx("Create workspace")}
       </Button>
       <Box component="p" sx={{"textAlign":"center","fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>
-        This creates a workspace and owner account after email verification. No payment or application is created.
-      </Box>
+        {tx("This creates a workspace and owner account after email verification. No payment or application is created.")}</Box>
     </Box>
     </>
   );

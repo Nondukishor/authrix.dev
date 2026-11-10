@@ -1,0 +1,23 @@
+name: Frontend lint, typecheck and build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm turbo run lint --filter=./apps/* --filter=./packages/*
+      - name: Typecheck
+        run: pnpm turbo run typecheck --filter=./apps/* --filter=./packages/*
+      - name: Build
+        run: pnpm turbo run build --filter=./apps/*

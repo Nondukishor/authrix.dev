@@ -194,6 +194,7 @@ pub(crate) async fn page_post(
             let identity = match password_identity(
                 &s,
                 tenant,
+                Some(realm),
                 d.username.as_deref().unwrap_or_default().trim(),
                 d.password.as_deref().unwrap_or_default(),
             )
@@ -268,8 +269,8 @@ pub(crate) async fn page_post(
                 return Err(invalid("invalid email address"));
             }
             let user = Uuid::new_v4();
-            sqlx::query("INSERT INTO users(id,tenant_id,username,email,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6)")
-                .bind(user).bind(tenant).bind(username).bind(email)
+            sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username,email,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6,$7)")
+                .bind(user).bind(tenant).bind(realm).bind(username).bind(email)
                 .bind(clean_name(d.first_name.as_deref())?).bind(clean_name(d.last_name.as_deref())?)
                 .execute(&mut *tx).await.map_err(|e| match db_error(e) {
                     (StatusCode::CONFLICT, _) => (
@@ -307,6 +308,8 @@ pub(crate) async fn page_post(
     let session_hash = Sha256::digest(session.as_bytes()).to_vec();
     let data: Value = r.try_get("session_data").map_err(db_error)?;
     match r.try_get::<String, _>("protocol").map_err(db_error)?.as_str() {
+        // OAuth 2.0 social providers have no upstream session to record.
+        "oauth2" => sqlx::postgres::PgQueryResult::default(),
         "oidc" => sqlx::query("INSERT INTO federation_oidc_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,id_token,upstream_sid) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(&session_hash).bind(realm).bind(provider).bind(tenant).bind(user)
             .bind(data["id_token"].as_str()).bind(data["sid"].as_str())
@@ -321,13 +324,12 @@ pub(crate) async fn page_post(
     } else {
         ""
     };
-    let max_age = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     let mut response = Redirect::to(&return_to).into_response();
     let h = response.headers_mut();
     h.insert(
         SET_COOKIE,
         HeaderValue::from_str(&format!(
-            "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+            "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{secure}"
         ))
         .map_err(|_| invalid("invalid cookie"))?,
     );

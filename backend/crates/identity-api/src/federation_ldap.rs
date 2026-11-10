@@ -427,11 +427,12 @@ pub(crate) async fn sync(
             }
         };
         let taken = sqlx::query(
-            "SELECT id FROM users WHERE tenant_id=$1 AND lower(username)=lower($2) AND id<>$3",
+            "SELECT id FROM users WHERE tenant_id=$1 AND realm_id=$4 AND lower(username)=lower($2) AND id<>$3",
         )
         .bind(p.tenant)
         .bind(&e.username)
         .bind(user)
+        .bind(p.realm)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?;
@@ -448,9 +449,10 @@ pub(crate) async fn sync(
                 .await
                 .map_err(db_error)?;
         } else {
-            sqlx::query("INSERT INTO users(id,tenant_id,username,enabled) VALUES($1,$2,$3,true)")
+            sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username,enabled) VALUES($1,$2,$3,$4,true)")
                 .bind(user)
                 .bind(p.tenant)
+                .bind(p.realm)
                 .bind(&e.username)
                 .execute(&mut *tx)
                 .await
@@ -530,15 +532,19 @@ async fn revoke_user(
 pub(crate) async fn authenticate(
     s: &AppState,
     tenant: Uuid,
+    realm: Option<Uuid>,
     username: &str,
     password: &str,
 ) -> Result<Option<Uuid>, ApiError> {
-    let row=sqlx::query("SELECT u.id,u.enabled,l.realm_id,l.distinguished_name,l.present,l.directory_enabled,p.alias,p.enabled AS provider_enabled FROM users u JOIN ldap_identity_links l ON l.tenant_id=u.tenant_id AND l.user_id=u.id JOIN external_identity_providers p ON p.id=l.provider_id WHERE u.tenant_id=$1 AND u.username=$2")
-        .bind(tenant).bind(username).fetch_optional(&s.pool).await.map_err(db_error)?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
+    let row=sqlx::query("SELECT u.id,u.enabled,l.realm_id,l.distinguished_name,l.present,l.directory_enabled,p.alias,p.enabled AS provider_enabled FROM users u JOIN ldap_identity_links l ON l.tenant_id=u.tenant_id AND l.user_id=u.id JOIN external_identity_providers p ON p.id=l.provider_id WHERE u.tenant_id=$1 AND u.username=$2 AND l.realm_id=u.realm_id AND ($3::uuid IS NULL OR u.realm_id=$3) LIMIT 2")
+        .bind(tenant).bind(username).bind(realm).fetch_all(&s.pool).await.map_err(db_error)?;
     let denied = || (StatusCode::UNAUTHORIZED, "invalid credentials".into());
+    // The same login name may exist in several environments; never pick one arbitrarily.
+    let row = match row.as_slice() {
+        [] => return Ok(None),
+        [row] => row,
+        _ => return Err(denied()),
+    };
     for field in [
         "enabled",
         "present",

@@ -296,8 +296,30 @@ pub(super) async fn authorize(
         }
     };
     // Assurance is loaded from the server-side session, never from a browser parameter.
-    let session_row=sqlx::query("SELECT amr,acr FROM user_sessions WHERE token_hash=$1 AND tenant_id=$2 AND user_id=$3 AND expires_at>now()")
-      .bind(&session_hash).bind(tenant).bind(user).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("login_required"))?;
+    let session_row=sqlx::query("SELECT ss.amr,ss.acr FROM user_sessions ss JOIN users u ON u.tenant_id=ss.tenant_id AND u.id=ss.user_id AND u.realm_id=ss.realm_id AND u.enabled WHERE ss.token_hash=$1 AND ss.tenant_id=$2 AND ss.user_id=$3 AND ss.realm_id=$4 AND ss.expires_at>now()")
+      .bind(&session_hash).bind(tenant).bind(user).bind(realm_id).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let Some(session_row) = session_row else {
+        // A session from another environment is not a login here. Within the tenant the
+        // browser is sent to this environment's own sign-in; another tenant's session
+        // learns nothing about the client.
+        let same_tenant: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id=$1 AND tenant_id=$2)")
+                .bind(realm_id)
+                .bind(tenant)
+                .fetch_one(&s.pool)
+                .await
+                .map_err(db_error)?;
+        if !same_tenant {
+            return Err(oauth_error("invalid_client"));
+        }
+        if headers.get(AUTHORIZATION).is_some() {
+            return Err(oauth_error("login_required"));
+        }
+        return Ok(Redirect::to(&format!(
+            "/browser/login?return_to={}",
+            urlencoding::encode(&request_uri)
+        )));
+    };
     let amr: Vec<String> = serde_json::from_value(session_row.try_get("amr").map_err(db_error)?)
         .map_err(|_| oauth_error("login_required"))?;
     let acr: String = session_row.try_get("acr").map_err(db_error)?;
@@ -413,6 +435,16 @@ pub(super) struct TokenGrant<'a> {
     pub family: Uuid,
     pub session_hash: &'a [u8],
     pub dpop_jkt: Option<&'a str>,
+    /// Claims from a post-login hook, stored on both tokens and carried across rotation.
+    pub hook_claims: &'a serde_json::Map<String, Value>,
+}
+/// Access and refresh token lifetimes in seconds. Third-party applications get shorter ones.
+pub(super) fn token_lifetimes(third_party: bool) -> (i64, i64) {
+    if third_party {
+        (300, 24 * 60 * 60)
+    } else {
+        (900, 7 * 24 * 60 * 60)
+    }
 }
 pub(super) async fn issue(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -427,11 +459,18 @@ pub(super) async fn issue(
         family,
         session_hash,
         dpop_jkt,
+        hook_claims,
     } = grant;
     let access = opaque();
     let refresh = opaque();
-    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt) VALUES ($1,$2,$3,$4,$5,$6,'access',$7,now()+interval '15 minutes',$9,$10),($8,$2,$3,$4,$5,$6,'refresh',$7,now()+interval '7 days',$9,$10)")
-  .bind(digest(&access)).bind(family).bind(realm).bind(client).bind(tenant).bind(user).bind(&scope).bind(digest(&refresh)).bind(session_hash).bind(dpop_jkt).execute(&mut **tx).await.map_err(db_error)?;
+    let third_party: bool = sqlx::query_scalar("SELECT third_party FROM oauth_clients WHERE id=$1")
+        .bind(client)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    let (access_seconds, refresh_seconds) = token_lifetimes(third_party);
+    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,hook_claims) VALUES ($1,$2,$3,$4,$5,$6,'access',$7,now()+make_interval(secs=>$11),$9,$10,$13),($8,$2,$3,$4,$5,$6,'refresh',$7,now()+make_interval(secs=>$12),$9,$10,$13)")
+  .bind(digest(&access)).bind(family).bind(realm).bind(client).bind(tenant).bind(user).bind(&scope).bind(digest(&refresh)).bind(session_hash).bind(dpop_jkt).bind(access_seconds as f64).bind(refresh_seconds as f64).bind(Value::Object(hook_claims.clone())).execute(&mut **tx).await.map_err(db_error)?;
     audit_user(
         tx,
         tenant,
@@ -444,7 +483,7 @@ pub(super) async fn issue(
     Ok(TokenResponse {
         access_token: access,
         token_type: if dpop_jkt.is_some() { "DPoP" } else { "Bearer" },
-        expires_in: 900,
+        expires_in: access_seconds as u64,
         refresh_token: Some(refresh),
         issued_token_type: None,
         scope,
@@ -504,7 +543,7 @@ pub(super) async fn token(
                 .code_verifier
                 .as_deref()
                 .ok_or(oauth_error("invalid_grant"))?;
-            let row=sqlx::query("SELECT a.dpop_jkt,a.user_id,a.code_challenge,a.scope,a.nonce,a.auth_time,a.amr,a.acr,a.session_hash FROM oauth_codes a JOIN users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id AND u.enabled WHERE a.code_hash=$1 AND a.realm_id=$2 AND a.client_pk=$3 AND a.tenant_id=$4 AND a.redirect_uri=$5 AND a.consumed_at IS NULL AND a.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=a.session_hash AND ss.tenant_id=a.tenant_id AND ss.user_id=a.user_id AND ss.expires_at>now()) FOR UPDATE OF a")
+            let row=sqlx::query("SELECT a.dpop_jkt,a.user_id,a.code_challenge,a.scope,a.nonce,a.auth_time,a.amr,a.acr,a.session_hash FROM oauth_codes a JOIN users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id AND u.realm_id=a.realm_id AND u.enabled WHERE a.code_hash=$1 AND a.realm_id=$2 AND a.client_pk=$3 AND a.tenant_id=$4 AND a.redirect_uri=$5 AND a.consumed_at IS NULL AND a.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=a.session_hash AND ss.tenant_id=a.tenant_id AND ss.user_id=a.user_id AND ss.realm_id=a.realm_id AND ss.expires_at>now()) FOR UPDATE OF a")
      .bind(digest(code)).bind(realm_id).bind(client_pk).bind(tenant).bind(redirect).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
             dpop::require(
                 row.try_get::<Option<String>, _>("dpop_jkt")
@@ -536,6 +575,27 @@ pub(super) async fn token(
                 .map_err(|_| oauth_error("invalid_grant"))?;
             let acr: String = row.try_get("acr").map_err(db_error)?;
             let session_hash: Vec<u8> = row.try_get("session_hash").map_err(db_error)?;
+            let event = serde_json::json!({
+                "user": hooks::user_summary(&s.pool, tenant, user_id).await?,
+                "client": { "client_id": q.client_id },
+                "grant_type": "authorization_code",
+                "scope": granted_scope,
+                "authentication": { "amr": amr, "acr": acr, "auth_time": auth_time },
+            });
+            let Some(hook_claims) = hooks::decide(
+                &s,
+                tenant,
+                realm_id,
+                hooks::Trigger::PostLogin,
+                Some(user_id),
+                event,
+            )
+            .await?
+            else {
+                // The code stays consumed: a denied login cannot be retried with it.
+                tx.commit().await.map_err(db_error)?;
+                return Err(oauth_error("invalid_grant"));
+            };
             let mut response = issue(
                 &mut tx,
                 TokenGrant {
@@ -547,6 +607,7 @@ pub(super) async fn token(
                     family: Uuid::new_v4(),
                     session_hash: &session_hash,
                     dpop_jkt: proof.as_deref(),
+                    hook_claims: &hook_claims,
                 },
             )
             .await?;
@@ -554,7 +615,7 @@ pub(super) async fn token(
                 .split_ascii_whitespace()
                 .any(|x| x == "openid")
             {
-                let extra = super::client_scopes::claims(
+                let mut extra = super::client_scopes::claims(
                     &s.pool,
                     realm_id,
                     client_pk,
@@ -564,6 +625,7 @@ pub(super) async fn token(
                     true,
                 )
                 .await?;
+                extra.extend(hook_claims);
                 response.id_token = Some(
                     super::oidc::id_token(
                         &s.pool,
@@ -591,7 +653,7 @@ pub(super) async fn token(
                 .as_deref()
                 .filter(|x| x.len() == 96)
                 .ok_or(oauth_error("invalid_grant"))?;
-            let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.session_hash,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now()) FOR UPDATE OF t")
+            let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.session_hash,t.hook_claims,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.realm_id=t.realm_id) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now()) FOR UPDATE OF t")
       .bind(digest(refresh)).bind(realm_id).bind(client_pk).bind(tenant).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
             dpop::require(
                 row.try_get::<Option<String>, _>("dpop_jkt")
@@ -636,6 +698,10 @@ pub(super) async fn token(
             .map_err(db_error)?;
             // Revoke prior access tokens in this family upon rotation.
             sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND kind='access' AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
+            let hook_claims = match row.try_get::<Value, _>("hook_claims").map_err(db_error)? {
+                Value::Object(claims) => claims,
+                _ => serde_json::Map::new(),
+            };
             issue(
                 &mut tx,
                 TokenGrant {
@@ -646,6 +712,7 @@ pub(super) async fn token(
                     scope: row.try_get("scope").map_err(db_error)?,
                     family,
                     dpop_jkt: proof.as_deref(),
+                    hook_claims: &hook_claims,
                     session_hash: &row
                         .try_get::<Vec<u8>, _>("session_hash")
                         .map_err(db_error)?,
@@ -792,7 +859,7 @@ pub(super) async fn introspect(
     }
     let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
     // Restricted to tokens issued to the authenticating client to avoid cross-client information leaks.
-    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.scope,t.kind,t.created_at,t.expires_at,t.client_pk FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now())")
+    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.scope,t.kind,t.created_at,t.expires_at,t.client_pk,t.hook_claims FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())")
   .bind(digest(&q.token)).bind(realm_id).bind(client_pk).fetch_optional(&s.pool).await.map_err(db_error)?;
     if let Some(row) = row {
         let kind: String = row.try_get("kind").map_err(db_error)?;
@@ -812,6 +879,15 @@ pub(super) async fn introspect(
         if let Some(jkt) = jkt {
             body["cnf"] = serde_json::json!({"jkt":jkt});
             body["token_type"] = serde_json::json!("DPoP");
+        }
+        // Hook claims never replace a protocol member (reserved names are refused at intake).
+        if let (Value::Object(claims), Some(fields)) = (
+            row.try_get::<Value, _>("hook_claims").map_err(db_error)?,
+            body.as_object_mut(),
+        ) {
+            for (name, value) in claims {
+                fields.entry(name).or_insert(value);
+            }
         }
         return Ok(Json(body));
     }
@@ -896,6 +972,14 @@ pub(super) async fn protocol_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn third_party_clients_get_shorter_token_lifetimes() {
+        assert_eq!(token_lifetimes(false), (900, 7 * 24 * 60 * 60));
+        let (access, refresh) = token_lifetimes(true);
+        assert_eq!((access, refresh), (300, 24 * 60 * 60));
+        assert!(access < token_lifetimes(false).0 && refresh < token_lifetimes(false).1);
+    }
+
     #[test]
     fn basic_credentials_respect_http_scheme_and_oauth_form_encoding() {
         use base64::{Engine, engine::general_purpose::STANDARD};

@@ -1,11 +1,18 @@
 "use client";
+import { sessionFetch } from "@/lib/session-fetch";
+import { EmailCodes } from "./email-codes";
+import { RecoveryCodes } from "./recovery-codes";
 
-import { identityColors } from "../design-tokens";
+import { landingUrl } from "@identity/ui/utils/urls";
+import { useText } from "@identity/i18n/text";
+
+
+import { identityColors } from "@identity/ui/tokens";
 
 
 import { Button, Box, MenuItem, TextField } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { BrandMark } from "./brand";
+import { BrandMark } from "@identity/ui/components/brand-mark";
 
 type ConsoleKind = "account" | "admin";
 
@@ -21,6 +28,8 @@ type Account = {
   has_password: boolean;
   directory_managed: boolean;
   totp: boolean;
+  recovery_codes_remaining: number;
+  email_mfa: boolean;
   passkeys: Passkey[];
   linked_accounts: LinkedAccount[];
 };
@@ -69,7 +78,7 @@ async function api<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`/api-backend/realms/${realm}${path}`, {
+  const response = await sessionFetch(`/api-backend/realms/${realm}${path}`, {
     method,
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -82,9 +91,9 @@ async function api<T>(
   return (text ? JSON.parse(text) : null) as T;
 }
 
-function formatTime(value: string): string {
+function formatTime(value: string, locale: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(locale);
 }
 
 function fullName(user: UserDetail): string {
@@ -100,9 +109,11 @@ function Section({
   title: string;
   children: ReactNode;
 }) {
+  const tx = useText();
+
   return (
-    <Box component="section" sx={{"minWidth":0,"scrollMarginTop":6,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":2.5,"boxShadow":"0 1px 2px 0 rgb(0 0 0 / .05)","@media (min-width:600px)":{"p":3.5}}} id={id}>
-      <Box component="h2" sx={{"fontSize":"1.25rem","fontWeight":600,"letterSpacing":"-.025em","color":identityColors.ink}}>{title}</Box>
+    <Box component="section" sx={{"minWidth":0,"scrollMarginTop":6,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":2.5,"boxShadow":"0 1px 2px 0 rgb(0 0 0 / .05)","@media (min-width:600px)":{"p":3.5}}} id={id}>
+      <Box component="h2" sx={{"fontSize":"1.25rem","fontWeight":600,"letterSpacing":"-.025em","color":identityColors.ink}}>{tx(title)}</Box>
       <Box component="div" sx={{"mt":2.5}}>{children}</Box>
     </Box>
   );
@@ -129,8 +140,10 @@ function Field({
   autoComplete?: string;
   readOnly?: boolean;
 }) {
+  const tx = useText();
+
   return (
-    <TextField label={label} name={name} type={type} autoComplete={autoComplete} defaultValue={value ?? ""}
+    <TextField label={tx(label)} name={name} type={type} autoComplete={autoComplete} defaultValue={value ?? ""}
       slotProps={{ htmlInput: { maxLength, minLength, readOnly } }} required={required} fullWidth />
   );
 }
@@ -167,16 +180,18 @@ function SecondaryButton({
 }
 
 function StateMessage({ error, status }: { error: string; status: string }) {
+  const tx = useText();
+
   return (
     <Box component="div" aria-live="polite" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1.5}}}>
       {error ? (
         <Box component="p" sx={{"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.error,"backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">
-          {error}
+          {tx(error)}
         </Box>
       ) : null}
       {status ? (
         <Box component="p" sx={{"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.primaryLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.success}} role="status">
-          {status}
+          {tx(status)}
         </Box>
       ) : null}
     </Box>
@@ -184,6 +199,8 @@ function StateMessage({ error, status }: { error: string; status: string }) {
 }
 
 export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }) {
+  const tx = useText();
+
   const here = `/realms/${realm}/console/${kind}`;
   const [account, setAccount] = useState<Account | null>(null);
   const [error, setError] = useState("");
@@ -204,6 +221,8 @@ export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }
       } catch (reason) {
         if (!active) return;
         if (reason instanceof ConsoleError && reason.status === 401) {
+          // Full navigation drops client state before re-authenticating.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.assign(`/browser/login?${new URLSearchParams({ return_to: here })}`);
           return;
         }
@@ -212,6 +231,8 @@ export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }
           reason.status === 403 &&
           reason.message === "interaction_required"
         ) {
+          // Required actions are rendered by the backend.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.assign(`/browser/required-actions?${new URLSearchParams({ return_to: here })}`);
           return;
         }
@@ -240,67 +261,63 @@ export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }
 
   return (
     <Box component="div" sx={{"minHeight":"100vh","backgroundColor":identityColors.background}}>
-      <Box component="header" sx={{"borderBottomWidth":"1px","borderStyle":"solid","borderColor":"rgba(255, 255, 255, 0.15)","backgroundColor":identityColors.forest,"color":"#fff"}}>
+      <Box component="header" sx={{"borderBottomWidth":"1px","borderStyle":"solid","borderColor":identityColors.onDarkDivider,"backgroundColor":identityColors.forest,"color":identityColors.paper}}>
         <Box component="div" sx={{"mx":"auto","display":"flex","minHeight":8,"maxWidth":"80rem","alignItems":"center","justifyContent":"space-between","gap":2.5,"px":2,"@media (min-width:600px)":{"px":3},"@media (min-width:1200px)":{"px":5}}}>
-          <Box component="a" aria-label="Identity home" href="/" sx={{"borderRadius":"4px"}}>
+          <Box component="a" aria-label={tx("Identity home")} href={landingUrl()} sx={{"borderRadius":"4px"}}>
             <BrandMark inverse />
           </Box>
-          <Box component="nav" aria-label="Console navigation" sx={{"display":"none","alignItems":"center","gap":0.5,"@media (min-width:600px)":{"display":"flex"}}}>
-            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","px":2,"color":identityColors.border,"&:hover":{"backgroundColor":"rgba(255, 255, 255, 0.1)"}}} href={`/dashboard?realm=${realm}`}>Workspace dashboard</Box>
+          <Box component="nav" aria-label={tx("Console navigation")} sx={{"display":"none","alignItems":"center","gap":0.5,"@media (min-width:600px)":{"display":"flex"}}}>
+            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","px":2,"color":identityColors.border,"&:hover":{"backgroundColor":identityColors.onDarkHover}}} href={`/dashboard?realm=${realm}`}>{tx("Workspace dashboard")}</Box>
             <Box component="a"
               aria-current={kind === "account" ? "page" : undefined}
-              sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderBottomWidth":"2px","borderStyle":"solid","borderColor":"transparent","px":2,"py":1,"fontWeight":500,"color":identityColors.border,"transition":"color 150ms, background-color 150ms, border-color 150ms","&:hover":{"backgroundColor":"rgba(255, 255, 255, 0.1)","color":"#fff"},"&[aria-current=\"page\"]":{"borderColor":identityColors.mint,"backgroundColor":"rgba(255, 255, 255, 0.1)","color":"#fff"}}}
+              sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderBottomWidth":"2px","borderStyle":"solid","borderColor":"transparent","px":2,"py":1,"fontWeight":500,"color":identityColors.border,"transition":"color 150ms, background-color 150ms, border-color 150ms","&:hover":{"backgroundColor":identityColors.onDarkHover,"color":identityColors.paper},"&[aria-current=\"page\"]":{"borderColor":identityColors.mint,"backgroundColor":identityColors.onDarkHover,"color":identityColors.paper}}}
               href={`/realms/${realm}/console/account`}
             >
-              Account
-            </Box>
+              {tx("Account")}</Box>
             <Box component="a"
               aria-current={kind === "admin" ? "page" : undefined}
-              sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderBottomWidth":"2px","borderStyle":"solid","borderColor":"transparent","px":2,"py":1,"fontWeight":500,"color":identityColors.border,"transition":"color 150ms, background-color 150ms, border-color 150ms","&:hover":{"backgroundColor":"rgba(255, 255, 255, 0.1)","color":"#fff"},"&[aria-current=\"page\"]":{"borderColor":identityColors.mint,"backgroundColor":"rgba(255, 255, 255, 0.1)","color":"#fff"}}}
+              sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderBottomWidth":"2px","borderStyle":"solid","borderColor":"transparent","px":2,"py":1,"fontWeight":500,"color":identityColors.border,"transition":"color 150ms, background-color 150ms, border-color 150ms","&:hover":{"backgroundColor":identityColors.onDarkHover,"color":identityColors.paper},"&[aria-current=\"page\"]":{"borderColor":identityColors.mint,"backgroundColor":identityColors.onDarkHover,"color":identityColors.paper}}}
               href={`/realms/${realm}/console/admin`}
             >
-              Administration
-            </Box>
+              {tx("Administration")}</Box>
           </Box>
           <Box component="div" sx={{"display":"flex","alignItems":"center","gap":1.5}}>
             <Box component="p" sx={{"display":"none","fontSize":"0.875rem","color":identityColors.border,"@media (min-width:900px)":{"display":"block"}}} aria-live="polite">
-              {account ? `Signed in as ${account.username}` : ""}
+              {account ? `Signed in as ${account.username}` : tx("")}
             </Box>
             <form method="post" action={`/browser/logout?return_to=${encodeURIComponent(here)}`}>
               <Button type="submit" variant="text">
-                Sign out
-              </Button>
+                {tx("Sign out")}</Button>
             </form>
           </Box>
         </Box>
       </Box>
 
-      <Box component="section" sx={{"backgroundImage":identityColors.brandGradient,"backgroundColor":identityColors.forest,"color":"#fff"}}>
+      <Box component="section" sx={{"backgroundImage":identityColors.brandGradient,"backgroundColor":identityColors.forest,"color":identityColors.paper}}>
         <Box component="div" sx={{"mx":"auto","maxWidth":"80rem","px":2,"py":4,"@media (min-width:600px)":{"px":3,"py":6},"@media (min-width:1200px)":{"px":5}}}>
           <Box component="p" sx={{"fontSize":"0.75rem","fontWeight":600,"textTransform":"uppercase","letterSpacing":"0.16em","color":identityColors.mint}}>
-            {kind === "admin" ? "Organization workspace" : "Personal workspace"}
+            {kind === "admin" ? tx("Organization workspace") : tx("Personal workspace")}
           </Box>
           <Box component="h1" sx={{"mt":1.5,"fontSize":"1.875rem","fontWeight":700,"letterSpacing":"-.025em","@media (min-width:600px)":{"fontSize":"3rem"}}}>
-            {kind === "admin" ? "Organization administration" : "Your account"}
+            {kind === "admin" ? tx("Organization administration") : tx("Your account")}
           </Box>
           <Box component="p" sx={{"mt":1.5,"maxWidth":"48rem","fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.border}}>
             {kind === "admin"
-              ? "Find people, review access, and manage users within your organization."
-              : "Manage your profile, sign-in methods, and active sessions."}
+              ? tx("Find people, review access, and manage users within your organization.")
+              : tx("Manage your profile, sign-in methods, and active sessions.")}
           </Box>
-          <Box component="nav" aria-label="Mobile console navigation" sx={{"mt":2.5,"display":"flex","flexWrap":"wrap","gap":1,"@media (min-width:600px)":{"display":"none"}}}>
-            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":"rgba(255, 255, 255, 0.3)","px":1.5,"fontSize":"0.875rem"}} href={`/dashboard?realm=${realm}`}>Workspace dashboard</Box>
-            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":"rgba(255, 255, 255, 0.3)","px":1.5,"fontSize":"0.875rem"}} href={`/realms/${realm}/console/account`} aria-current={kind === "account" ? "page" : undefined}>Your account</Box>
-            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":"rgba(255, 255, 255, 0.3)","px":1.5,"fontSize":"0.875rem"}} href={`/realms/${realm}/console/admin`} aria-current={kind === "admin" ? "page" : undefined}>Administration</Box>
+          <Box component="nav" aria-label={tx("Mobile console navigation")} sx={{"mt":2.5,"display":"flex","flexWrap":"wrap","gap":1,"@media (min-width:600px)":{"display":"none"}}}>
+            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.onDarkBorder,"px":1.5,"fontSize":"0.875rem"}} href={`/dashboard?realm=${realm}`}>{tx("Workspace dashboard")}</Box>
+            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.onDarkBorder,"px":1.5,"fontSize":"0.875rem"}} href={`/realms/${realm}/console/account`} aria-current={kind === "account" ? "page" : undefined}>{tx("Your account")}</Box>
+            <Box component="a" sx={{"display":"inline-flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.onDarkBorder,"px":1.5,"fontSize":"0.875rem"}} href={`/realms/${realm}/console/admin`} aria-current={kind === "admin" ? "page" : undefined}>{tx("Administration")}</Box>
           </Box>
         </Box>
       </Box>
       <Box component="main" sx={{"mx":"auto","maxWidth":"80rem","px":2,"pb":8,"pt":3,"@media (min-width:600px)":{"px":3},"@media (min-width:1200px)":{"px":5}}}>
         <StateMessage error={error} status={status} />
         {loading ? (
-          <Box component="p" sx={{"mt":4,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":3,"color":identityColors.muted}} role="status">
-            Loading your workspace…
-          </Box>
+          <Box component="p" sx={{"mt":4,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":3,"color":identityColors.muted}} role="status">
+            {tx("Loading your workspace…")}</Box>
         ) : account ? (
           kind === "admin" ? (
             <AdminConsole realm={realm} run={run} />
@@ -308,7 +325,7 @@ export function ConsoleApp({ realm, kind }: { realm: string; kind: ConsoleKind }
             <AccountConsole account={account} realm={realm} run={run} />
           )
         ) : !error ? (
-          <Box component="p" sx={{"mt":4,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":3,"color":identityColors.muted}}>Your workspace is unavailable.</Box>
+          <Box component="p" sx={{"mt":4,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":3,"color":identityColors.muted}}>{tx("Your workspace is unavailable.")}</Box>
         ) : null}
       </Box>
     </Box>
@@ -324,6 +341,8 @@ function AccountConsole({
   realm: string;
   run: (action: () => Promise<unknown>, success: string, refresh?: boolean) => Promise<void>;
 }) {
+  const tx = useText();
+
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsError, setSessionsError] = useState("");
   const [passwordError, setPasswordError] = useState("");
@@ -338,6 +357,7 @@ function AccountConsole({
   }, [realm]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- existing fetch-on-mount loader; tracked for migration to a data-fetching hook.
     void loadSessions();
   }, [loadSessions]);
 
@@ -378,7 +398,7 @@ function AccountConsole({
 
   return (
     <Box component="div" sx={{"display":"grid","gap":3,"@media (min-width:1200px)":{"gridTemplateColumns":"220px minmax(0,1fr)"}}}>
-      <Box component="nav" aria-label="Account settings" sx={{"height":"fit-content","borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":1.5,"@media (min-width:1200px)":{"position":"sticky","top":12}}}>
+      <Box component="nav" aria-label={tx("Account settings")} sx={{"height":"fit-content","borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":1.5,"@media (min-width:1200px)":{"position":"sticky","top":12}}}>
         <Box component="ul" sx={{"display":"grid","gridTemplateColumns":"repeat(2, minmax(0, 1fr))","gap":0.5,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(3, minmax(0, 1fr))"},"@media (min-width:1200px)":{"gridTemplateColumns":"repeat(1, minmax(0, 1fr))"}}}>
           {[
             ["profile", "Profile"],
@@ -390,7 +410,7 @@ function AccountConsole({
           ].map(([id, label]) => (
             <li key={id}>
               <Box component="a" sx={{"display":"flex","minHeight":5.5,"alignItems":"center","borderRadius":"8px","px":1.5,"fontSize":"0.875rem","fontWeight":500,"color":identityColors.muted,"&:hover":{"backgroundColor":identityColors.background,"color":identityColors.ink}}} href={`#${id}`}>
-                {label}
+                {tx(label)}
               </Box>
             </li>
           ))}
@@ -398,53 +418,51 @@ function AccountConsole({
       </Box>
 
       <Box component="div" sx={{"display":"grid","minWidth":0,"gap":2.5}}>
-        <Section id="profile" title="Profile">
+        <Section id="profile" title={tx("Profile")}>
           <Box component="form" sx={{"display":"grid","gap":2,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"}}} onSubmit={submitProfile}>
-            <Field label="Username" name="username" value={account.username} readOnly />
-            <Field label="Email" name="email" type="email" value={account.email} maxLength={254} autoComplete="email" />
+            <Field label={tx("Username")} name="username" value={account.username} readOnly />
+            <Field label={tx("Email")} name="email" type="email" value={account.email} maxLength={254} autoComplete="email" />
             {account.email ? (
               <Box component="p" sx={{"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"},"fontSize":"0.875rem","color":identityColors.muted}}>
-                Email status:{" "}
+                {tx("Email status:")}{tx(" ")}
                 <Box component="span" sx={account.email_verified ? {"fontWeight":600,"color":identityColors.primaryDark} : {"fontWeight":600,"color":identityColors.warning}}>
-                  {account.email_verified ? "Verified" : "Not verified"}
+                  {account.email_verified ? tx("Verified") : tx("Not verified")}
                 </Box>
               </Box>
             ) : null}
-            <Field label="First name" name="first_name" value={account.first_name} maxLength={100} autoComplete="given-name" />
-            <Field label="Last name" name="last_name" value={account.last_name} maxLength={100} autoComplete="family-name" />
+            <Field label={tx("First name")} name="first_name" value={account.first_name} maxLength={100} autoComplete="given-name" />
+            <Field label={tx("Last name")} name="last_name" value={account.last_name} maxLength={100} autoComplete="family-name" />
             <Box component="div" sx={{"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"}}}>
-              <PrimaryButton>Save profile</PrimaryButton>
+              <PrimaryButton>{tx("Save profile")}</PrimaryButton>
             </Box>
           </Box>
         </Section>
 
-        <Section id="password" title="Password">
+        <Section id="password" title={tx("Password")}>
           {account.directory_managed ? (
             <Box component="p" sx={{"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.primaryLight,"p":2,"fontSize":"0.875rem","lineHeight":"1.5rem","color":identityColors.ink}}>
-              Your password is managed by your organization&apos;s directory.
-            </Box>
+              {tx("Your password is managed by your organization&apos;s directory.")}</Box>
           ) : (
             <Box component="form" sx={{"display":"grid","gap":2,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"}}} onSubmit={submitPassword}>
               {account.has_password ? (
-                <Field label="Current password" name="current_password" type="password" required autoComplete="current-password" />
+                <Field label={tx("Current password")} name="current_password" type="password" required autoComplete="current-password" />
               ) : (
                 <Box component="p" sx={{"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"},"fontSize":"0.875rem","lineHeight":"1.5rem","color":identityColors.muted}}>
-                  You sign in through another provider. You can also set a local password.
-                </Box>
+                  {tx("You sign in through another provider. You can also set a local password.")}</Box>
               )}
-              <Field label="New password" name="new_password" type="password" required minLength={12} maxLength={1024} autoComplete="new-password" />
-              <Field label="Confirm new password" name="confirm_password" type="password" required minLength={12} maxLength={1024} autoComplete="new-password" />
+              <Field label={tx("New password")} name="new_password" type="password" required minLength={12} maxLength={1024} autoComplete="new-password" />
+              <Field label={tx("Confirm new password")} name="confirm_password" type="password" required minLength={12} maxLength={1024} autoComplete="new-password" />
               {passwordError ? (
                 <Box component="p" sx={{"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"},"fontSize":"0.875rem","color":identityColors.error}} role="alert">{passwordError}</Box>
               ) : null}
               <Box component="div" sx={{"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"}}}>
-                <PrimaryButton>{account.has_password ? "Change password" : "Set password"}</PrimaryButton>
+                <PrimaryButton>{account.has_password ? tx("Change password") : tx("Set password")}</PrimaryButton>
               </Box>
             </Box>
           )}
         </Section>
 
-        <Section id="two-factor" title="Two-factor authentication">
+        <Section id="two-factor" title={tx("Two-factor authentication")}>
           {account.totp ? (
             <Box component="p" sx={{"display":"flex","alignItems":"flex-start","gap":1.5,"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>
               <Box component="span" sx={{"mt":0.5,"display":"inline-flex","width":2.5,"height":2.5,"flexShrink":0,"alignItems":"center","justifyContent":"center","borderRadius":"9999px","backgroundColor":identityColors.primaryLight,"color":identityColors.primaryDark}} aria-hidden="true">
@@ -452,13 +470,18 @@ function AccountConsole({
                   <path d="m3 8 3.2 3.2L13 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                 </Box>
               </Box>
-              An authenticator app protects your sign-in.
-            </Box>
+              {tx("An authenticator app protects your sign-in.")}</Box>
+          ) : null}
+          {account.totp ? (
+            <RecoveryCodes
+              remaining={account.recovery_codes_remaining}
+              generate={() => api<{ codes: string[] }>(realm, "/account-api/recovery-codes", "POST")}
+              onGenerated={() => run(async () => undefined, "Recovery codes created.")}
+            />
           ) : (
             <Box component="div" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":2}}}>
               <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>
-                Add an authenticator app so a password alone cannot open your account.
-              </Box>
+                {tx("Add an authenticator app so a password alone cannot open your account.")}</Box>
               <SecondaryButton
                 onClick={() =>
                   void run(
@@ -468,31 +491,38 @@ function AccountConsole({
                   )
                 }
               >
-                Set up authenticator
-              </SecondaryButton>
+                {tx("Set up authenticator")}</SecondaryButton>
             </Box>
           )}
+          <EmailCodes
+            enabled={account.email_mfa}
+            email={account.email}
+            emailVerified={account.email_verified}
+            turnOn={() => api(realm, "/account-api/email-mfa", "POST")}
+            turnOff={() => api(realm, "/account-api/email-mfa", "DELETE")}
+            onChanged={(message) => run(async () => undefined, message)}
+          />
         </Section>
 
-        <Section id="passkeys" title="Passkeys">
+        <Section id="passkeys" title={tx("Passkeys")}>
           {account.passkeys.length === 0 ? (
-            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>You have no passkeys yet.</Box>
+            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>{tx("You have no passkeys yet.")}</Box>
           ) : (
             <Box component="div" sx={{"overflowX":"auto","borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border}}>
               <Box component="table" sx={{"width":"100%","minWidth":"560px","textAlign":"left","fontSize":"0.875rem"}}>
-                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>Registered passkeys</Box>
+                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>{tx("Registered passkeys")}</Box>
                 <Box component="thead" sx={{"backgroundColor":identityColors.background,"color":identityColors.muted}}>
                   <tr>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Added</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Last used</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Action</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Added")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Last used")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Action")}</Box>
                   </tr>
                 </Box>
                 <Box component="tbody" sx={{"& > :not(:first-of-type)":{"borderTop":`1px solid ${identityColors.border}`},"borderColor":identityColors.border}}>
                   {account.passkeys.map((passkey) => (
                     <tr key={passkey.id}>
-                      <Box component="td" sx={{"px":2,"py":1.5}}>{formatTime(passkey.created_at)}</Box>
-                      <Box component="td" sx={{"px":2,"py":1.5}}>{passkey.last_used_at ? formatTime(passkey.last_used_at) : "Never"}</Box>
+                      <Box component="td" sx={{"px":2,"py":1.5}}>{formatTime(passkey.created_at, tx.locale)}</Box>
+                      <Box component="td" sx={{"px":2,"py":1.5}}>{passkey.last_used_at ? formatTime(passkey.last_used_at, tx.locale) : tx("Never")}</Box>
                       <Box component="td" sx={{"px":2,"py":1.5}}>
                         <Button 
                           
@@ -504,8 +534,7 @@ function AccountConsole({
                           }
                           type="button"
                          variant="text">
-                          Remove
-                        </Button>
+                          {tx("Remove")}</Button>
                       </Box>
                     </tr>
                   ))}
@@ -514,31 +543,30 @@ function AccountConsole({
             </Box>
           )}
           <Box component="a" sx={{"mt":2,"display":"inline-flex","minHeight":5.5,"alignItems":"center","fontWeight":600,"color":identityColors.primary,"textUnderlineOffset":"4px","&:hover":{"textDecoration":"underline"}}} href="/browser/passkeys">
-            Add a passkey
-          </Box>
+            {tx("Add a passkey")}</Box>
         </Section>
 
-        <Section id="sessions" title="Signed-in sessions">
+        <Section id="sessions" title={tx("Signed-in sessions")}>
           {sessionsError ? <Box component="p" sx={{"mb":2,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{sessionsError}</Box> : null}
           {sessions.length ? (
             <Box component="div" sx={{"overflowX":"auto","borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border}}>
               <Box component="table" sx={{"width":"100%","minWidth":"560px","textAlign":"left","fontSize":"0.875rem"}}>
-                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>Active browser sessions</Box>
+                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>{tx("Active browser sessions")}</Box>
                 <Box component="thead" sx={{"backgroundColor":identityColors.background,"color":identityColors.muted}}>
                   <tr>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Started</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Expires</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Action</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Started")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Expires")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Action")}</Box>
                   </tr>
                 </Box>
                 <Box component="tbody" sx={{"& > :not(:first-of-type)":{"borderTop":`1px solid ${identityColors.border}`},"borderColor":identityColors.border}}>
                   {sessions.map((session) => (
                     <tr key={session.id}>
                       <Box component="td" sx={{"px":2,"py":1.5}}>
-                        {formatTime(session.created_at)}
-                        {session.current ? <Box component="span" sx={{"ml":1,"borderRadius":"9999px","backgroundColor":identityColors.primaryLight,"px":1.25,"py":0.5,"fontSize":"0.75rem","fontWeight":600,"color":identityColors.primaryDark}}>This browser</Box> : null}
+                        {formatTime(session.created_at, tx.locale)}
+                        {session.current ? <Box component="span" sx={{"ml":1,"borderRadius":"9999px","backgroundColor":identityColors.primaryLight,"px":1.25,"py":0.5,"fontSize":"0.75rem","fontWeight":600,"color":identityColors.primaryDark}}>{tx("This browser")}</Box> : null}
                       </Box>
-                      <Box component="td" sx={{"px":2,"py":1.5}}>{formatTime(session.expires_at)}</Box>
+                      <Box component="td" sx={{"px":2,"py":1.5}}>{formatTime(session.expires_at, tx.locale)}</Box>
                       <Box component="td" sx={{"px":2,"py":1.5}}>
                         <Button 
                           
@@ -546,13 +574,12 @@ function AccountConsole({
                             void run(async () => {
                               await api(realm, `/account-api/sessions/${session.id}`, "DELETE");
                               await loadSessions();
-                              if (session.current) window.location.assign("/");
+                              if (session.current) window.location.assign(landingUrl());
                             }, "Session signed out.", false)
                           }
                           type="button"
                          variant="text">
-                          Sign out
-                        </Button>
+                          {tx("Sign out")}</Button>
                       </Box>
                     </tr>
                   ))}
@@ -560,11 +587,11 @@ function AccountConsole({
               </Box>
             </Box>
           ) : (
-            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>No active sessions were returned.</Box>
+            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>{tx("No active sessions were returned.")}</Box>
           )}
         </Section>
 
-        <Section id="linked" title="Linked accounts">
+        <Section id="linked" title={tx("Linked accounts")}>
           {account.linked_accounts.length ? (
             <Box component="ul" sx={{"& > :not(:first-of-type)":{"borderTop":`1px solid ${identityColors.border}`},"borderColor":identityColors.border}}>
               {account.linked_accounts.map((linked) => (
@@ -572,7 +599,7 @@ function AccountConsole({
                   <div>
                     <Box component="p" sx={{"fontWeight":600,"color":identityColors.ink}}>{linked.display_name}</Box>
                     <Box component="p" sx={{"mt":0.5,"fontSize":"0.875rem","color":identityColors.muted}}>
-                      {linked.protocol.toUpperCase()} · linked {formatTime(linked.linked_at)}
+                      {linked.protocol.toUpperCase()} {tx("· linked ")}{formatTime(linked.linked_at, tx.locale)}
                     </Box>
                   </div>
                   <Button 
@@ -590,13 +617,12 @@ function AccountConsole({
                     }
                     type="button"
                    variant="text">
-                    Unlink
-                  </Button>
+                    {tx("Unlink")}</Button>
                 </Box>
               ))}
             </Box>
           ) : (
-            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>No external accounts are linked to this one.</Box>
+            <Box component="p" sx={{"fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>{tx("No external accounts are linked to this one.")}</Box>
           )}
         </Section>
       </Box>
@@ -646,6 +672,8 @@ function AdminConsole({
   realm: string;
   run: (action: () => Promise<unknown>, success: string, refresh?: boolean) => Promise<void>;
 }) {
+  const tx = useText();
+
   const [scopes, setScopes] = useState<Scope[]>([]);
   const [scope, setScope] = useState<Scope | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -810,28 +838,26 @@ function AdminConsole({
 
   if (!scopes.length && !error) {
     return (
-      <Box component="div" sx={{"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":3.5}}>
-        <Box component="h2" sx={{"fontSize":"1.25rem","fontWeight":600,"color":identityColors.ink}}>Nothing to administer</Box>
+      <Box component="div" sx={{"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":3.5}}>
+        <Box component="h2" sx={{"fontSize":"1.25rem","fontWeight":600,"color":identityColors.ink}}>{tx("Nothing to administer")}</Box>
         <Box component="p" sx={{"mt":1.5,"maxWidth":"42rem","fontSize":"1rem","lineHeight":"1.75rem","color":identityColors.muted}}>
-          You do not hold an administrative role in any organization in this workspace. An administrator
-          of your organization can grant you one.
-        </Box>
+          {tx("You do not hold an administrative role in any organization in this workspace. An administrator of your organization can grant you one.")}</Box>
       </Box>
     );
   }
 
   return (
     <Box component="div" sx={{"display":"grid","gap":2.5,"@media (min-width:1536px)":{"gridTemplateColumns":"300px minmax(0,1fr)"}}}>
-      <Box component="nav" aria-label="Organizations" sx={{"height":"fit-content","borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":2.5}}>
+      <Box component="nav" aria-label={tx("Organizations")} sx={{"height":"fit-content","borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":2.5}}>
         {scopes.length > 1 ? (
-          <TextField select label="Administrative role at" fullWidth sx={{ mb: 2.5 }} onChange={(event) => {
+          <TextField select label={tx("Administrative role at")} fullWidth sx={{ mb: 2.5 }} onChange={(event) => {
             const nextScope = scopes.find((item) => item.organization_id === event.target.value);
             if (nextScope) void loadScope(nextScope);
           }} value={scope?.organization_id ?? ""}>
             {scopes.map((item) => <MenuItem key={item.organization_id} value={item.organization_id}>{item.name}</MenuItem>)}
           </TextField>
         ) : null}
-        <Box component="h2" sx={{"fontSize":"1.125rem","fontWeight":600,"color":identityColors.ink}}>Organizations</Box>
+        <Box component="h2" sx={{"fontSize":"1.125rem","fontWeight":600,"color":identityColors.ink}}>{tx("Organizations")}</Box>
         <Box component="ul" sx={{"mt":1.5,"& > :not([hidden]) ~ :not([hidden])":{"marginTop":0.5}}}>
           {tree.map((node) => (
             <li key={node.id}>
@@ -840,32 +866,31 @@ function AdminConsole({
                  sx={{ "display":"flex", "width":"100%" }}
                 onClick={() => void selectOrganization(node.id)}
                 style={{ paddingInlineStart: `${16 + Math.min(Math.max(node.depth, 0), 12) * 12}px` }}
-                title={`Organization level ${node.depth + 1}`}
+                title={tx(`Organization level ${node.depth + 1}`)}
                 type="button"
                variant="text">
                 <Box component="span" sx={{"mr":1,"width":0.75,"height":0.75,"flexShrink":0,"borderRadius":"9999px","backgroundColor":identityColors.muted}} aria-hidden="true" />
                 <Box component="span" sx={{"overflow":"hidden","textOverflow":"ellipsis","whiteSpace":"nowrap"}}>{node.name}</Box>
-                <Box component="span" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>, level {node.depth + 1}</Box>
+                <Box component="span" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>{tx(", level ")}{node.depth + 1}</Box>
               </Button>
             </li>
           ))}
         </Box>
       </Box>
 
-      <Box component="section" sx={{"minWidth":0,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":2.5,"@media (min-width:600px)":{"p":3.5}}} aria-labelledby="people-title">
+      <Box component="section" sx={{"minWidth":0,"borderRadius":"16px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":2.5,"@media (min-width:600px)":{"p":3.5}}} aria-labelledby="people-title">
         <Box component="div" sx={{"display":"flex","flexDirection":"column","justifyContent":"space-between","gap":2,"@media (min-width:600px)":{"flexDirection":"row","alignItems":"flex-end"}}}>
           <div>
-            <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":500,"color":identityColors.muted}}>Organization</Box>
+            <Box component="p" sx={{"fontSize":"0.875rem","fontWeight":500,"color":identityColors.muted}}>{tx("Organization")}</Box>
             <Box component="h2" sx={{"mt":0.5,"fontSize":"1.25rem","fontWeight":600,"color":identityColors.ink}} id="people-title">
-              People in {selectedOrg?.name ?? scope?.name ?? "your organization"}
+              {tx("People in ")}{selectedOrg?.name ?? scope?.name ?? "your organization"}
             </Box>
           </div>
           <Box component="form" sx={{"display":"flex","width":"100%","gap":1,"@media (min-width:600px)":{"maxWidth":"28rem"}}} role="search" onSubmit={submitSearch}>
-            <TextField id="user-search" label="Find a user" size="small" type="search" sx={{ minWidth: 0, flex: "1 1 0%" }}
+            <TextField id="user-search" label={tx("Find a user")} size="small" type="search" sx={{ minWidth: 0, flex: "1 1 0%" }}
               slotProps={{ htmlInput: { maxLength: 200 } }} onChange={(event) => setSearch(event.target.value)} value={search} />
             <Button   type="submit" variant="text">
-              Search
-            </Button>
+              {tx("Search")}</Button>
           </Box>
         </Box>
 
@@ -873,47 +898,46 @@ function AdminConsole({
           <Box component="form" sx={{"mt":3,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.background,"p":2,"@media (min-width:600px)":{"p":2.5}}} onSubmit={inviteUser}>
             <Box component="div" sx={{"display":"flex","flexDirection":"column","justifyContent":"space-between","gap":1,"@media (min-width:600px)":{"flexDirection":"row","alignItems":"flex-start"}}}>
               <div>
-                <Box component="h3" sx={{"fontWeight":600,"color":identityColors.ink}}>Invite a user</Box>
+                <Box component="h3" sx={{"fontWeight":600,"color":identityColors.ink}}>{tx("Invite a user")}</Box>
                 <Box component="p" sx={{"mt":0.5,"maxWidth":"42rem","fontSize":"0.875rem","lineHeight":"1.5rem","color":identityColors.muted}}>
-                  The account joins this organization. The user must verify this email before they can sign in.
-                </Box>
+                  {tx("The account joins this organization. The user must verify this email before they can sign in.")}</Box>
               </div>
             </Box>
             <Box component="div" sx={{"mt":2,"display":"grid","gap":2,"@media (min-width:1200px)":{"gridTemplateColumns":"repeat(3, minmax(0, 1fr))"}}}>
-              <Field autoComplete="username" label="Username" maxLength={200} name="username" required />
-              <Field autoComplete="email" label="Email" maxLength={254} name="email" required type="email" />
-              <Field autoComplete="new-password" label="Temporary password" maxLength={1024} minLength={12} name="password" required type="password" />
+              <Field autoComplete="username" label={tx("Username")} maxLength={200} name="username" required />
+              <Field autoComplete="email" label={tx("Email")} maxLength={254} name="email" required type="email" />
+              <Field autoComplete="new-password" label={tx("Temporary password")} maxLength={1024} minLength={12} name="password" required type="password" />
             </Box>
-            <Box component="p" sx={{"mt":0.5,"fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>Use at least 12 characters; this workspace may require a longer password. Share the temporary password through an approved secure channel.</Box>
-            <Box component="div" sx={{"mt":2}}><PrimaryButton disabled={provisioning !== null}>{provisioning === "user" ? "Creating user…" : "Create and send verification"}</PrimaryButton></Box>
+            <Box component="p" sx={{"mt":0.5,"fontSize":"0.75rem","lineHeight":"1.25rem","color":identityColors.muted}}>{tx("Use at least 12 characters; this workspace may require a longer password. Share the temporary password through an approved secure channel.")}</Box>
+            <Box component="div" sx={{"mt":2}}><PrimaryButton disabled={provisioning !== null}>{provisioning === "user" ? tx("Creating user…") : tx("Create and send verification")}</PrimaryButton></Box>
           </Box>
         ) : null}
 
         {selectedOrg && scope?.permissions.some(permission => permission.permission === "admin:organizations:manage" && permission.subtree) ? (
           <Box component="details" key={selectedOrg.id} sx={{"mt":2,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"p":2}}>
-            <Box component="summary" sx={{"minHeight":5.5,"cursor":"pointer","py":1.5,"fontWeight":600}}>Manage organization</Box>
+            <Box component="summary" sx={{"minHeight":5.5,"cursor":"pointer","py":1.5,"fontWeight":600}}>{tx("Manage organization")}</Box>
             <Box component="div" sx={{"display":"grid","gap":2,"@media (min-width:900px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"}}}>
               <Box component="form" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1}}} onSubmit={event => void changeOrganization(event, "create")}>
-                <Field label="Child organization name" name="name" maxLength={200} required />
-                <PrimaryButton disabled={provisioning !== null}>Create child</PrimaryButton>
+                <Field label={tx("Child organization name")} name="name" maxLength={200} required />
+                <PrimaryButton disabled={provisioning !== null}>{tx("Create child")}</PrimaryButton>
               </Box>
               <Box component="form" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1}}} onSubmit={event => void changeOrganization(event, "rename")}>
-                <Field label="New organization name" name="name" maxLength={200} required />
-                <PrimaryButton disabled={provisioning !== null}>Rename organization</PrimaryButton>
+                <Field label={tx("New organization name")} name="name" maxLength={200} required />
+                <PrimaryButton disabled={provisioning !== null}>{tx("Rename organization")}</PrimaryButton>
               </Box>
               {selectedOrg.parent_id ? <>
                 <Box component="form" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1}}} onSubmit={event => void changeOrganization(event, "move")}>
-                  <TextField select name="parent_id" label="New parent organization" required defaultValue="">
-                    <MenuItem value="" disabled>Select a parent</MenuItem>
+                  <TextField select name="parent_id" label={tx("New parent organization")} required defaultValue="">
+                    <MenuItem value="" disabled>{tx("Select a parent")}</MenuItem>
                     {tree.filter(node => node.id !== selectedOrg.id && node.id !== selectedOrg.parent_id).map(node =>
-                      <MenuItem key={node.id} value={node.id}>{node.name} · Level {node.depth + 1}</MenuItem>)}
+                      <MenuItem key={node.id} value={node.id}>{node.name} {tx("· Level ")}{node.depth + 1}</MenuItem>)}
                   </TextField>
-                  <PrimaryButton disabled={provisioning !== null}>Move organization</PrimaryButton>
+                  <PrimaryButton disabled={provisioning !== null}>{tx("Move organization")}</PrimaryButton>
                 </Box>
                 <Box component="form" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":1}}} onSubmit={event => void changeOrganization(event, "delete")}>
-                  <Field label={`Enter ${selectedOrg.name} to delete`} name="confirm_name" maxLength={200} required />
-                  <Box component="p" sx={{"fontSize":"0.875rem","color":identityColors.muted}}>Only organizations without children, memberships, or role assignments can be deleted.</Box>
-                  <Button  type="submit" disabled={provisioning !== null}  variant="text">Delete organization</Button>
+                  <Field label={tx(`Enter ${selectedOrg.name} to delete`)} name="confirm_name" maxLength={200} required />
+                  <Box component="p" sx={{"fontSize":"0.875rem","color":identityColors.muted}}>{tx("Only organizations without children, memberships, or role assignments can be deleted.")}</Box>
+                  <Button  type="submit" disabled={provisioning !== null}  variant="text">{tx("Delete organization")}</Button>
                 </Box>
               </> : null}
             </Box>
@@ -921,23 +945,23 @@ function AdminConsole({
         ) : null}
 
         <Box component="div" sx={{"mt":2.5}}>
-          {error ? <Box component="p" sx={{"mb":2,"borderRadius":"8px","backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{error}</Box> : null}
-          {loading ? <Box component="p" sx={{"py":2.5,"fontSize":"0.875rem","color":identityColors.muted}} role="status">Loading users…</Box> : null}
+          {error ? <Box component="p" sx={{"mb":2,"borderRadius":"8px","backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{tx(error)}</Box> : null}
+          {loading ? <Box component="p" sx={{"py":2.5,"fontSize":"0.875rem","color":identityColors.muted}} role="status">{tx("Loading users…")}</Box> : null}
           {!loading && users.length === 0 ? (
             <Box component="p" sx={{"py":2.5,"fontSize":"0.875rem","color":identityColors.muted}}>
-              {query ? "No users match this search." : "No users belong to this organization yet."}
+              {query ? tx("No users match this search.") : tx("No users belong to this organization yet.")}
             </Box>
           ) : null}
           {users.length ? (
             <Box component="div" sx={{"overflowX":"auto","borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border}}>
               <Box component="table" sx={{"width":"100%","minWidth":"640px","textAlign":"left","fontSize":"0.875rem"}} id="users">
-                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>Users in the selected organization</Box>
+                <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>{tx("Users in the selected organization")}</Box>
                 <Box component="thead" sx={{"backgroundColor":identityColors.background,"color":identityColors.muted}}>
                   <tr>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>User</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Email</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Organizations</Box>
-                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Status</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("User")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Email")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Organizations")}</Box>
+                    <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Status")}</Box>
                   </tr>
                 </Box>
                 <Box component="tbody" sx={{"& > :not(:first-of-type)":{"borderTop":`1px solid ${identityColors.border}`},"borderColor":identityColors.border}}>
@@ -963,7 +987,7 @@ function AdminConsole({
                       </Box>
                       <Box component="td" sx={{"px":2,"py":1.5}}>
                         <Box component="span" sx={user.enabled ? {"borderRadius":"9999px","backgroundColor":identityColors.primaryLight,"px":1.25,"py":0.5,"fontSize":"0.75rem","fontWeight":600,"color":identityColors.primaryDark} : {"borderRadius":"9999px","backgroundColor":identityColors.errorLight,"px":1.25,"py":0.5,"fontSize":"0.75rem","fontWeight":600,"color":identityColors.error}}>
-                          {user.enabled ? "Active" : "Disabled"}
+                          {user.enabled ? tx("Active") : tx("Disabled")}
                         </Box>
                       </Box>
                     </Box>
@@ -976,7 +1000,7 @@ function AdminConsole({
 
         {selected ? (
           <UserDetailPanel
-            detail={selected}
+            detail={tx(selected)}
             organizationId={organizationId}
             realm={realm}
             roles={roles}
@@ -1004,6 +1028,8 @@ function UserDetailPanel({
   permissions: Set<string>;
   onChange: (message: string) => Promise<void>;
 }) {
+  const tx = useText();
+
   const [error, setError] = useState("");
   const [action, setAction] = useState("UPDATE_PASSWORD");
   const [roleId, setRoleId] = useState(roles[0]?.id ?? "");
@@ -1012,6 +1038,7 @@ function UserDetailPanel({
   const userPath = `/admin-api/orgs/${organizationId}/users/${detail.id}`;
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- existing fetch-on-mount loader; tracked for migration to a data-fetching hook.
     setRoleId(roles[0]?.id ?? "");
     setMembershipId(detail.memberships[0]?.organization_id ?? "");
   }, [detail.id, detail.memberships, roles]);
@@ -1049,13 +1076,13 @@ function UserDetailPanel({
   }
 
   return (
-    <Box component="div" sx={{"mt":3.5,"scrollMarginTop":6,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.background,"p":2.5,"@media (min-width:600px)":{"p":3}}} id="user-detail" tabIndex={-1} aria-label={`User ${detail.username}`}>
+    <Box component="div" sx={{"mt":3.5,"scrollMarginTop":6,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.background,"p":2.5,"@media (min-width:600px)":{"p":3}}} id="user-detail" tabIndex={-1} aria-label={tx(`User ${detail.username}`)}>
       <Box component="div" sx={{"display":"flex","flexDirection":"column","justifyContent":"space-between","gap":2,"@media (min-width:600px)":{"flexDirection":"row","alignItems":"flex-start"}}}>
         <div>
           <Box component="h3" sx={{"fontSize":"1.25rem","fontWeight":600,"color":identityColors.ink}}>
             {detail.username}
             <Box component="span" sx={detail.enabled ? {"ml":1,"borderRadius":"9999px","backgroundColor":identityColors.primaryLight,"px":1.25,"py":0.5,"verticalAlign":"middle","fontSize":"0.75rem","fontWeight":600,"color":identityColors.primaryDark} : {"ml":1,"borderRadius":"9999px","backgroundColor":identityColors.errorLight,"px":1.25,"py":0.5,"verticalAlign":"middle","fontSize":"0.75rem","fontWeight":600,"color":identityColors.error}}>
-              {detail.enabled ? "Active" : "Disabled"}
+              {detail.enabled ? tx("Active") : tx("Disabled")}
             </Box>
           </Box>
           <Box component="p" sx={{"mt":0.5,"fontSize":"0.875rem","color":identityColors.muted}}>{fullName(detail) || "No profile name"}</Box>
@@ -1072,7 +1099,7 @@ function UserDetailPanel({
               }
               type="button"
              variant="text">
-              {detail.enabled ? "Disable user" : "Enable user"}
+              {detail.enabled ? tx("Disable user") : tx("Enable user")}
             </Button>
           ) : null}
           {permissions.has("admin:sessions:manage") ? (
@@ -1086,8 +1113,7 @@ function UserDetailPanel({
               }
               type="button"
              variant="text">
-              Sign out everywhere
-            </Button>
+              {tx("Sign out everywhere")}</Button>
           ) : null}
           {permissions.has("admin:users:manage") && detail.email && !detail.email_verified ? (
             <Button 
@@ -1100,35 +1126,33 @@ function UserDetailPanel({
               }
               type="button"
              variant="text">
-              Resend verification
-            </Button>
+              {tx("Resend verification")}</Button>
           ) : null}
         </Box>
       </Box>
 
       <Box component="dl" sx={{"mt":3,"display":"grid","columnGap":4,"rowGap":2,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"}}}>
-        <Detail label="Email">{detail.email ? `${detail.email} (${detail.email_verified ? "verified" : "not verified"})` : "—"}</Detail>
-        <Detail label="Authenticator">{detail.totp ? "Set up" : "Not set up"}</Detail>
-        <Detail label="Active sessions">{detail.active_sessions}</Detail>
-        <Detail label="Pending actions">
+        <Detail label={tx("Email")}>{detail.email ? `${detail.email} (${detail.email_verified ? "verified" : "not verified"})` : tx("—")}</Detail>
+        <Detail label={tx("Authenticator")}>{detail.totp ? tx("Set up") : tx("Not set up")}</Detail>
+        <Detail label={tx("Active sessions")}>{detail.active_sessions}</Detail>
+        <Detail label={tx("Pending actions")}>
           {detail.required_actions.length
             ? detail.required_actions.map((item) => ACTION_LABELS[item] ?? item).join(", ")
-            : "None"}
+            : tx("None")}
         </Detail>
-        <Detail label="Member of">{detail.memberships.map((member) => member.name).join(", ") || "—"}</Detail>
-        <Detail label="Linked providers">{detail.linked_providers.join(", ") || "—"}</Detail>
+        <Detail label={tx("Member of")}>{detail.memberships.map((member) => member.name).join(", ") || "—"}</Detail>
+        <Detail label={tx("Linked providers")}>{detail.linked_providers.join(", ") || "—"}</Detail>
       </Box>
 
-      {error ? <Box component="p" sx={{"mt":2.5,"borderRadius":"8px","backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{error}</Box> : null}
+      {error ? <Box component="p" sx={{"mt":2.5,"borderRadius":"8px","backgroundColor":identityColors.errorLight,"px":2,"py":1.5,"fontSize":"0.875rem","color":identityColors.error}} role="alert">{tx(error)}</Box> : null}
 
       {permissions.has("admin:users:manage") ? (
         <Box component="form" sx={{"mt":3,"display":"flex","flexDirection":"column","gap":1.5,"borderTopWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"pt":2.5,"@media (min-width:600px)":{"flexDirection":"row","alignItems":"flex-end"}}} onSubmit={addRequiredAction}>
-          <TextField select label="Ask the user to" sx={{ flex: "1 1 0%" }} onChange={(event) => setAction(event.target.value)} value={action}>
-            {Object.entries(ACTION_LABELS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+          <TextField select label={tx("Ask the user to")} sx={{ flex: "1 1 0%" }} onChange={(event) => setAction(event.target.value)} value={action}>
+            {Object.entries(ACTION_LABELS).map(([value, label]) => <MenuItem key={value} value={value}>{tx(label)}</MenuItem>)}
           </TextField>
           <Button   type="submit" variant="text">
-            Add required action
-          </Button>
+            {tx("Add required action")}</Button>
         </Box>
       ) : null}
 
@@ -1147,28 +1171,28 @@ function UserDetailPanel({
             setError(reason instanceof Error ? reason.message : "Membership transfer failed.");
           }
         }}>
-          <TextField select label="Transfer membership to" name="destination_organization_id" required defaultValue="">
-            <MenuItem value="" disabled>Select destination</MenuItem>
+          <TextField select label={tx("Transfer membership to")} name="destination_organization_id" required defaultValue="">
+            <MenuItem value="" disabled>{tx("Select destination")}</MenuItem>
             {detail.memberships.filter(item => item.organization_id !== organizationId).map(item =>
               <MenuItem key={item.organization_id} value={item.organization_id}>{item.name}</MenuItem>)}
           </TextField>
-          <Box component="div" sx={{"display":"flex","alignItems":"flex-end"}}><PrimaryButton disabled={detail.memberships.length < 2}>Transfer membership</PrimaryButton></Box>
-          <Box component="p" sx={{"fontSize":"0.875rem","color":identityColors.muted,"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"}}}>Transfers this membership only. Other memberships and role assignments stay in place.</Box>
+          <Box component="div" sx={{"display":"flex","alignItems":"flex-end"}}><PrimaryButton disabled={detail.memberships.length < 2}>{tx("Transfer membership")}</PrimaryButton></Box>
+          <Box component="p" sx={{"fontSize":"0.875rem","color":identityColors.muted,"@media (min-width:600px)":{"gridColumn":"span 2 / span 2"}}}>{tx("Transfers this membership only. Other memberships and role assignments stay in place.")}</Box>
         </Box>
       ) : null}
 
       <Box component="div" sx={{"mt":3,"borderTopWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"pt":2.5}}>
-        <Box component="h4" sx={{"fontSize":"1rem","fontWeight":600,"color":identityColors.ink}}>Roles</Box>
+        <Box component="h4" sx={{"fontSize":"1rem","fontWeight":600,"color":identityColors.ink}}>{tx("Roles")}</Box>
         {detail.assignments.length ? (
-          <Box component="div" sx={{"mt":1.5,"overflowX":"auto","borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff"}}>
+          <Box component="div" sx={{"mt":1.5,"overflowX":"auto","borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper}}>
             <Box component="table" sx={{"width":"100%","minWidth":"480px","textAlign":"left","fontSize":"0.875rem"}} id="assignments">
-              <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>Direct role assignments</Box>
+              <Box component="caption" sx={{"position":"absolute","width":"1px","height":"1px","p":0,"m":"-1px","overflow":"hidden","clip":"rect(0, 0, 0, 0)","whiteSpace":"nowrap","border":0}}>{tx("Direct role assignments")}</Box>
               <Box component="thead" sx={{"backgroundColor":identityColors.background,"color":identityColors.muted}}>
                 <tr>
-                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Role</Box>
-                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Organization</Box>
-                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Applies to</Box>
-                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>Action</Box>
+                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Role")}</Box>
+                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Organization")}</Box>
+                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Applies to")}</Box>
+                  <Box component="th" sx={{"px":2,"py":1.5,"fontWeight":600}}>{tx("Action")}</Box>
                 </tr>
               </Box>
               <Box component="tbody" sx={{"& > :not(:first-of-type)":{"borderTop":`1px solid ${identityColors.border}`},"borderColor":identityColors.border}}>
@@ -1176,7 +1200,7 @@ function UserDetailPanel({
                   <tr key={assignment.id}>
                     <Box component="td" sx={{"px":2,"py":1.5}}>{assignment.role}</Box>
                     <Box component="td" sx={{"px":2,"py":1.5}}>{assignment.organization}</Box>
-                    <Box component="td" sx={{"px":2,"py":1.5}}>{assignment.scope === "subtree" ? "This organization and descendants" : "This organization only"}</Box>
+                    <Box component="td" sx={{"px":2,"py":1.5}}>{assignment.scope === "subtree" ? tx("This organization and descendants") : tx("This organization only")}</Box>
                     <Box component="td" sx={{"px":2,"py":1.5}}>
                       {permissions.has("admin:roles:assign") ? (
                         <Button 
@@ -1189,8 +1213,7 @@ function UserDetailPanel({
                           }
                           type="button"
                          variant="text">
-                          Revoke
-                        </Button>
+                          {tx("Revoke")}</Button>
                       ) : null}
                     </Box>
                   </tr>
@@ -1199,23 +1222,23 @@ function UserDetailPanel({
             </Box>
           </Box>
         ) : (
-          <Box component="p" sx={{"mt":1.5,"fontSize":"0.875rem","color":identityColors.muted}}>No roles granted directly within your reach.</Box>
+          <Box component="p" sx={{"mt":1.5,"fontSize":"0.875rem","color":identityColors.muted}}>{tx("No roles granted directly within your reach.")}</Box>
         )}
 
         {permissions.has("admin:roles:assign") && roles.length && detail.memberships.length ? (
-          <Box component="form" sx={{"mt":2,"display":"grid","gap":1.5,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":"#fff","p":2,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"},"@media (min-width:1536px)":{"gridTemplateColumns":"repeat(4, minmax(0, 1fr))"}}} onSubmit={grantRole}>
-            <TextField select label="Role" onChange={(event) => setRoleId(event.target.value)} value={roleId}>
+          <Box component="form" sx={{"mt":2,"display":"grid","gap":1.5,"borderRadius":"12px","borderWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"backgroundColor":identityColors.paper,"p":2,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(2, minmax(0, 1fr))"},"@media (min-width:1536px)":{"gridTemplateColumns":"repeat(4, minmax(0, 1fr))"}}} onSubmit={grantRole}>
+            <TextField select label={tx("Role")} onChange={(event) => setRoleId(event.target.value)} value={roleId}>
               {roles.map((role) => <MenuItem key={role.id} value={role.id}>{role.name}</MenuItem>)}
             </TextField>
-            <TextField select label="In" onChange={(event) => setMembershipId(event.target.value)} value={membershipId}>
+            <TextField select label={tx("In")} onChange={(event) => setMembershipId(event.target.value)} value={membershipId}>
               {detail.memberships.map((membership) => <MenuItem key={membership.organization_id} value={membership.organization_id}>{membership.name}</MenuItem>)}
             </TextField>
-            <TextField select label="Applies to" onChange={(event) => setAssignmentScope(event.target.value)} value={assignmentScope}>
-              <MenuItem value="local">This organization only</MenuItem>
-              <MenuItem value="subtree">This organization and descendants</MenuItem>
+            <TextField select label={tx("Applies to")} onChange={(event) => setAssignmentScope(event.target.value)} value={assignmentScope}>
+              <MenuItem value="local">{tx("This organization only")}</MenuItem>
+              <MenuItem value="subtree">{tx("This organization and descendants")}</MenuItem>
             </TextField>
             <Box component="div" sx={{"display":"flex","alignItems":"flex-end"}}>
-              <PrimaryButton>Grant role</PrimaryButton>
+              <PrimaryButton>{tx("Grant role")}</PrimaryButton>
             </Box>
           </Box>
         ) : null}
@@ -1225,9 +1248,11 @@ function UserDetailPanel({
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
+  const tx = useText();
+
   return (
     <div>
-      <Box component="dt" sx={{"fontSize":"0.75rem","fontWeight":600,"textTransform":"uppercase","letterSpacing":".025em","color":identityColors.muted}}>{label}</Box>
+      <Box component="dt" sx={{"fontSize":"0.75rem","fontWeight":600,"textTransform":"uppercase","letterSpacing":".025em","color":identityColors.muted}}>{tx(label)}</Box>
       <Box component="dd" sx={{"mt":0.5,"overflowWrap":"break-word","fontSize":"0.875rem","color":identityColors.ink}}>{children}</Box>
     </div>
   );

@@ -123,16 +123,20 @@ async fn provision(
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;
-    sqlx::query("INSERT INTO organizations(id,tenant_id,parent_id,name) VALUES($1,$2,NULL,$3)")
-        .bind(organization)
-        .bind(tenant)
-        .bind(workspace)
-        .execute(&mut **tx)
-        .await
-        .map_err(db_error)?;
-    sqlx::query("INSERT INTO users(id,tenant_id,username,email,email_verified,first_name) VALUES($1,$2,$3,$3,false,$4)")
+    sqlx::query(
+        "INSERT INTO organizations(id,tenant_id,realm_id,parent_id,name) VALUES($1,$2,$3,NULL,$4)",
+    )
+    .bind(organization)
+    .bind(tenant)
+    .bind(realm)
+    .bind(workspace)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query("INSERT INTO users(id,tenant_id,realm_id,username,email,email_verified,first_name) VALUES($1,$2,$3,$4,$4,false,$5)")
         .bind(user)
         .bind(tenant)
+        .bind(realm)
         .bind(email)
         .bind(owner)
         .execute(&mut **tx)
@@ -152,9 +156,10 @@ async fn provision(
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;
-    sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,'Workspace owner')")
+    sqlx::query("INSERT INTO roles(id,tenant_id,realm_id,name,workspace_operator) VALUES($1,$2,$3,'Workspace owner',true)")
         .bind(role)
         .bind(tenant)
+        .bind(realm)
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;

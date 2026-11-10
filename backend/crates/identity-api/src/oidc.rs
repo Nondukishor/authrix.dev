@@ -52,15 +52,39 @@ impl OidcConfig {
         if secret.is_empty() || secret.len() > 4096 {
             return Err(invalid("invalid provider secret"));
         }
+        self.seal_bound(
+            &format!("identity-federation-client-secret:v1:{realm}:{provider}"),
+            secret.as_bytes(),
+        )
+    }
+
+    pub(crate) fn decrypt_provider_secret(
+        &self,
+        realm: Uuid,
+        provider: Uuid,
+        encrypted: &[u8],
+    ) -> Result<String, ApiError> {
+        if encrypted.len() > 4125 {
+            return Err(key_error());
+        }
+        let plaintext = self.open_bound(
+            &format!("identity-federation-client-secret:v1:{realm}:{provider}"),
+            encrypted,
+        )?;
+        String::from_utf8(plaintext).map_err(|_| key_error())
+    }
+
+    /// AES-256-GCM under the key-encryption key, with `aad` binding the ciphertext to its owner.
+    /// Format: version byte 1, 12-byte nonce, ciphertext with tag.
+    pub(crate) fn seal_bound(&self, aad: &str, secret: &[u8]) -> Result<Vec<u8>, ApiError> {
         let cipher = Aes256Gcm::new_from_slice(&self.encryption_key).map_err(|_| key_error())?;
         let mut nonce = [0u8; 12];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
-        let aad = format!("identity-federation-client-secret:v1:{realm}:{provider}");
         let ciphertext = cipher
             .encrypt(
                 Nonce::from_slice(&nonce),
                 aes_gcm::aead::Payload {
-                    msg: secret.as_bytes(),
+                    msg: secret,
                     aad: aad.as_bytes(),
                 },
             )
@@ -72,18 +96,12 @@ impl OidcConfig {
         Ok(output)
     }
 
-    pub(crate) fn decrypt_provider_secret(
-        &self,
-        realm: Uuid,
-        provider: Uuid,
-        encrypted: &[u8],
-    ) -> Result<String, ApiError> {
-        if encrypted.len() < 30 || encrypted.len() > 4125 || encrypted[0] != 1 {
+    pub(crate) fn open_bound(&self, aad: &str, encrypted: &[u8]) -> Result<Vec<u8>, ApiError> {
+        if encrypted.len() < 30 || encrypted[0] != 1 {
             return Err(key_error());
         }
         let cipher = Aes256Gcm::new_from_slice(&self.encryption_key).map_err(|_| key_error())?;
-        let aad = format!("identity-federation-client-secret:v1:{realm}:{provider}");
-        let plaintext = cipher
+        cipher
             .decrypt(
                 Nonce::from_slice(&encrypted[1..13]),
                 aes_gcm::aead::Payload {
@@ -91,8 +109,7 @@ impl OidcConfig {
                     aad: aad.as_bytes(),
                 },
             )
-            .map_err(|_| key_error())?;
-        String::from_utf8(plaintext).map_err(|_| key_error())
+            .map_err(|_| key_error())
     }
 }
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
@@ -381,7 +398,7 @@ pub(super) async fn userinfo(
         .filter(|x| x.len() == 96)
         .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
     let hash = Sha256::digest(token.as_bytes()).to_vec();
-    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.tenant_id,t.client_pk,t.scope FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.enabled JOIN oauth_clients own_client ON own_client.id=t.client_pk AND own_client.realm_id=t.realm_id AND own_client.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.expires_at>now())")
+    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.tenant_id,t.client_pk,t.scope FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled JOIN oauth_clients own_client ON own_client.id=t.client_pk AND own_client.realm_id=t.realm_id AND own_client.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())")
  .bind(hash).bind(realm).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid_token".into()))?;
     let bound: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
     let scheme = headers

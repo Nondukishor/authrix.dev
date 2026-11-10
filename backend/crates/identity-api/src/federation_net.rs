@@ -128,9 +128,26 @@ pub(crate) fn remote_url(u: &str) -> Result<url::Url, ApiError> {
 
 /// Reads a JSON body of at most [`MAX_BODY`] bytes from a successful response.
 pub(crate) async fn bounded_json<T: DeserializeOwned>(
-    mut resp: reqwest::Response,
+    resp: reqwest::Response,
     what: &'static str,
 ) -> Result<T, ApiError> {
+    let body = bounded_body(resp, what).await?;
+    serde_json::from_slice(&body).map_err(|_| invalid("invalid provider response"))
+}
+
+/// Reads a UTF-8 text body of at most [`MAX_BODY`] bytes from a successful response.
+pub(crate) async fn bounded_text(
+    resp: reqwest::Response,
+    what: &'static str,
+) -> Result<String, ApiError> {
+    String::from_utf8(bounded_body(resp, what).await?)
+        .map_err(|_| invalid("invalid provider response"))
+}
+
+async fn bounded_body(
+    mut resp: reqwest::Response,
+    what: &'static str,
+) -> Result<Vec<u8>, ApiError> {
     if !resp.status().is_success() {
         return Err((StatusCode::BAD_GATEWAY, format!("provider {what} failure")));
     }
@@ -149,7 +166,7 @@ pub(crate) async fn bounded_json<T: DeserializeOwned>(
             return Err(invalid("oversized provider response"));
         }
     }
-    serde_json::from_slice(&body).map_err(|_| invalid("invalid provider response"))
+    Ok(body)
 }
 
 #[cfg(test)]

@@ -1,34 +1,33 @@
-FROM node:22-alpine AS dependencies
-
-WORKDIR /app
-COPY package.json package-lock.json ./
-COPY web/package.json ./web/package.json
-RUN npm ci --include=dev \
-    && npm ls --workspace web typescript @types/node
-
-FROM node:22-alpine AS builder
-
-WORKDIR /app
-COPY --from=dependencies /app/node_modules ./node_modules
-COPY --from=dependencies /app/web/node_modules ./web/node_modules
-COPY package.json package-lock.json ./
-COPY web ./web
+# Build from the repository root:  docker build -f apps/dashboard/Dockerfile .
+FROM node:22-alpine AS base
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build --workspace web
+RUN corepack enable
+
+# Keep only the files this app needs so dependency layers cache well.
+FROM base AS pruner
+WORKDIR /repo
+COPY . .
+RUN corepack pnpm dlx turbo@2.11.10 prune @identity/dashboard --docker
+
+FROM base AS builder
+WORKDIR /repo
+COPY --from=pruner /repo/out/json/ .
+RUN pnpm install --frozen-lockfile
+COPY --from=pruner /repo/out/full/ .
+ARG NEXT_PUBLIC_LANDING_URL
+ARG NEXT_PUBLIC_DASHBOARD_URL
+ENV NEXT_PUBLIC_LANDING_URL=$NEXT_PUBLIC_LANDING_URL \
+    NEXT_PUBLIC_DASHBOARD_URL=$NEXT_PUBLIC_DASHBOARD_URL
+RUN pnpm turbo run build --filter=@identity/dashboard
 
 FROM node:22-alpine AS runtime
-
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
     PORT=3000
-COPY package.json package-lock.json ./
-COPY web/package.json ./web/package.json
-RUN npm ci --omit=dev --workspace web && npm cache clean --force
-COPY --from=builder /app/web ./web
-RUN chown -R node:node /app
+COPY --from=builder --chown=node:node /repo/apps/dashboard/.next/standalone ./
+COPY --from=builder --chown=node:node /repo/apps/dashboard/.next/static ./apps/dashboard/.next/static
 USER node
-
-WORKDIR /app/web
 EXPOSE 3000
-CMD ["../node_modules/.bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
+CMD ["node", "apps/dashboard/server.js"]

@@ -81,8 +81,21 @@ def main():
     }, 409, 'email does not attach')
     fetched = scim('GET', base + '/Users/' + user['id'])[1]
     assert fetched['userName'] == 'ada' and fetched['emails'][0]['value'] == 'ada@example.test'
-    scim('GET', f'/realms/{other}/scim/v2/Users/' + user['id'], status=200, label='same tenant other realm')
+    other_base = f'/realms/{other}/scim/v2'
+    scim('GET', other_base + '/Users/' + user['id'], status=404, label='cross-environment user read')
     scim('GET', f'/realms/{foreign_realm}/scim/v2/Users/' + user['id'], status=404, label='other tenant')
+    assert scim('GET', other_base + filt('userName eq "ada"'))[1]['totalResults'] == 0
+    other_user = scim('POST', other_base + '/Users', {
+        'schemas': [USER], 'userName': 'ada-stage', 'externalId': 'ext-ada',
+        'emails': [{'value': 'ada@example.test'}],
+    }, 201, 'same externalId and email allowed in other environment')[1]
+    assert other_user['id'] != user['id']
+    scim('PATCH', other_base + '/Users/' + user['id'], {
+        'schemas': [PATCH], 'Operations': [{'op': 'replace', 'path': 'userName', 'value': 'hijacked'}],
+    }, 404, 'cross-environment user patch')
+    scim('DELETE', other_base + '/Users/' + user['id'], status=404, label='cross-environment user delete')
+    assert scim('GET', base + '/Users/' + user['id'])[1]['userName'] == 'ada'
+    scim('DELETE', other_base + '/Users/' + other_user['id'], status=204, label='other environment user cleanup')
 
     listed = scim('GET', base + filt('userName eq "ada"'))[1]
     assert listed['totalResults'] == 1 and listed['Resources'][0]['id'] == user['id']

@@ -1,11 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 
 function isNextPage(pathname: string, method: string): boolean {
   if (method !== "GET" && method !== "HEAD") return false;
-  if (pathname === "/") return true;
-  if (pathname === "/tenant-setup") return true;
   if (
-    pathname === "/plans" ||
+    pathname === "/tenant-setup" ||
     pathname === "/signup/owner" ||
     pathname === "/buyer-login" ||
     pathname === "/workspaces" ||

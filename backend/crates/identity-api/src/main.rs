@@ -10,6 +10,7 @@ mod console;
 mod console_admin;
 mod device;
 mod dpop;
+mod email_mfa;
 mod exchange;
 mod federation_admin;
 mod federation_kerberos;
@@ -20,6 +21,7 @@ mod federation_saml;
 mod federation_saml_slo;
 mod first_broker_login;
 mod flows;
+mod hooks;
 mod kms;
 mod login_security;
 mod mfa;
@@ -29,13 +31,17 @@ mod onboarding;
 mod openapi;
 mod operations;
 mod paddle;
+mod passwordless;
 mod recovery;
+mod recovery_codes;
 mod required_actions;
 mod rp_logout;
 mod saml_keys;
 mod scim;
 mod security_policy;
+mod session_refresh;
 mod sessions;
+mod social;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
@@ -62,6 +68,9 @@ struct AppState {
 }
 type Shared = Arc<AppState>;
 type ApiError = (StatusCode, String);
+/// The browser keeps the session cookie for the whole refresh window; the server enforces the
+/// shorter access window (`user_sessions.expires_at`) on every request.
+const SESSION_COOKIE_MAX_AGE: i64 = session_refresh::REFRESH_WINDOW_SECONDS;
 
 fn invalid(message: &'static str) -> ApiError {
     (StatusCode::BAD_REQUEST, message.into())
@@ -144,6 +153,9 @@ async fn create_tenant(
 #[derive(Deserialize)]
 struct CreateOrg {
     tenant_id: Uuid,
+    /// Environment for a root organization; a child always joins its parent's. Defaults to
+    /// the tenant's first Development realm.
+    realm_id: Option<Uuid>,
     parent_id: Option<Uuid>,
     name: String,
 }
@@ -163,14 +175,17 @@ async fn create_org(
         return Err(invalid("invalid organization name"));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO organizations(id,tenant_id,parent_id,name) VALUES($1,$2,$3,$4)")
-        .bind(id)
-        .bind(req.tenant_id)
-        .bind(req.parent_id)
-        .bind(name)
-        .execute(&s.pool)
-        .await
-        .map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO organizations(id,tenant_id,parent_id,name,realm_id) VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(id)
+    .bind(req.tenant_id)
+    .bind(req.parent_id)
+    .bind(name)
+    .bind(req.realm_id)
+    .execute(&s.pool)
+    .await
+    .map_err(db_error)?;
     audit(&s.pool, req.tenant_id, "organization.created", id).await?;
     Ok((
         StatusCode::CREATED,
@@ -211,6 +226,8 @@ async fn move_org(
 #[derive(Deserialize)]
 struct CreateUser {
     tenant_id: Uuid,
+    /// Environment to create this in; defaults to the tenant's first Development realm.
+    realm_id: Option<Uuid>,
     username: String,
 }
 #[derive(Serialize)]
@@ -229,10 +246,11 @@ async fn create_user(
         return Err(invalid("invalid username"));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO users(id,tenant_id,username) VALUES($1,$2,$3)")
+    sqlx::query("INSERT INTO users(id,tenant_id,username,realm_id) VALUES($1,$2,$3,$4)")
         .bind(id)
         .bind(req.tenant_id)
         .bind(name)
+        .bind(req.realm_id)
         .execute(&s.pool)
         .await
         .map_err(db_error)?;
@@ -270,6 +288,8 @@ async fn add_member(
 #[derive(Deserialize)]
 struct CreateRole {
     tenant_id: Uuid,
+    /// Environment to create this in; defaults to the tenant's first Development realm.
+    realm_id: Option<Uuid>,
     name: String,
     permissions: HashSet<String>,
 }
@@ -296,10 +316,11 @@ async fn create_role(
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,$3)")
+    sqlx::query("INSERT INTO roles(id,tenant_id,name,realm_id) VALUES($1,$2,$3,$4)")
         .bind(id)
         .bind(req.tenant_id)
         .bind(&req.name)
+        .bind(req.realm_id)
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
@@ -340,7 +361,7 @@ async fn assign_role(
         return Err(invalid("invalid scope"));
     }
     // Existence, tenancy, active membership and enabled user all checked in one statement.
-    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
+    let done=sqlx::query("INSERT INTO role_assignments(id,tenant_id,role_id,user_id,organization_id,scope) SELECT $1,$2,r.id,u.id,m.organization_id,$6 FROM roles r JOIN users u ON u.tenant_id=r.tenant_id AND u.realm_id=r.realm_id JOIN memberships m ON m.tenant_id=u.tenant_id AND m.realm_id=u.realm_id AND m.user_id=u.id WHERE r.id=$3 AND u.id=$4 AND m.organization_id=$5 AND r.tenant_id=$2 AND m.active AND u.enabled")
     .bind(Uuid::new_v4()).bind(req.tenant_id).bind(req.role_id).bind(req.user_id).bind(req.organization_id).bind(req.scope)
     .execute(&s.pool).await.map_err(db_error)?;
     if done.rows_affected() == 0 {
@@ -622,6 +643,14 @@ async fn set_password(
     .await
     .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    hooks::notify(
+        s.clone(),
+        req.tenant_id,
+        None,
+        hooks::Trigger::PostChangePassword,
+        req.user_id,
+        serde_json::json!({ "user": { "id": req.user_id }, "method": "operator" }),
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 async fn issue_session(
@@ -732,8 +761,10 @@ async fn issue_session_with_source_and_details(
             "authentication state changed; sign in again".into(),
         ));
     }
-    sqlx::query("INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES($1,$2,$3,now()+interval '1 hour',$4,$5)")
-      .bind(tenant).bind(user).bind(Sha256::digest(token.as_bytes()).to_vec()).bind(serde_json::to_value(&assurance.amr).map_err(|_|invalid("invalid assurance"))?).bind(&assurance.acr).execute(&mut *tx).await.map_err(db_error)?;
+    // The tenant's session-lifetime policy is the access window; refreshing extends it.
+    let session_lifetime = security_policy::session_lifetime_seconds(&s.pool, tenant).await? as f64;
+    sqlx::query("INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES($1,$2,$3,now()+make_interval(secs=>$6),$4,$5)")
+      .bind(tenant).bind(user).bind(Sha256::digest(token.as_bytes()).to_vec()).bind(serde_json::to_value(&assurance.amr).map_err(|_|invalid("invalid assurance"))?).bind(&assurance.acr).bind(session_lifetime).execute(&mut *tx).await.map_err(db_error)?;
     if let Some(source) = source {
         mfa::retire_stepped_up(&mut tx, tenant, user, source, &token).await?;
     }
@@ -744,6 +775,8 @@ async fn issue_session_with_source_and_details(
 #[derive(Deserialize)]
 struct Login {
     tenant_id: Uuid,
+    #[serde(default)]
+    realm_id: Option<Uuid>,
     username: String,
     password: String,
 }
@@ -768,9 +801,21 @@ async fn current_auth_version(pool: &PgPool, tenant: Uuid, user: Uuid) -> Result
             .ok_or((StatusCode::UNAUTHORIZED, "user is disabled".into()))?;
     row.try_get("auth_version").map_err(db_error)
 }
+/// Record a failed password attempt and return the uniform client error.
+/// An unknown tenant has no throttle row (foreign key), so it must look like bad credentials too.
+async fn fail_login(s: &AppState, tenant: Uuid, username: &str) -> ApiError {
+    match login_security::failed(s, tenant, username).await {
+        Err((StatusCode::NOT_FOUND, _)) | Ok(()) => {
+            (StatusCode::UNAUTHORIZED, "invalid credentials".into())
+        }
+        Err(error) => error,
+    }
+}
+
 async fn password_identity(
     s: &AppState,
     tenant: Uuid,
+    realm: Option<Uuid>,
     username: &str,
     password: &str,
 ) -> Result<AuthenticatedIdentity, ApiError> {
@@ -778,8 +823,13 @@ async fn password_identity(
         return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
     }
     login_security::check_throttle(s, tenant, username).await?;
-    match federation_ldap::authenticate(s, tenant, username, password).await {
+    match federation_ldap::authenticate(s, tenant, realm, username, password).await {
         Ok(Some(user)) => {
+            let in_realm: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id=$1 AND id=$2 AND enabled AND ($3::uuid IS NULL OR realm_id=$3))")
+                .bind(tenant).bind(user).bind(realm).fetch_one(&s.pool).await.map_err(db_error)?;
+            if !in_realm {
+                return Err(fail_login(s, tenant, username).await);
+            }
             login_security::successful(s, tenant, username).await?;
             return Ok(AuthenticatedIdentity {
                 user,
@@ -792,12 +842,12 @@ async fn password_identity(
             return Err(error);
         }
     }
-    let row=sqlx::query("SELECT u.id,u.auth_version,c.password_hash FROM users u JOIN user_credentials c ON c.tenant_id=u.tenant_id AND c.user_id=u.id WHERE u.tenant_id=$1 AND u.username=$2 AND u.enabled")
-        .bind(tenant).bind(username).fetch_optional(&s.pool).await.map_err(db_error)?;
-    let Some(row) = row else {
-        login_security::failed(s, tenant, username).await?;
-        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
-    };
+    let rows=sqlx::query("SELECT u.id,u.auth_version,c.password_hash FROM users u JOIN user_credentials c ON c.tenant_id=u.tenant_id AND c.user_id=u.id AND c.realm_id=u.realm_id WHERE u.tenant_id=$1 AND ($2::uuid IS NULL OR u.realm_id=$2) AND u.username=$3 AND u.enabled LIMIT 2")
+        .bind(tenant).bind(realm).bind(username).fetch_all(&s.pool).await.map_err(db_error)?;
+    if rows.len() != 1 {
+        return Err(fail_login(s, tenant, username).await);
+    }
+    let row = &rows[0];
     let hash: String = row.try_get("password_hash").map_err(db_error)?;
     let parsed = PasswordHash::new(&hash).map_err(|_| {
         (
@@ -809,8 +859,7 @@ async fn password_identity(
         .verify_password(password.as_bytes(), &parsed)
         .is_err()
     {
-        login_security::failed(s, tenant, username).await?;
-        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+        return Err(fail_login(s, tenant, username).await);
     }
     login_security::successful(s, tenant, username).await?;
     Ok(AuthenticatedIdentity {
@@ -825,7 +874,21 @@ async fn login(
     if req.username.len() > 200 || req.password.len() > 1024 || req.username.is_empty() {
         return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
     }
-    let identity = password_identity(&s, req.tenant_id, &req.username, &req.password).await?;
+    // Older API clients without an environment target remain pinned to the
+    // tenant's designated Development realm. They cannot authenticate into an
+    // arbitrary realm merely by using a duplicate username.
+    let realm = match req.realm_id {
+        Some(realm) => realm,
+        // The function yields one row holding NULL for an unknown or realm-less tenant.
+        None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT default_development_realm($1)")
+            .bind(req.tenant_id)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?
+            .ok_or((StatusCode::UNAUTHORIZED, "invalid credentials".into()))?,
+    };
+    let identity =
+        password_identity(&s, req.tenant_id, Some(realm), &req.username, &req.password).await?;
     let user = identity.user;
     let enabled = sqlx::query(mfa::has_totp_query())
         .bind(req.tenant_id)
@@ -867,7 +930,10 @@ async fn session_identity(
         .and_then(|h| h.strip_prefix("Bearer "))
         .filter(|t| t.len() == 96)
         .ok_or((StatusCode::UNAUTHORIZED, "missing session".into()))?;
-    let hash: Vec<u8> = Sha256::digest(token.as_bytes()).to_vec();
+    // A browser cookie that has since been rotated must not keep working as a bearer token.
+    let hash = session_refresh::binding_hash(s, token, true)
+        .await?
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid session".into()))?;
     let row=sqlx::query("SELECT ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
         .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid session".into()))?;
     Ok((
@@ -1086,6 +1152,14 @@ async fn main() {
             post(console::start_totp),
         )
         .route(
+            "/realms/{realm_id}/account-api/recovery-codes",
+            post(recovery_codes::generate),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/email-mfa",
+            post(email_mfa::enable).delete(email_mfa::disable),
+        )
+        .route(
             "/realms/{realm_id}/account-api/sessions",
             get(console::list_sessions),
         )
@@ -1203,6 +1277,26 @@ async fn main() {
             axum::routing::patch(buyer::edit_application),
         )
         .route(
+            "/realms/{realm_id}/buyer-api/application-metadata",
+            post(buyer::import_application_metadata),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks",
+            get(hooks::list).post(hooks::create),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks/{hook_id}",
+            axum::routing::patch(hooks::update).delete(hooks::delete),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks/{hook_id}/rotate-secret",
+            post(hooks::rotate_secret),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks/{hook_id}/deliveries",
+            get(hooks::deliveries),
+        )
+        .route(
             "/realms/{realm_id}/buyer-api/application-scopes",
             get(buyer::application_scope_catalog),
         )
@@ -1233,6 +1327,10 @@ async fn main() {
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users",
             get(console_admin::users).post(console_admin::create_user),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/invitations",
+            post(console_admin::invite_user),
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}",
@@ -1289,6 +1387,7 @@ async fn main() {
             post(authz::delegated_assign),
         )
         .route("/browser/logout", post(sessions::browser_logout))
+        .route("/browser/session/refresh", post(session_refresh::refresh))
         .route(
             "/realms/{realm_id}/broker/{alias}/login",
             get(federation_oidc::start),
@@ -1359,10 +1458,24 @@ async fn main() {
         .route("/v1/mfa/totp/setup", post(mfa::totp_setup))
         .route("/v1/mfa/totp/confirm", post(mfa::totp_confirm))
         .route("/v1/mfa/totp/verify-login", post(mfa::login_mfa))
+        .route("/v1/mfa/email/send", post(email_mfa::api_send))
+        .route("/browser/mfa/email", post(email_mfa::browser_send))
         .route("/browser/mfa", get(mfa::mfa_page).post(mfa::browser_mfa))
         .route(
             "/browser/signup",
             get(browser::signup_page).post(browser::signup_post),
+        )
+        .route(
+            "/browser/passwordless",
+            get(passwordless::start_page).post(passwordless::start),
+        )
+        .route(
+            "/browser/passwordless/code",
+            get(passwordless::code_page).post(passwordless::verify_code),
+        )
+        .route(
+            "/browser/passwordless/link",
+            get(passwordless::link_page).post(passwordless::verify_link),
         )
         .route(
             "/browser/login",

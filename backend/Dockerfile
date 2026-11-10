@@ -1,3 +1,4 @@
+# Build from the repository root:  docker build -f backend/Dockerfile .
 FROM rust:1.99.1-bookworm AS builder
 
 RUN apt-get update \
@@ -5,7 +6,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
-COPY . .
+COPY backend/ .
 RUN cargo build --release --locked -p identity-api
 
 FROM debian:bookworm-slim AS runtime

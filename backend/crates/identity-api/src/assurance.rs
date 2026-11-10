@@ -24,6 +24,21 @@ impl Assurance {
             acr: "urn:identity:loa:2".into(),
         }
     }
+    /// A one-time code or link sent to the user's verified email address (passwordless).
+    /// RFC 8176 `otp`; one factor, like a password.
+    pub fn email() -> Self {
+        Self {
+            amr: vec!["otp".into()],
+            acr: "urn:identity:loa:1".into(),
+        }
+    }
+    /// Passwordless email followed by an authenticator app or recovery code.
+    pub fn email_totp() -> Self {
+        Self {
+            amr: vec!["otp".into(), "mfa".into()],
+            acr: "urn:identity:loa:2".into(),
+        }
+    }
     /// A validated Kerberos ticket is one factor. It does not satisfy loa2 on its own.
     pub fn kerberos() -> Self {
         Self {
@@ -58,6 +73,9 @@ mod tests {
         assert!(Assurance::kerberos_totp().meets("urn:identity:loa:2"));
         assert!(Assurance::password_totp().meets("urn:identity:loa:2"));
         assert!(Assurance::passkey().meets("urn:identity:loa:2"));
+        assert!(!Assurance::email().meets("urn:identity:loa:2"));
+        assert!(!Assurance::email().amr.contains(&"pwd".to_string()));
+        assert!(Assurance::email_totp().meets("urn:identity:loa:2"));
         assert!(!valid_acr_request(Some("unknown")));
     }
 }
