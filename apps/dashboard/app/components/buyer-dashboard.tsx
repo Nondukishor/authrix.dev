@@ -13,6 +13,7 @@ import { ApplicationIntegration } from "./application-integration";
 import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analytics";
 import { ActionsLibrary } from "./actions-library";
 import { ActionsConsole } from "./actions-console";
+import { CodeActionsConsole } from "./code-actions";
 import { FormsConsole } from "./forms-console";
 import { ApplicationsPage } from "./applications";
 import { OrganizationsPage, type OrganizationNode } from "./organizations";
@@ -61,6 +62,7 @@ import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import BoltRounded from "@mui/icons-material/BoltRounded";
 import SensorsRounded from "@mui/icons-material/SensorsRounded";
 import DynamicFormRounded from "@mui/icons-material/DynamicFormRounded";
+import CodeRounded from "@mui/icons-material/CodeRounded";
 import LibraryBooksRounded from "@mui/icons-material/LibraryBooksRounded";
 import QueryStatsRounded from "@mui/icons-material/QueryStatsRounded";
 import StorefrontRounded from "@mui/icons-material/StorefrontRounded";
@@ -138,6 +140,7 @@ const sections = {
   actions: "Actions",
   "action-forms": "Forms",
   "action-library": "Library",
+  "action-code": "Code",
   streams: "Event Streams",
   monitoring: "Monitoring",
   marketplace: "Marketplace",
@@ -160,6 +163,7 @@ const actionSections = [
   { section: "actions", label: "Triggers", icon: <BoltRounded fontSize="small" /> },
   { section: "action-forms", label: "Forms", icon: <DynamicFormRounded fontSize="small" /> },
   { section: "action-library", label: "Library", icon: <LibraryBooksRounded fontSize="small" /> },
+  { section: "action-code", label: "Code", icon: <CodeRounded fontSize="small" /> },
 ] as const;
 type SubmenuItem = { section: Section; label: string; icon: ReactNode };
 /** Sidebar parents with nested pages. A parent's own section is listed as its first child. */
@@ -186,6 +190,7 @@ const sectionIcons: Record<Section, ReactNode> = {
   actions: <BoltRounded />,
   "action-forms": <DynamicFormRounded />,
   "action-library": <LibraryBooksRounded />,
+  "action-code": <CodeRounded />,
   streams: <SensorsRounded />,
   monitoring: <QueryStatsRounded />,
   marketplace: <StorefrontRounded />,
@@ -1492,6 +1497,7 @@ function Body({
   if (section === "actions") return <ActionsConsole realm={realm} />;
   if (section === "action-forms") return <FormsConsole realm={realm} />;
   if (section === "action-library") return <ActionsLibrary realm={realm} sectionHref={sectionHref} />;
+  if (section === "action-code") return <CodeActionsConsole realm={realm} />;
   const plannedDetail = planned[section];
   if (plannedDetail) return <Locked title={tx(sections[section])} detail={tx(plannedDetail)} />;
   if (

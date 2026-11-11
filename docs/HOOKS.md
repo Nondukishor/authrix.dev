@@ -61,8 +61,9 @@ What a denial looks like to the caller:
 `POST <url>` with `Content-Type: application/json` and these headers:
 
 - `Identity-Hook-Id: <hook uuid>`
-- `Identity-Delivery-Id: <uuid, unique per delivery>`
-- `Identity-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`
+- `Identity-Delivery-Id: <uuid, unique per event>`: the same for every retry of one event
+- `Identity-Delivery-Attempt: <1-6>`
+- `Identity-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`: `t` is the send time, so every attempt is signed afresh
 
 ```json
 {"id":"<delivery id>","trigger":"post_login","created_at":1762560000,
@@ -78,7 +79,7 @@ Payloads never contain passwords, password hashes, codes, tokens or secrets.
 1. Compute the HMAC over the **raw** body.
 2. Compare it in constant time.
 3. Reject a `t` more than **300 seconds** from their own clock.
-4. Reject a delivery `id` they have already seen.
+4. Treat a delivery `id` they have already processed as a duplicate: acknowledge it with 2xx and do nothing. Retries and manual redeliveries reuse the `id`.
 
 The reference implementations are `hooks::verify` (Rust) and `Receiver.verify` in the regression script.
 
@@ -88,7 +89,18 @@ The reference implementations are `hooks::verify` (Rust) and `Receiver.verify` i
 - Delivery goes through the federation client: public IP addresses after DNS resolution, no redirects, no proxy, and a bounded response body.
 - The timeout is set per hook: 100–5000 ms, default 2000 ms.
 - For disposable test environments only, `FEDERATION_ALLOW_PRIVATE_HOSTS` and `FEDERATION_CA_FILE` relax the address and trust checks.
-- Notifications are sent once, in the background, with no retry. Durable retries and dead-letter handling belong to GAP-LOGSTREAM.
+- Decision triggers are never retried: the caller is waiting, and any failure denies.
+
+## Notification delivery (ACTIONS-01)
+
+`post_registration` and `post_change_password` events are stored in `hook_deliveries` (migration 0072) and sent by a background worker in every API instance.
+
+- **Attempts.** At most 6 per event. After failed attempt *n* the next one waits 10 s, 60 s, 5 min, 30 min, then 2 h (about 2.6 h in total). Any non-2xx answer, timeout, unreachable host, unsafe URL or undecryptable secret counts as a failure.
+- **Idempotency.** One event has one delivery id for all attempts. A worker leases due rows with `FOR UPDATE SKIP LOCKED` for 60 s, so two instances never send the same attempt. A sender that crashes leaves its lease to expire and the attempt is retried, so delivery is at least once; receivers deduplicate on the id.
+- **Dead letters.** After the sixth failure the event is `dead` and its hook is **paused** (`paused_reason: failures`, audited as `hook.paused` by `system`). A paused hook still queues new events but sends nothing until an owner resumes it.
+- **Retry.** An owner can requeue a dead event with a fresh attempt budget. It keeps its delivery id. Pending and delivered events cannot be requeued.
+- **Bodies.** The event body is stored until delivery, then removed. Dead letters keep it so they can be retried. Delivered and dead rows are deleted after 30 days.
+- Only notification hooks can be paused. A blocking hook can be disabled instead; pausing one is refused, because skipping it would bypass the decision.
 
 ## Management API
 
@@ -105,14 +117,18 @@ Another tenant's hook returns 404.
 |---|---|---|---|
 | GET | `` | — | Hooks, without secrets |
 | POST | `` | `{trigger, url, timeout_ms?}` | 201 `{hook, secret}`. The secret is shown once, 409 if the trigger is already used |
-| PATCH | `/{id}` | `{url?, timeout_ms?, enabled?}` | The updated hook |
+| PATCH | `/{id}` | `{url?, timeout_ms?, enabled?, paused?}` | The updated hook. `paused` applies to notification hooks only (400 otherwise) |
 | POST | `/{id}/rotate-secret` | — | `{hook, secret}`. The old secret stops working at once |
 | DELETE | `/{id}` | — | 204 |
-| GET | `/{id}/deliveries` | — | The latest 50 deliveries: time, trigger, outcome, HTTP status, duration |
+| GET | `/{id}/deliveries` | — | The latest 50 delivery attempts: time, trigger, outcome, HTTP status, duration |
+| GET | `/{id}/queue` | — | The latest 50 queued events: id, status (`pending`, `delivered`, `dead`), attempts, next attempt, last outcome. Never the body |
+| POST | `/{id}/queue/{delivery}/retry` | `{}` | 202. Requeues a dead event; 409 for any other status |
 
 **Secret storage.** Secrets look like `whsec_…`. They are stored only AES-256-GCM encrypted under the key-encryption key, with AAD bound to the realm and the hook.
 
 **Audit.**
-- Configuration changes are audited as `hook.created`, `hook.updated`, `hook.secret_rotated` and `hook.deleted`.
-- Every delivery is audited as `hook.delivered`, with actor kind `system`.
-- Delivery outcomes: `allowed`, `delivered`, `denied`, `reserved_claim`, `claims_too_large`, `invalid_response`, `timeout`, `http_error`, `unreachable`, `insecure_url`, `secret_unavailable`, `client_unavailable`.
+- Configuration changes are audited as `hook.created`, `hook.updated` (including pause and resume), `hook.secret_rotated`, `hook.delivery_retried` and `hook.deleted`.
+- Every delivery attempt is audited as `hook.delivered`, with actor kind `system`, its `delivery_id` and `attempt`. Automatic pauses are audited as `hook.paused`.
+- Delivery outcomes: `allowed`, `delivered`, `denied`, `reserved_claim`, `claims_too_large`, `invalid_response`, `claim_conflict` (the webhook tried to replace a code action's claim), `timeout`, `http_error`, `unreachable`, `insecure_url`, `secret_unavailable`, `client_unavailable`.
+
+Code actions on blocking triggers run before the webhook; see `docs/ACTIONS.md`.

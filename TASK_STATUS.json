@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline": "Iteration 22: rust-identity-iteration22-saml-slo.zip",
   "meaning": "todo/in_progress/blocked/implemented_unverified/done",
-  "last_updated": "2026-11-08",
+  "last_updated": "2026-11-12",
   "tasks": [
     {
       "id": "BASE-01",
@@ -651,7 +651,7 @@
         "Sign-in Activity captures client IP only when TRUSTED_CLIENT_IP_HEADER names an ingress-overwritten header; the default Compose configuration leaves this unset. Existing events without metadata remain labeled as not recorded.",
         "Activity sign-in history is derived from retained session.started audit events. Signup creation times and failed-password-login aggregates begin at migration 0056; existing users remain unbackfilled and buyer email-discovery throttles are not attributed to a tenant chart.",
         "Users, organizations, roles and memberships are isolated per environment (ENV-ISO-01, implemented; browser and LDAP/SAML/Kerberos regressions still pending). The workspace owner role spans every project workspace of the tenant. Audit events and the Activity feed remain tenant-wide.",
-        "Hosted forms run at sign-in only; answers are stored per form and are not mapped to profile attributes or token claims. The Action Library currently configures signed webhook templates only; arbitrary versioned action code remains unavailable until a reviewed sandbox runtime and its permission, timeout, egress, logging, and rollback controls are verified."
+        "Hosted forms run at sign-in only; answers are stored per form and are not mapped to profile attributes or token claims. The Action Library configures signed webhook templates; versioned WebAssembly code actions with review, rollback and an isolated runner are tracked in ACTIONS-01."
       ]
     },
     {
@@ -669,7 +669,39 @@
         "evidence/GAP-HOOKS/hooks-regression.log"
       ],
       "source": "docs/AUTH0-FEATURE-GAP.md",
-      "notes": "Implemented and verified 2026-11-08 (migration 0064, hooks.rs, docs/HOOKS.md). Known limits: notifications are single-attempt (retries are GAP-LOGSTREAM); credentials_exchange covers RFC 8693 token exchange only (no client_credentials grant); management is API-only; no send-phone-message trigger."
+      "notes": "Implemented and verified 2026-11-08 (migration 0064, hooks.rs, docs/HOOKS.md). Known limits: notifications were single-attempt until ACTIONS-01 added durable retries, dead letters and pause (2026-11-12); credentials_exchange covers RFC 8693 token exchange only (no client_credentials grant); management is API-only; no send-phone-message trigger."
+    },
+    {
+      "id": "ACTIONS-01",
+      "priority": "P1",
+      "dependencies": [
+        "GAP-HOOKS",
+        "SAAS-01"
+      ],
+      "title": "Versioned, reviewed code actions in an isolated runner; durable webhook delivery",
+      "status": "done",
+      "acceptance": "Code actions are versioned with draft/review/publish/rollback/disable, a documented narrow execution contract, four-eyes approval, tenant/realm isolation and audit without source, inputs or answers; code runs only in a separate process with no imports, fuel, memory, resource and Linux seccomp limits, verified by a startup self-test, and fails closed when unavailable; notification webhooks retry with bounded backoff, keep a stable delivery id, dead-letter and pause on failure, and can be resumed and retried; HTTPS/SSRF, signature, timeout and tenant checks unchanged; no new integration capability beyond reviewed webhooks; positive and negative tests.",
+      "evidence": [
+        "evidence/ACTIONS-01/actions.json",
+        "evidence/ACTIONS-01/hooks-actions-regression.log",
+        "evidence/ACTIONS-01/runner-linux-clippy-test.log",
+        "evidence/ACTIONS-01/runner-image-build.log",
+        "evidence/ACTIONS-01/api-image-build.log",
+        "evidence/ACTIONS-01/regressions/",
+        "evidence/ACTIONS-01/dashboard-build.log",
+        "evidence/ACTIONS-01/dashboard-playwright.log",
+        "docs/ACTIONS.md",
+        "docs/HOOKS.md"
+      ],
+      "known_limits": [
+        "Not production-ready: the runner, seccomp filter and Wasmtime configuration have had no independent security review.",
+        "Seccomp is a deny-list and the runner runs as the API's user; there is no separate user, namespace or VM.",
+        "Actions are WebAssembly text only: no Node.js/npm, outbound HTTP, secrets or logging; integrations go through signed webhooks.",
+        "Approval needs a second workspace administrator; single-administrator workspaces cannot publish code.",
+        "Lease-expiry recovery after a crashed sender is not covered by a regression; the running Docker Compose stack was not exercised with the new image; dashboard flows were tested against mocked APIs.",
+        "Workspace-wide strict Clippy still fails on the pre-existing scim.rs too_many_arguments finding."
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md"
     },
     {
       "id": "GAP-MFA-RECOVERY",

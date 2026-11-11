@@ -1,5 +1,6 @@
 //! ADMINISTRATIVE FOUNDATION ONLY. Not an OAuth/OIDC or Keycloak-compatible server.
 //! Mandatory loopback bind, secure random admin bearer secret, and PostgreSQL.
+mod actions;
 mod assurance;
 mod authz;
 mod browser;
@@ -39,8 +40,8 @@ mod required_actions;
 mod rp_logout;
 mod saml_keys;
 mod scim;
-mod security_policy;
 mod screen;
+mod security_policy;
 mod session_refresh;
 mod sessions;
 mod social;
@@ -1018,6 +1019,8 @@ async fn main() {
         admin_token_hash: Sha256::digest(secret.as_bytes()).into(),
         oidc,
     });
+    actions::init().await;
+    hooks::spawn_worker(state.clone());
     let protected = Router::new()
         .route("/v1/tenants", post(create_tenant))
         .route("/v1/identity-providers", post(federation_admin::create))
@@ -1309,6 +1312,34 @@ async fn main() {
         .route(
             "/realms/{realm_id}/buyer-api/hooks/{hook_id}/deliveries",
             get(hooks::deliveries),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/actions",
+            get(actions::list).post(actions::create),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/actions/runtime",
+            get(actions::runtime_status),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/actions/{action_id}",
+            axum::routing::patch(actions::update).delete(actions::delete),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/actions/{action_id}/versions",
+            get(actions::versions).post(actions::create_version),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/actions/{action_id}/versions/{version_id}/{step}",
+            post(actions::transition),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks/{hook_id}/queue",
+            get(hooks::queue),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/hooks/{hook_id}/queue/{delivery_id}/retry",
+            post(hooks::retry),
         )
         .route(
             "/realms/{realm_id}/buyer-api/application-scopes",

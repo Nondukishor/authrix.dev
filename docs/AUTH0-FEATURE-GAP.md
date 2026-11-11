@@ -138,11 +138,11 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 
 | Feature | Status | Notes |
 |---|---|---|
-| Hooks at pre-registration, post-registration, post-login, credentials-exchange, password-reset, post-change-password, send-phone-message | Partial | GAP-HOOKS (2026-11-08): signed HTTPS webhooks per environment for pre-registration, post-registration, post-login (custom claims), post-change-password (covers reset) and credentials-exchange (RFC 8693). Fail closed, per-hook timeout and audit log. See `docs/HOOKS.md`. No send-phone-message (no SMS provider) and no code sandbox |
-| Add custom claims to tokens in post-login | Partial | Protocol mappers (CLIENTS-01) cover static mappings, not code |
+| Hooks at pre-registration, post-registration, post-login, credentials-exchange, password-reset, post-change-password, send-phone-message | Partial | GAP-HOOKS (2026-11-08): signed HTTPS webhooks per environment for pre-registration, post-registration, post-login (custom claims), post-change-password (covers reset) and credentials-exchange (RFC 8693). Fail closed, per-hook timeout and audit log. Notifications retry up to 6 times with backoff, dead-letter and pause (ACTIONS-01). See `docs/HOOKS.md`. No send-phone-message (no SMS provider) |
+| Add custom claims to tokens in post-login | Partial | Protocol mappers (CLIENTS-01) cover static mappings. Reviewed code actions (ACTIONS-01) can add non-reserved claims; they are WebAssembly, not Node.js |
 | Forms (progressive profiling, custom prompts mid-login) | Partial | Declarative hosted forms shown after sign-in, with a dashboard builder (`forms.rs`, 2026-11-11). No sign-up forms, conditional logic or multi-step flows; answers are not mapped to profile attributes |
 | Marketplace / integrations | Missing | P3 |
-| Actions library / versioning / logs | Partial | Per-hook delivery log (`GET …/hooks/{id}/deliveries`). No library or versioning |
+| Actions library / versioning / logs | Partial | ACTIONS-01: versioned code actions with four-eyes review, publish, rollback and per-execution audit, run in an isolated runner (`docs/ACTIONS.md`); webhook template library; per-hook delivery log and queue. No Node.js/npm runtime, no action secrets store, no execution log output (actions have no logging capability) |
 
 ## 9. Monitoring & events
 

@@ -9,8 +9,12 @@
 //! Decision triggers (`pre_registration`, `post_login`, `credentials_exchange`) wait for the
 //! hook and deny on anything but a well-formed `{"allow": true}` 2xx answer, including timeouts.
 //! `post_login` and `credentials_exchange` may return `claims`; reserved protocol claims are
-//! refused. Notification triggers (`post_registration`, `post_change_password`) run in the
-//! background and never affect the caller. Every delivery is audited as `hook.delivered`.
+//! refused. Notification triggers (`post_registration`, `post_change_password`) never affect the
+//! caller: each event is queued in `hook_deliveries` and sent by a background worker with up to
+//! [`MAX_ATTEMPTS`] attempts and [`BACKOFF_SECONDS`] backoff. Every attempt of one event carries
+//! the same delivery id (receivers deduplicate on it) and a fresh signature timestamp. After the
+//! last failed attempt the event is dead-lettered and its hook is paused until an owner resumes
+//! it; dead letters can be retried. Every attempt is audited as `hook.delivered`.
 //! Targets go through the SSRF-guarded federation client: HTTPS, public addresses, no redirects.
 use crate::*;
 use axum::http::Method;
@@ -21,7 +25,7 @@ use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};
 
 type HmacSha256 = Hmac<Sha256>;
-type Claims = Map<String, Value>;
+pub(crate) type Claims = Map<String, Value>;
 
 #[cfg(test)]
 const REPLAY_WINDOW_SECONDS: i64 = 300;
@@ -29,6 +33,15 @@ const MAX_CLAIMS: usize = 32;
 const MAX_CLAIMS_BYTES: usize = 4096;
 const DEFAULT_TIMEOUT_MS: i32 = 2000;
 const MANAGE: &str = "admin:authentication:manage";
+/// Attempts per notification, including the first.
+pub(crate) const MAX_ATTEMPTS: i32 = 6;
+/// Wait after failed attempt `n` (1-based) before attempt `n + 1`: about 2.6 hours in total.
+pub(crate) const BACKOFF_SECONDS: [i64; 5] = [10, 60, 300, 1800, 7200];
+/// A sender holds a leased delivery this long; longer than any hook timeout.
+const LEASE_SECONDS: i64 = 60;
+const BATCH: i64 = 20;
+/// Delivered and dead-lettered rows are kept this long for history and manual retry.
+const RETENTION_DAYS: i32 = 30;
 
 /// Claims a hook may never set: protocol, binding and introspection members.
 pub(crate) const RESERVED_CLAIMS: &[&str] = &[
@@ -70,7 +83,7 @@ pub(crate) enum Trigger {
 }
 
 impl Trigger {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::PreRegistration => "pre_registration",
             Self::PostRegistration => "post_registration",
@@ -80,7 +93,7 @@ impl Trigger {
         }
     }
     /// Decision triggers block the flow and fail closed.
-    fn decides(self) -> bool {
+    pub(crate) fn decides(self) -> bool {
         matches!(
             self,
             Self::PreRegistration | Self::PostLogin | Self::CredentialsExchange
@@ -130,7 +143,7 @@ fn verify(secret: &[u8], header: &str, body: &[u8], now: i64) -> bool {
 }
 
 /// Reads a decision answer. `Ok(claims)` allows; `Err(outcome)` denies with an audit label.
-fn decision(trigger: Trigger, body: &Value) -> Result<Claims, &'static str> {
+pub(crate) fn decision(trigger: Trigger, body: &Value) -> Result<Claims, &'static str> {
     let answer = body.as_object().ok_or("invalid_response")?;
     if answer
         .keys()
@@ -201,6 +214,13 @@ async fn hooks(
         .collect()
 }
 
+/// One delivery's identity: stable across retries, so receivers can deduplicate on `id`.
+struct Envelope {
+    id: Uuid,
+    created_at: i64,
+    attempt: i32,
+}
+
 /// One signed POST within the hook's timeout. Decision triggers return the parsed answer.
 async fn deliver(
     s: &AppState,
@@ -208,6 +228,7 @@ async fn deliver(
     hook: &Hook,
     trigger: Trigger,
     event: &Value,
+    envelope: &Envelope,
 ) -> (Result<Option<Value>, &'static str>, Option<u16>) {
     let Ok(secret) = s
         .oidc
@@ -221,10 +242,11 @@ async fn deliver(
     let Ok(client) = federation_net::client() else {
         return (Err("client_unavailable"), None);
     };
-    let delivery = Uuid::new_v4();
+    // The signature timestamp is the send time, so a retried event still verifies within the
+    // receiver's replay window; `created_at` is when the event happened.
     let timestamp = chrono::Utc::now().timestamp();
     let body = json!({
-        "id": delivery, "trigger": trigger.as_str(), "created_at": timestamp,
+        "id": envelope.id, "trigger": trigger.as_str(), "created_at": envelope.created_at,
         "tenant_id": tenant, "realm_id": hook.realm, "hook_id": hook.id, "event": event,
     })
     .to_string()
@@ -233,7 +255,8 @@ async fn deliver(
         .post(url)
         .header(CONTENT_TYPE, "application/json")
         .header("Identity-Hook-Id", hook.id.to_string())
-        .header("Identity-Delivery-Id", delivery.to_string())
+        .header("Identity-Delivery-Id", envelope.id.to_string())
+        .header("Identity-Delivery-Attempt", envelope.attempt.to_string())
         .header("Identity-Signature", signature(&secret, timestamp, &body))
         .body(body);
     let limit = Duration::from_millis(u64::try_from(hook.timeout_ms).unwrap_or(0));
@@ -277,6 +300,7 @@ async fn record(
     hook: &Hook,
     trigger: Trigger,
     user: Option<Uuid>,
+    envelope: &Envelope,
     attempt: Attempt<'_>,
 ) -> Result<(), ApiError> {
     sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id,details) VALUES($1,'system','hook.delivered',$2,$3)")
@@ -285,7 +309,7 @@ async fn record(
             "realm_id": hook.realm, "trigger": trigger.as_str(), "outcome": attempt.outcome,
             "http_status": attempt.status,
             "duration_ms": attempt.started.elapsed().as_millis() as u64,
-            "user_id": user,
+            "user_id": user, "delivery_id": envelope.id, "attempt": envelope.attempt,
         }))
         .execute(pool).await.map_err(db_error)?;
     Ok(())
@@ -293,6 +317,7 @@ async fn record(
 
 /// Runs the realm's decision hook. `Some(claims)` allows (no hook configured allows with no
 /// claims); `None` denies. A delivery that cannot be audited is an error, so it also denies.
+/// Decisions are never retried: the caller is waiting, and any failure denies.
 pub(crate) async fn decide(
     s: &AppState,
     tenant: Uuid,
@@ -302,16 +327,34 @@ pub(crate) async fn decide(
     event: Value,
 ) -> Result<Option<Claims>, ApiError> {
     debug_assert!(trigger.decides());
+    // A published code action runs first; if it denies, the webhook is not called.
+    let Some(mut claims) = actions::decide(s, tenant, realm, trigger, user, &event).await? else {
+        return Ok(None);
+    };
     let Some(hook) = hooks(&s.pool, tenant, Some(realm), trigger)
         .await?
         .into_iter()
         .next()
     else {
-        return Ok(Some(Claims::new()));
+        return Ok(Some(claims));
     };
     let started = Instant::now();
-    let (answer, status) = deliver(s, tenant, &hook, trigger, &event).await;
-    let verdict = answer.and_then(|body| decision(trigger, &body.unwrap_or(Value::Null)));
+    let envelope = Envelope {
+        id: Uuid::new_v4(),
+        created_at: chrono::Utc::now().timestamp(),
+        attempt: 1,
+    };
+    let (answer, status) = deliver(s, tenant, &hook, trigger, &event, &envelope).await;
+    let verdict = answer
+        .and_then(|body| decision(trigger, &body.unwrap_or(Value::Null)))
+        // The webhook may add claims but never replace one the code action set.
+        .and_then(|added| {
+            if added.keys().any(|k| claims.contains_key(k)) {
+                return Err("claim_conflict");
+            }
+            claims.extend(added);
+            Ok(())
+        });
     let outcome = match &verdict {
         Ok(_) => "allowed",
         Err(outcome) => outcome,
@@ -321,13 +364,14 @@ pub(crate) async fn decide(
         status,
         started,
     };
-    record(&s.pool, tenant, &hook, trigger, user, attempt).await?;
-    Ok(verdict.ok())
+    record(&s.pool, tenant, &hook, trigger, user, &envelope, attempt).await?;
+    Ok(verdict.ok().map(|()| claims))
 }
 
-/// Delivers a lifecycle notification in the background to every enabled hook for `trigger` in
-/// `realm` (or, for tenant-wide user events, in any realm of the tenant). Failures are audited
-/// and never reach the caller.
+/// Queues a lifecycle notification for every enabled hook for `trigger` in `realm` (or, for
+/// tenant-wide user events, in any realm of the tenant). Paused hooks still queue, so nothing is
+/// lost while an owner investigates. Delivery happens in [`spawn_worker`] and never reaches the
+/// caller.
 pub(crate) fn notify(
     s: Shared,
     tenant: Uuid,
@@ -338,30 +382,166 @@ pub(crate) fn notify(
 ) {
     debug_assert!(!trigger.decides());
     tokio::spawn(async move {
-        let Ok(targets) = hooks(&s.pool, tenant, realm, trigger).await else {
-            eprintln!("hook lookup failed for {}", trigger.as_str());
-            return;
-        };
-        for hook in targets {
-            let started = Instant::now();
-            let (result, status) = deliver(&s, tenant, &hook, trigger, &event).await;
-            let outcome = match result {
-                Ok(_) => "delivered",
-                Err(outcome) => outcome,
-            };
-            let attempt = Attempt {
-                outcome,
-                status,
-                started,
-            };
-            if record(&s.pool, tenant, &hook, trigger, Some(user), attempt)
-                .await
-                .is_err()
+        if let Err(e) = enqueue(&s.pool, tenant, realm, trigger, user, &event).await {
+            eprintln!("hook enqueue failed for {}: {}", trigger.as_str(), e.1);
+        }
+    });
+}
+
+async fn enqueue(
+    pool: &PgPool,
+    tenant: Uuid,
+    realm: Option<Uuid>,
+    trigger: Trigger,
+    user: Uuid,
+    event: &Value,
+) -> Result<(), ApiError> {
+    for hook in hooks(pool, tenant, realm, trigger).await? {
+        sqlx::query("INSERT INTO hook_deliveries(id,tenant_id,hook_id,trigger,user_id,payload) VALUES($1,$2,$3,$4,$5,$6)")
+            .bind(Uuid::new_v4()).bind(tenant).bind(hook.id).bind(trigger.as_str()).bind(user).bind(event)
+            .execute(pool).await.map_err(db_error)?;
+    }
+    Ok(())
+}
+
+/// Delay before the next attempt after `attempts` failed ones, or `None` when they are used up.
+fn backoff(attempts: i32) -> Option<i64> {
+    if attempts >= MAX_ATTEMPTS {
+        return None;
+    }
+    usize::try_from(attempts - 1)
+        .ok()
+        .and_then(|i| BACKOFF_SECONDS.get(i).copied())
+}
+
+/// Sends due notifications once per second until the process exits.
+pub(crate) fn spawn_worker(s: Shared) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut rounds: u64 = 0;
+        loop {
+            tick.tick().await;
+            if rounds.is_multiple_of(60)
+                && let Err(e) = sweep(&s.pool).await
             {
-                eprintln!("hook delivery audit failed for {}", hook.id);
+                eprintln!("hook delivery sweep failed: {}", e.1);
+            }
+            rounds = rounds.wrapping_add(1);
+            if let Err(e) = drain(&s).await {
+                eprintln!("hook delivery round failed: {}", e.1);
             }
         }
     });
+}
+
+/// Dead-letters rows whose last lease expired with no attempts left (the sender crashed) and
+/// drops history past retention.
+async fn sweep(pool: &PgPool) -> Result<(), ApiError> {
+    sqlx::query("UPDATE hook_deliveries SET status='dead',lease_until=NULL,last_outcome='lease_expired',updated_at=now() WHERE status='pending' AND attempts>=$1 AND lease_until<now()")
+        .bind(MAX_ATTEMPTS).execute(pool).await.map_err(db_error)?;
+    sqlx::query("DELETE FROM hook_deliveries WHERE status IN ('delivered','dead') AND updated_at < now() - make_interval(days => $1)")
+        .bind(RETENTION_DAYS).execute(pool).await.map_err(db_error)?;
+    Ok(())
+}
+
+/// Leases due rows (SKIP LOCKED, so instances never share an attempt) and sends them.
+async fn drain(s: &AppState) -> Result<(), ApiError> {
+    let rows = sqlx::query(
+        "UPDATE hook_deliveries d SET lease_until=now()+make_interval(secs => $1),attempts=d.attempts+1,updated_at=now() \
+         FROM realm_hooks h WHERE h.id=d.hook_id AND h.tenant_id=d.tenant_id AND d.id IN ( \
+           SELECT q.id FROM hook_deliveries q \
+           JOIN realm_hooks qh ON qh.id=q.hook_id AND qh.tenant_id=q.tenant_id \
+           JOIN realms r ON r.id=qh.realm_id AND r.tenant_id=qh.tenant_id \
+           WHERE q.status='pending' AND q.next_attempt_at<=now() AND q.attempts<$2 \
+             AND (q.lease_until IS NULL OR q.lease_until<now()) \
+             AND qh.enabled AND qh.paused_at IS NULL AND r.enabled \
+           ORDER BY q.next_attempt_at LIMIT $3 FOR UPDATE OF q SKIP LOCKED) \
+         RETURNING d.id,d.tenant_id,d.trigger,d.user_id,d.payload,d.attempts,extract(epoch FROM d.created_at)::bigint AS created_at, \
+           h.id AS hook_id,h.realm_id,h.url,h.encrypted_secret,h.timeout_ms",
+    )
+    .bind(LEASE_SECONDS as f64)
+    .bind(MAX_ATTEMPTS)
+    .bind(BATCH)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+    for row in rows {
+        let trigger = match row
+            .try_get::<String, _>("trigger")
+            .map_err(db_error)?
+            .as_str()
+        {
+            "post_registration" => Trigger::PostRegistration,
+            "post_change_password" => Trigger::PostChangePassword,
+            _ => continue,
+        };
+        let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+        let user: Option<Uuid> = row.try_get("user_id").map_err(db_error)?;
+        let event: Value = row.try_get("payload").map_err(db_error)?;
+        let envelope = Envelope {
+            id: row.try_get("id").map_err(db_error)?,
+            created_at: row.try_get("created_at").map_err(db_error)?,
+            attempt: row.try_get("attempts").map_err(db_error)?,
+        };
+        let hook = Hook {
+            id: row.try_get("hook_id").map_err(db_error)?,
+            realm: row.try_get("realm_id").map_err(db_error)?,
+            url: row.try_get("url").map_err(db_error)?,
+            encrypted_secret: row.try_get("encrypted_secret").map_err(db_error)?,
+            timeout_ms: row.try_get("timeout_ms").map_err(db_error)?,
+        };
+        let started = Instant::now();
+        let (result, status) = deliver(s, tenant, &hook, trigger, &event, &envelope).await;
+        let outcome = match result {
+            Ok(_) => "delivered",
+            Err(outcome) => outcome,
+        };
+        settle(&s.pool, tenant, &hook, &envelope, outcome, status).await?;
+        let attempt = Attempt {
+            outcome,
+            status,
+            started,
+        };
+        record(&s.pool, tenant, &hook, trigger, user, &envelope, attempt).await?;
+    }
+    Ok(())
+}
+
+/// Stores an attempt's result: delivered, scheduled for retry, or dead-lettered (which pauses
+/// the hook so an owner looks at the endpoint before more events pile onto it).
+async fn settle(
+    pool: &PgPool,
+    tenant: Uuid,
+    hook: &Hook,
+    envelope: &Envelope,
+    outcome: &str,
+    status: Option<u16>,
+) -> Result<(), ApiError> {
+    let status = status.map(i32::from);
+    if outcome == "delivered" {
+        sqlx::query("UPDATE hook_deliveries SET status='delivered',payload=NULL,delivered_at=now(),lease_until=NULL,last_outcome=$2,last_http_status=$3,updated_at=now() WHERE id=$1")
+            .bind(envelope.id).bind(outcome).bind(status).execute(pool).await.map_err(db_error)?;
+        return Ok(());
+    }
+    if let Some(wait) = backoff(envelope.attempt) {
+        sqlx::query("UPDATE hook_deliveries SET next_attempt_at=now()+make_interval(secs => $2),lease_until=NULL,last_outcome=$3,last_http_status=$4,updated_at=now() WHERE id=$1")
+            .bind(envelope.id).bind(wait as f64).bind(outcome).bind(status).execute(pool).await.map_err(db_error)?;
+        return Ok(());
+    }
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    sqlx::query("UPDATE hook_deliveries SET status='dead',lease_until=NULL,last_outcome=$2,last_http_status=$3,updated_at=now() WHERE id=$1")
+        .bind(envelope.id).bind(outcome).bind(status).execute(&mut *tx).await.map_err(db_error)?;
+    let paused = sqlx::query("UPDATE realm_hooks SET paused_at=now(),paused_reason='failures',updated_at=now() WHERE id=$1 AND tenant_id=$2 AND paused_at IS NULL")
+        .bind(hook.id).bind(tenant).execute(&mut *tx).await.map_err(db_error)?;
+    if paused.rows_affected() == 1 {
+        sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id,details) VALUES($1,'system','hook.paused',$2,$3)")
+            .bind(tenant).bind(hook.id)
+            .bind(json!({ "realm_id": hook.realm, "reason": "failures", "delivery_id": envelope.id, "outcome": outcome }))
+            .execute(&mut *tx).await.map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(())
 }
 
 /// The user fields hooks receive. No credentials, hashes or tokens.
@@ -394,11 +574,15 @@ pub(crate) struct HookView {
     url: String,
     timeout_ms: i32,
     enabled: bool,
+    /// Asynchronous hooks only: deliveries queue but are not sent until resumed.
+    paused: bool,
+    /// `manual`, or `failures` when a delivery was dead-lettered.
+    paused_reason: Option<String>,
     created_at: String,
     updated_at: String,
 }
 
-const COLUMNS: &str = "id,trigger,url,timeout_ms,enabled,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at";
+const COLUMNS: &str = "id,trigger,url,timeout_ms,enabled,paused_at IS NOT NULL AS paused,paused_reason,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at";
 
 fn hook_url(raw: &str) -> Result<String, ApiError> {
     if raw.len() > 2048 {
@@ -441,6 +625,13 @@ fn write_error(e: sqlx::Error) -> ApiError {
         return (
             StatusCode::CONFLICT,
             "this environment already has a hook for that trigger".into(),
+        );
+    }
+    if let sqlx::Error::Database(ref err) = e
+        && err.constraint() == Some("realm_hooks_pause_async_only")
+    {
+        return invalid(
+            "only asynchronous triggers can be paused; disable a blocking trigger instead",
         );
     }
     db_error(e)
@@ -527,6 +718,8 @@ pub(crate) struct UpdateHook {
     url: Option<String>,
     timeout_ms: Option<i32>,
     enabled: Option<bool>,
+    /// Pause (true) or resume (false) delivery of queued notifications.
+    paused: Option<bool>,
 }
 
 pub(crate) async fn update(
@@ -541,7 +734,10 @@ pub(crate) async fn update(
     let timeout_ms = timeout(req.timeout_ms)?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let hook: HookView = sqlx::query_as(&format!(
-        "UPDATE realm_hooks SET url=COALESCE($4,url),timeout_ms=COALESCE($5,timeout_ms),enabled=COALESCE($6,enabled),updated_at=now() WHERE id=$1 AND realm_id=$2 AND tenant_id=$3 RETURNING {COLUMNS}"
+        "UPDATE realm_hooks SET url=COALESCE($4,url),timeout_ms=COALESCE($5,timeout_ms),enabled=COALESCE($6,enabled),\
+         paused_at=CASE WHEN $7::boolean IS NULL THEN paused_at WHEN $7 THEN COALESCE(paused_at,now()) END,\
+         paused_reason=CASE WHEN $7::boolean IS NULL THEN paused_reason WHEN $7 THEN COALESCE(paused_reason,'manual') END,\
+         updated_at=now() WHERE id=$1 AND realm_id=$2 AND tenant_id=$3 RETURNING {COLUMNS}"
     ))
     .bind(id)
     .bind(realm)
@@ -549,9 +745,10 @@ pub(crate) async fn update(
     .bind(&url)
     .bind(timeout_ms)
     .bind(req.enabled)
+    .bind(req.paused)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(db_error)?
+    .map_err(write_error)?
     .ok_or_else(not_found)?;
     audit_user(
         &mut tx,
@@ -562,6 +759,7 @@ pub(crate) async fn update(
         json!({
             "realm_id": realm, "trigger": hook.trigger, "host": host(&hook.url),
             "url_changed": url.is_some(), "timeout_ms": hook.timeout_ms, "enabled": hook.enabled,
+            "paused": hook.paused, "pause_changed": req.paused.is_some(),
         }),
     )
     .await?;
@@ -670,6 +868,104 @@ pub(crate) async fn deliveries(
     .await
     .map_err(db_error)?;
     Ok(Json(rows))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(crate) struct QueuedDelivery {
+    id: Uuid,
+    trigger: String,
+    status: String,
+    attempts: i32,
+    next_attempt_at: Option<String>,
+    last_outcome: Option<String>,
+    last_http_status: Option<i32>,
+    created_at: String,
+    delivered_at: Option<String>,
+}
+
+async fn owned_hook(s: &AppState, tenant: Uuid, realm: Uuid, id: Uuid) -> Result<(), ApiError> {
+    sqlx::query("SELECT 1 FROM realm_hooks WHERE id=$1 AND realm_id=$2 AND tenant_id=$3")
+        .bind(id)
+        .bind(realm)
+        .bind(tenant)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .map(|_| ())
+        .ok_or_else(not_found)
+}
+
+/// The asynchronous delivery queue for one hook: the latest 50 events with their state. Event
+/// bodies are never returned.
+pub(crate) async fn queue(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Vec<QueuedDelivery>>, ApiError> {
+    let c = buyer::owner(&s, &headers, &method, realm, MANAGE).await?;
+    owned_hook(&s, c.tenant, realm, id).await?;
+    const TS: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'";
+    let rows = sqlx::query_as(&format!(
+        "SELECT id,trigger,status,attempts,CASE WHEN status='pending' THEN to_char(next_attempt_at AT TIME ZONE 'UTC',{TS}) END AS next_attempt_at,\
+         last_outcome,last_http_status,to_char(created_at AT TIME ZONE 'UTC',{TS}) AS created_at,to_char(delivered_at AT TIME ZONE 'UTC',{TS}) AS delivered_at \
+         FROM hook_deliveries WHERE hook_id=$1 AND tenant_id=$2 ORDER BY created_at DESC, id DESC LIMIT 50"
+    ))
+    .bind(id)
+    .bind(c.tenant)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+    Ok(Json(rows))
+}
+
+/// Requeues a dead-lettered event with a fresh attempt budget. The delivery id is unchanged, so a
+/// receiver that already processed it can still deduplicate. Delivered or pending events are
+/// refused.
+pub(crate) async fn retry(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, id, delivery)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = buyer::owner(&s, &headers, &method, realm, MANAGE).await?;
+    owned_hook(&s, c.tenant, realm, id).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM hook_deliveries WHERE id=$1 AND hook_id=$2 AND tenant_id=$3 FOR UPDATE",
+    )
+    .bind(delivery)
+    .bind(id)
+    .bind(c.tenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    match state.as_deref() {
+        None => return Err((StatusCode::NOT_FOUND, "delivery not found".into())),
+        Some("dead") => {}
+        Some(_) => {
+            return Err((
+                StatusCode::CONFLICT,
+                "only dead-lettered deliveries can be retried".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE hook_deliveries SET status='pending',attempts=0,next_attempt_at=now(),lease_until=NULL,updated_at=now() WHERE id=$1")
+        .bind(delivery)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "hook.delivery_retried",
+        id,
+        json!({ "realm_id": realm, "delivery_id": delivery }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 #[cfg(test)]
@@ -828,6 +1124,19 @@ mod tests {
         );
         assert!(timeout(Some(99)).is_err() && timeout(Some(5001)).is_err());
         assert_eq!(timeout(Some(100)).unwrap(), Some(100));
+    }
+
+    #[test]
+    fn retries_are_bounded_with_growing_backoff() {
+        let waits: Vec<_> = (1..=MAX_ATTEMPTS).map(backoff).collect();
+        assert_eq!(
+            waits,
+            vec![Some(10), Some(60), Some(300), Some(1800), Some(7200), None]
+        );
+        assert_eq!(backoff(MAX_ATTEMPTS + 1), None);
+        assert_eq!(backoff(0), None);
+        assert!(BACKOFF_SECONDS.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(BACKOFF_SECONDS.len() as i32, MAX_ATTEMPTS - 1);
     }
 
     #[test]

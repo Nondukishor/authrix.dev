@@ -37,6 +37,9 @@ type Hook = {
   url: string;
   timeout_ms: number;
   enabled: boolean;
+  /** Notification triggers only: events queue but are not sent. */
+  paused: boolean;
+  paused_reason: "manual" | "failures" | null;
   created_at: string;
   updated_at: string;
 };
@@ -47,6 +50,15 @@ type Delivery = {
   outcome: string | null;
   http_status: number | null;
   duration_ms: number | null;
+};
+type QueuedDelivery = {
+  id: string;
+  status: "pending" | "delivered" | "dead";
+  attempts: number;
+  next_attempt_at: string | null;
+  last_outcome: string | null;
+  last_http_status: number | null;
+  created_at: string;
 };
 
 const triggerNames: Trigger[] = [
@@ -82,6 +94,7 @@ export function ActionsConsole({ realm }: { realm: string }) {
   const [trigger, setTrigger] = useState<Trigger | "">("");
   const [deliveries, setDeliveries] = useState<Record<string, Delivery[]>>({});
   const [deliveryLoading, setDeliveryLoading] = useState<string | null>(null);
+  const [queues, setQueues] = useState<Record<string, QueuedDelivery[]>>({});
   const base = `/realms/${realm}/buyer-api/hooks`;
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -179,6 +192,22 @@ export function ActionsConsole({ realm }: { realm: string }) {
       enabled ? "Trigger enabled." : "Trigger disabled.",
     );
   };
+  const setPaused = async (hook: Hook, paused: boolean) => {
+    await mutate(
+      () => api(`${base}/${hook.id}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
+      paused ? "Deliveries paused. New events are queued until you resume." : "Deliveries resumed.",
+    );
+  };
+  const loadQueue = async (hook: Hook) => {
+    const rows = await api<QueuedDelivery[]>(`${base}/${hook.id}/queue`);
+    setQueues((current) => ({ ...current, [hook.id]: rows }));
+  };
+  const retry = async (hook: Hook, delivery: QueuedDelivery) => {
+    await mutate(async () => {
+      await api(`${base}/${hook.id}/queue/${delivery.id}/retry`, { method: "POST", body: "{}" });
+      await loadQueue(hook);
+    }, hook.paused ? "Delivery requeued. Resume the trigger to send it." : "Delivery requeued.");
+  };
   const remove = async () => {
     if (!selected) return;
     const result = await mutate(() => api(`${base}/${selected.id}`, { method: "DELETE" }), "Webhook trigger deleted.");
@@ -199,12 +228,18 @@ export function ActionsConsole({ realm }: { realm: string }) {
         delete next[hook.id];
         return next;
       });
+      setQueues((current) => {
+        const next = { ...current };
+        delete next[hook.id];
+        return next;
+      });
       return;
     }
     setDeliveryLoading(hook.id);
     setError("");
     try {
       const rows = await api<Delivery[]>(`${base}/${hook.id}/deliveries`);
+      if (!blockingTriggers.has(hook.trigger)) await loadQueue(hook);
       setDeliveries((current) => ({ ...current, [hook.id]: rows }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load delivery history.");
@@ -220,7 +255,7 @@ export function ActionsConsole({ realm }: { realm: string }) {
           <Box sx={{ minWidth: 0, flex: "1 1 380px" }}>
             <Typography component="h2" variant="h6">{tx("Signed webhook triggers")}</Typography>
             <Typography sx={{ mt: 0.75, color: identityColors.muted }}>
-              {tx("Connect an HTTPS endpoint to supported identity events. Requests are signed, tenant-scoped, and audited. This does not run buyer-provided code.")}
+              {tx("Connect an HTTPS endpoint to supported identity events. Requests are signed, tenant-scoped, and audited. To run reviewed code instead, use Actions → Code.")}
             </Typography>
           </Box>
           <Button onClick={openCreate} disabled={loading || availableTriggers.length === 0}>
@@ -247,17 +282,30 @@ export function ActionsConsole({ realm }: { realm: string }) {
               <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
                 <Typography component="h3" sx={{ fontWeight: 700 }}>{tx(triggerLabels[hook.trigger])}</Typography>
                 <Chip label={hook.enabled ? tx("Enabled") : tx("Disabled")} size="small" color={hook.enabled ? "success" : "default"} variant="outlined" />
+                {hook.paused ? (
+                  <Chip
+                    label={tx(hook.paused_reason === "failures" ? "Paused after failures" : "Paused")}
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                  />
+                ) : null}
               </Box>
               <Typography sx={{ mt: 0.75, overflowWrap: "anywhere", color: identityColors.muted }}>{hook.url}</Typography>
               <Typography variant="body2" sx={{ mt: 0.5, color: identityColors.muted }}>{tx("Timeout")}: {hook.timeout_ms} ms</Typography>
               <Typography variant="body2" sx={{ mt: 0.75, color: blockingTriggers.has(hook.trigger) ? identityColors.warning : identityColors.muted }}>
                 {tx(blockingTriggers.has(hook.trigger)
                   ? "Blocking trigger: a denial, error, or timeout will deny the request."
-                  : "Notification trigger: delivery runs asynchronously and does not block the event.")}
+                  : "Notification trigger: delivery runs asynchronously with up to six attempts, then the event is dead-lettered and the trigger pauses.")}
               </Typography>
             </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
               <Switch checked={hook.enabled} onChange={(_, checked) => void setEnabled(hook, checked)} slotProps={{ input: { "aria-label": `${hook.enabled ? "Disable" : "Enable"} ${tx(triggerLabels[hook.trigger])}` } }} />
+              {!blockingTriggers.has(hook.trigger) ? (
+                <Button onClick={() => void setPaused(hook, !hook.paused)} disabled={working}>
+                  {tx(hook.paused ? "Resume deliveries" : "Pause deliveries")}
+                </Button>
+              ) : null}
               <Button onClick={() => openEdit(hook)}>{tx("Edit")}</Button>
               <Button onClick={() => { setSelected(hook); setError(""); setDialog("rotate"); setOneTimeSecret(""); }}>{tx("Rotate secret")}</Button>
               <Button onClick={() => void toggleDeliveries(hook)} disabled={deliveryLoading === hook.id}>
@@ -280,6 +328,26 @@ export function ActionsConsole({ realm }: { realm: string }) {
                   ))}</TableBody>
                 </Table>
               ) : <Typography color="text.secondary">{tx("No deliveries recorded yet.")}</Typography>}
+              {queues[hook.id] ? (
+                <>
+                  <Typography component="h4" sx={{ mt: 2, mb: 1, fontWeight: 650 }}>{tx("Delivery queue")}</Typography>
+                  {queues[hook.id].length ? (
+                    <Table size="small" aria-label={tx("Webhook delivery queue")}>
+                      <TableHead><TableRow><TableCell>{tx("Event time (UTC)")}</TableCell><TableCell>{tx("State")}</TableCell><TableCell>{tx("Attempts")}</TableCell><TableCell>{tx("Last result")}</TableCell><TableCell>{tx("Next attempt (UTC)")}</TableCell><TableCell /></TableRow></TableHead>
+                      <TableBody>{queues[hook.id].map((item) => (
+                        <TableRow key={item.id}>
+                          <TableCell>{item.created_at}</TableCell>
+                          <TableCell>{tx(item.status === "dead" ? "Dead letter" : item.status === "pending" ? "Pending" : "Delivered")}</TableCell>
+                          <TableCell>{item.attempts}</TableCell>
+                          <TableCell>{item.last_outcome ?? "—"}{item.last_http_status ? ` (${item.last_http_status})` : ""}</TableCell>
+                          <TableCell>{item.next_attempt_at ?? "—"}</TableCell>
+                          <TableCell>{item.status === "dead" ? <Button size="small" onClick={() => void retry(hook, item)} disabled={working}>{tx("Retry")}</Button> : null}</TableCell>
+                        </TableRow>
+                      ))}</TableBody>
+                    </Table>
+                  ) : <Typography color="text.secondary">{tx("No queued events.")}</Typography>}
+                </>
+              ) : null}
             </Box>
           ) : null}
         </Paper>
@@ -288,10 +356,10 @@ export function ActionsConsole({ realm }: { realm: string }) {
       <Paper component="section" sx={{ ...panel, p: { xs: 2.5, sm: 3 } }}>
         <Typography component="h2" variant="h6">{tx("Webhook receiver contract")}</Typography>
         <Typography sx={{ mt: 1, color: identityColors.muted }}>
-          {tx("Verify Identity-Signature using HMAC-SHA256 over the timestamp, a period, and the exact raw request body. Reject timestamps outside the five-minute replay window and deduplicate Identity-Delivery-Id.")}
+          {tx("Verify Identity-Signature using HMAC-SHA256 over the timestamp, a period, and the exact raw request body. Reject timestamps outside the five-minute replay window and deduplicate Identity-Delivery-Id: retries and manual redeliveries reuse it with a fresh signature.")}
         </Typography>
         <Box component="pre" sx={{ mt: 1.5, mb: 0, p: 1.5, overflowX: "auto", borderRadius: 1, bgcolor: identityColors.background, fontSize: 13 }}>
-          {"Identity-Signature: t=<unix-seconds>,v1=<hex-hmac>\nIdentity-Delivery-Id: <unique-delivery-id>"}
+          {"Identity-Signature: t=<unix-seconds>,v1=<hex-hmac>\nIdentity-Delivery-Id: <unique-delivery-id>\nIdentity-Delivery-Attempt: <1-6>"}
         </Box>
         <Typography sx={{ mt: 1.5, color: identityColors.muted }}>
           {tx("Blocking triggers require a successful JSON response with allow set to true. Invalid responses, denials, or timeouts reject the request. Only post-login and token-exchange triggers may add non-reserved claims.")}

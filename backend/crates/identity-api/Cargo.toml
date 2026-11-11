@@ -54,6 +54,8 @@ lettre = { version = "0.11.23", default-features = false, features = ["smtp-tran
 libgssapi = "0.9.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum"] }
 axum-server = { version = "0.8.0", default-features = false, features = ["tls-rustls-no-provider"] }
+wat = "1"
+wasmparser = "0.243"
 
 [lints]
 workspace = true

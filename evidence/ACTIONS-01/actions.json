@@ -1,0 +1,96 @@
+{
+  "task": "ACTIONS-01",
+  "date": "2026-11-12",
+  "environment": "macOS host (Darwin 27.2.0, arm64); Rust 1.99.1 debug build of identity-api; disposable Postgres.app cluster; local self-signed HTTPS hook receiver; Docker Desktop 29.9.3 (linux/arm64) for the Linux action runner (image identity-action-runner:dev built from backend/Dockerfile --target action-runner) and the full API image",
+  "scope": [
+    "Durable notification delivery: hook_deliveries queue (migration 0072), 6 attempts with 10s/60s/5m/30m/2h backoff, stable delivery id, SKIP LOCKED leases, dead letters, automatic pause on dead letter, manual pause/resume, dead-letter retry, queue history API",
+    "Versioned code actions (migration 0073, actions.rs): WAT source compiled and contract-checked on save; draft/in_review/approved/rejected/published/retired; four-eyes review enforced in API and database; publish/rollback/disable; per-execution audit",
+    "Isolated execution: separate identity-action-runner process per execution (Wasmtime, no imports, fuel, 16 MiB memory, rlimits, Linux seccomp deny-list); API startup self-test; fail closed when unavailable",
+    "Dashboard: Actions > Triggers shows pause state, delivery queue and retry; new Actions > Code page for actions, versions and review steps"
+  ],
+  "commands": [
+    {
+      "command": "cargo test -p identity-action-runner",
+      "exit_code": 0,
+      "summary": "8 tests on macOS: contract answer, probe module, any import refused, infinite loop -> fuel_exhausted, memory cap at instantiation and growth, bounded/JSON answers and out-of-bounds pointer, traps/missing exports/invalid/oversized modules, non-Linux confine() refuses"
+    },
+    {
+      "command": "docker run rust:1.99.1-bookworm cargo clippy --locked -p identity-action-runner --all-targets -- -D warnings && cargo test --locked -p identity-action-runner",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/runner-linux-clippy-test.log",
+      "summary": "Linux (seccomp code path) clippy clean; 7 tests pass"
+    },
+    {
+      "command": "docker build -f backend/Dockerfile --target action-runner -t identity-action-runner:dev .",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/runner-image-build.log"
+    },
+    {
+      "command": "scripts/action-runner-docker.sh self-test; docker run --rm identity-action-runner:dev self-test",
+      "exit_code": 0,
+      "summary": "{\"ok\":true,\"isolation\":[\"no_imports\",\"fuel\",\"memory_limit\",\"rlimits\",\"seccomp\"]}: opening /proc/self/status, binding a TCP socket and spawning /bin/true are refused after confinement, and a probe module still runs"
+    },
+    {
+      "command": "backend/target/debug/identity-action-runner self-test (macOS host)",
+      "exit_code": 1,
+      "summary": "{\"ok\":false,\"error\":\"isolation_unavailable\"}: no unconfined fallback"
+    },
+    {
+      "command": "framed module with an import piped to scripts/action-runner-docker.sh run",
+      "exit_code": 1,
+      "summary": "{\"ok\":false,\"error\":\"imports_forbidden\"}"
+    },
+    {
+      "command": "docker build -f backend/Dockerfile -t identity-api:actions-check . && runner self-test inside the API image",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/api-image-build.log",
+      "summary": "API image ships the runner with ACTION_RUNNER_PATH set; self-test passes as uid 10001"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --workspace --all-targets",
+      "exit_code": 0,
+      "summary": "identity-api 108 tests (incl. hooks retry/backoff bounds; actions module contract, runner error mapping, input bounds, missing runtime), runner 8, other targets 12"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "exit_code": 101,
+      "summary": "Only failure is the pre-existing too_many_arguments in scim.rs:533 (recorded since SAAS-01 forms work); no findings in hooks.rs, actions.rs or the runner"
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin ACTION_RUNNER_PATH=$PWD/scripts/action-runner-docker.sh python3 scripts/hooks_regression.py",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/hooks-actions-regression.log",
+      "summary": "15 PASS sections: the 7 GAP-HOOKS sections unchanged, plus retries with stable delivery id, fresh signatures and 10s backoff then dead letter and auto-pause after 6; paused hooks hold events; blocking hooks cannot be paused; queue/retry need session, Origin, permission and tenant (404 cross-tenant); resume drains held and retried events once; bodies dropped after delivery; two API instances never double-send 12 events; code-action management authz and tenant checks; author cannot approve or reject (API 403 and database constraint); publish/retire/rollback/disable; deny, fuel exhaustion, reserved claim, malformed answer deny login with code consumed; tampered stored module (integrity_failed) and smuggled import module (imports_forbidden) deny; webhook cannot overwrite an action claim; action input contains no password, client secret, signing secret, session or admin token; audit carries no source, inputs or answers; without a runtime nothing publishes and published actions deny until disabled"
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --smoke|--oauth|--flows|--ext --port <free>",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/regressions/",
+      "summary": "Protocol suites touching the decision path pass; these suites' own evidence directories were snapshotted and restored so other tasks' records were not overwritten"
+    },
+    {
+      "command": "pnpm run typecheck && pnpm run lint && pnpm run build (apps/dashboard)",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/dashboard-build.log"
+    },
+    {
+      "command": "WEB_TEST_PORT=<free> pnpm exec playwright test (apps/dashboard)",
+      "exit_code": 0,
+      "log": "evidence/ACTIONS-01/dashboard-playwright.log",
+      "summary": "44 passed, 2 skipped (existing live-API tests that need env). The owner dashboard test now also covers paused-after-failures display, dead-letter retry, resume, and creating, drafting, submitting, approving, publishing and disabling a code action against mocked APIs"
+    }
+  ],
+  "not_verified": [
+    "No independent security review of the runner, seccomp filter or Wasmtime configuration.",
+    "The running Docker Compose stack was not restarted with the new image; live code-action execution was verified through the host API with the containerized runner, and the runner self-test inside the API image.",
+    "Lease-expiry recovery after a crashed sender (sweep of exhausted leased rows) is covered by code review only, not by a regression.",
+    "Dashboard flows for code actions and the delivery queue were tested against mocked APIs, not the live API."
+  ],
+  "side_effects": [
+    "runtime_regression.py --smoke and --oauth write to evidence/BASE-04 and evidence/OAUTH-01. Copies of this run's outputs are in evidence/ACTIONS-01/regressions/smoke-out and oauth-out. BASE-04 files and OAUTH-01/integration-smoke.log were restored to HEAD. OAUTH-01/api-start-1.log, api-start-2.log and runtime-results.json already had uncommitted changes before this task; they now hold this run's (passing) output and the earlier uncommitted versions could not be recovered. FLOWS-01, EXT-01 and BASE-03 were snapshotted and restored."
+  ]
+}

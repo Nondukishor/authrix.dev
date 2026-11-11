@@ -1,0 +1,261 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.72kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/rust:1.99.1-bookworm
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:bookworm-slim
+#3 DONE 0.9s
+
+#2 [internal] load metadata for docker.io/library/rust:1.99.1-bookworm
+#2 DONE 0.9s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 172B done
+#4 DONE 0.0s
+
+#5 [action-runner 1/3] FROM docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+#5 resolve docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc done
+#5 DONE 0.0s
+
+#6 [action-runner 2/3] RUN useradd --system --uid 10002 --no-create-home action-runner
+#6 CACHED
+
+#7 [runner-builder 1/4] FROM docker.io/library/rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c
+#7 resolve docker.io/library/rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 272.70kB done
+#8 DONE 0.0s
+
+#9 [runner-builder 2/4] WORKDIR /workspace
+#9 CACHED
+
+#10 [runner-builder 3/4] COPY backend/ .
+#10 DONE 0.0s
+
+#11 [runner-builder 4/4] RUN cargo build --release --locked -p identity-action-runner
+#11 0.095 info: syncing channel updates for 1.99.1-aarch64-unknown-linux-gnu
+#11 0.297 info: latest update on 2026-10-15 for version 1.99.1 (58cf8f9c3 2026-10-13)
+#11 0.307 info: downloading 2 components
+#11 2.095     Updating crates.io index
+#11 7.267  Downloading crates ...
+#11 7.350   Downloaded embedded-io v0.6.1
+#11 7.353   Downloaded heck v0.5.0
+#11 7.355   Downloaded itoa v1.0.18
+#11 7.364   Downloaded anyhow v1.0.104
+#11 7.370   Downloaded futures-io v0.3.34
+#11 7.371   Downloaded futures-task v0.3.34
+#11 7.372   Downloaded wasmtime-internal-versioned-export-macros v50.0.1
+#11 7.373   Downloaded wasmtime-internal-jit-debug v50.0.1
+#11 7.374   Downloaded wasmtime-internal-jit-icache-coherence v50.0.1
+#11 7.376   Downloaded cranelift-srcgen v0.137.1
+#11 7.380   Downloaded zmij v1.0.23
+#11 7.383   Downloaded wasmtime-internal-unwinder v50.0.1
+#11 7.392   Downloaded cranelift-codegen-shared v0.137.1
+#11 7.393   Downloaded equivalent v1.0.3
+#11 7.394   Downloaded futures-sink v0.3.34
+#11 7.395   Downloaded generic-array v0.14.7
+#11 7.397   Downloaded leb128fmt v0.1.0
+#11 7.398   Downloaded memfd v0.6.6
+#11 7.400   Downloaded pulley-macros v50.0.1
+#11 7.401   Downloaded stable_deref_trait v1.2.1
+#11 7.402   Downloaded bitflags v2.13.2
+#11 7.406   Downloaded block-buffer v0.10.4
+#11 7.408   Downloaded cfg-if v1.0.5
+#11 7.409   Downloaded cranelift-control v0.137.1
+#11 7.411   Downloaded crypto-common v0.1.7
+#11 7.412   Downloaded embedded-io v0.4.0
+#11 7.414   Downloaded futures-core v0.3.34
+#11 7.415   Downloaded errno v0.3.14
+#11 7.417   Downloaded fnv v1.0.7
+#11 7.424   Downloaded cranelift-bitset v0.137.1
+#11 7.425   Downloaded rustc-hash v2.1.3
+#11 7.426   Downloaded version_check v0.9.5
+#11 7.428   Downloaded wasmtime-internal-component-util v50.0.1
+#11 7.429   Downloaded cranelift-native v0.137.1
+#11 7.436   Downloaded cpufeatures v0.2.17
+#11 7.437   Downloaded cobs v0.3.0
+#11 7.449   Downloaded find-msvc-tools v0.1.15
+#11 7.450   Downloaded rlimit v0.11.0
+#11 7.455   Downloaded slab v0.4.12
+#11 7.456   Downloaded termcolor v1.4.1
+#11 7.457   Downloaded foldhash v0.2.0
+#11 7.458   Downloaded cranelift-entity v0.137.1
+#11 7.460   Downloaded digest v0.10.7
+#11 7.462   Downloaded rustc-demangle v0.1.28
+#11 7.464   Downloaded sha2 v0.10.9
+#11 7.467   Downloaded target-lexicon v0.13.5
+#11 7.469   Downloaded thiserror v2.0.21
+#11 7.476   Downloaded either v1.19.0
+#11 7.478   Downloaded pin-project-lite v0.2.17
+#11 7.483   Downloaded async-trait v0.1.92
+#11 7.487   Downloaded thiserror-impl v2.0.21
+#11 7.494   Downloaded postcard v1.1.3
+#11 7.505   Downloaded arbitrary v1.5.0
+#11 7.510   Downloaded once_cell v1.21.4
+#11 7.513   Downloaded allocator-api2 v0.2.21
+#11 7.515   Downloaded futures-channel v0.3.34
+#11 7.534   Downloaded semver v1.0.28
+#11 7.536   Downloaded smallvec v1.16.4
+#11 7.537   Downloaded wasmtime-internal-fiber v50.0.1
+#11 7.539   Downloaded cranelift-assembler-x64 v0.137.1
+#11 7.541   Downloaded futures v0.3.34
+#11 7.545   Downloaded quote v1.0.47
+#11 7.553   Downloaded addr2line v0.26.1
+#11 7.555   Downloaded log v0.4.34
+#11 7.557   Downloaded wasmtime-internal-core v50.0.1
+#11 7.560   Downloaded cranelift-bforest v0.137.1
+#11 7.561   Downloaded crc32fast v1.5.3
+#11 7.563   Downloaded unicode-ident v1.0.27
+#11 7.566   Downloaded serde_core v1.0.229
+#11 7.569   Downloaded serde_derive v1.0.229
+#11 7.571   Downloaded wasmprinter v0.261.0
+#11 7.573   Downloaded proc-macro2 v1.0.107
+#11 7.575   Downloaded shlex v2.0.1
+#11 7.577   Downloaded cranelift-assembler-x64-meta v0.137.1
+#11 7.579   Downloaded cranelift-frontend v0.137.1
+#11 7.598   Downloaded pulley-interpreter v50.0.1
+#11 7.601   Downloaded cpp_demangle v0.5.1
+#11 7.603   Downloaded wasm-encoder v0.261.0
+#11 7.607   Downloaded cranelift-isle v0.137.1
+#11 7.615   Downloaded serde v1.0.229
+#11 7.619   Downloaded memchr v2.8.3
+#11 7.625   Downloaded cranelift-codegen-meta v0.137.1
+#11 7.628   Downloaded indexmap v2.14.2
+#11 7.632   Downloaded cc v1.10.0
+#11 7.635   Downloaded bumpalo v3.20.3
+#11 7.637   Downloaded typenum v1.20.1
+#11 7.653   Downloaded seccompiler v0.5.0
+#11 7.672   Downloaded regalloc2 v0.15.2
+#11 7.678   Downloaded itertools v0.14.0
+#11 7.683   Downloaded serde_json v1.0.154
+#11 7.689   Downloaded libm v0.2.16
+#11 7.697   Downloaded futures-util v0.3.34
+#11 7.706   Downloaded hashbrown v0.16.1
+#11 7.716   Downloaded hashbrown v0.17.1
+#11 7.840   Downloaded wasmtime-internal-cranelift v50.0.1
+#11 7.849   Downloaded syn v3.0.9
+#11 7.860   Downloaded wasmparser v0.261.0
+#11 7.868   Downloaded gimli v0.33.0
+#11 7.899   Downloaded wasmtime-environ v50.0.1
+#11 7.921   Downloaded rustix v1.1.6
+#11 7.951   Downloaded object v0.40.0
+#11 8.088   Downloaded libc v0.2.191
+#11 8.163   Downloaded wasmtime v50.0.1
+#11 8.191   Downloaded cranelift-codegen v0.137.1
+#11 8.379   Downloaded linux-raw-sys v0.12.1
+#11 8.496    Compiling proc-macro2 v1.0.107
+#11 8.496    Compiling unicode-ident v1.0.27
+#11 8.496    Compiling quote v1.0.47
+#11 8.496    Compiling serde_core v1.0.229
+#11 8.499    Compiling libm v0.2.16
+#11 8.500    Compiling serde v1.0.229
+#11 8.500    Compiling foldhash v0.2.0
+#11 8.504    Compiling wasmtime-internal-core v50.0.1
+#11 8.504    Compiling cranelift-srcgen v0.137.1
+#11 8.508    Compiling version_check v0.9.5
+#11 8.508    Compiling libc v0.2.191
+#11 8.614    Compiling cranelift-assembler-x64-meta v0.137.1
+#11 8.634    Compiling hashbrown v0.17.1
+#11 8.644    Compiling thiserror v2.0.21
+#11 8.661    Compiling typenum v1.20.1
+#11 8.661    Compiling cfg-if v1.0.5
+#11 8.661    Compiling generic-array v0.14.7
+#11 8.672    Compiling log v0.4.34
+#11 8.694    Compiling cranelift-isle v0.137.1
+#11 8.750    Compiling equivalent v1.0.3
+#11 8.759    Compiling target-lexicon v0.13.5
+#11 8.787    Compiling heck v0.5.0
+#11 8.805    Compiling cranelift-codegen-shared v0.137.1
+#11 8.852    Compiling allocator-api2 v0.2.21
+#11 8.930    Compiling bitflags v2.13.2
+#11 8.992    Compiling syn v3.0.9
+#11 9.020    Compiling hashbrown v0.16.1
+#11 9.027    Compiling fnv v1.0.7
+#11 9.068    Compiling bumpalo v3.20.3
+#11 9.167    Compiling cpufeatures v0.2.17
+#11 9.204    Compiling arbitrary v1.5.0
+#11 9.229    Compiling rustc-hash v2.1.3
+#11 9.242    Compiling block-buffer v0.10.4
+#11 9.266    Compiling crypto-common v0.1.7
+#11 9.276    Compiling anyhow v1.0.104
+#11 9.310    Compiling cranelift-bitset v0.137.1
+#11 9.327    Compiling digest v0.10.7
+#11 9.339    Compiling crc32fast v1.5.3
+#11 9.356    Compiling memchr v2.8.3
+#11 9.375    Compiling leb128fmt v0.1.0
+#11 9.415    Compiling sha2 v0.10.9
+#11 9.424    Compiling termcolor v1.4.1
+#11 9.455    Compiling wasm-encoder v0.261.0
+#11 9.535    Compiling cranelift-assembler-x64 v0.137.1
+#11 9.560    Compiling cranelift-control v0.137.1
+#11 9.590    Compiling find-msvc-tools v0.1.15
+#11 9.637    Compiling semver v1.0.28
+#11 9.661    Compiling wasmtime-internal-component-util v50.0.1
+#11 9.671    Compiling wasmtime-internal-unwinder v50.0.1
+#11 9.677    Compiling rustix v1.1.6
+#11 9.679    Compiling shlex v2.0.1
+#11 9.697    Compiling linux-raw-sys v0.12.1
+#11 9.739    Compiling cc v1.10.0
+#11 9.749    Compiling wasmtime-internal-cranelift v50.0.1
+#11 9.805    Compiling either v1.19.0
+#11 9.843    Compiling zmij v1.0.23
+#11 9.866    Compiling serde_json v1.0.154
+#11 9.919    Compiling indexmap v2.14.2
+#11 9.923    Compiling itertools v0.14.0
+#11 9.947    Compiling rlimit v0.11.0
+#11 9.989    Compiling once_cell v1.21.4
+#11 10.00    Compiling itoa v1.0.18
+#11 10.01    Compiling seccompiler v0.5.0
+#11 10.30    Compiling gimli v0.33.0
+#11 10.30    Compiling object v0.40.0
+#11 10.37    Compiling serde_derive v1.0.229
+#11 10.44    Compiling pulley-macros v50.0.1
+#11 10.44    Compiling thiserror-impl v2.0.21
+#11 10.45    Compiling wasmtime-internal-versioned-export-macros v50.0.1
+#11 10.46    Compiling async-trait v0.1.92
+#11 10.70    Compiling wasmtime v50.0.1
+#11 10.71    Compiling pulley-interpreter v50.0.1
+#11 10.96    Compiling memfd v0.6.6
+#11 11.10    Compiling cobs v0.3.0
+#11 11.34    Compiling cranelift-codegen-meta v0.137.1
+#11 11.56    Compiling smallvec v1.16.4
+#11 11.56    Compiling postcard v1.1.3
+#11 11.56    Compiling wasmparser v0.261.0
+#11 11.64    Compiling regalloc2 v0.15.2
+#11 11.74    Compiling wasmtime-internal-jit-icache-coherence v50.0.1
+#11 11.80    Compiling cranelift-entity v0.137.1
+#11 11.98    Compiling cranelift-bforest v0.137.1
+#11 12.19    Compiling cranelift-codegen v0.137.1
+#11 14.67    Compiling wasmprinter v0.261.0
+#11 15.45    Compiling wasmtime-environ v50.0.1
+#11 22.80    Compiling cranelift-native v0.137.1
+#11 22.80    Compiling cranelift-frontend v0.137.1
+#11 37.37    Compiling identity-action-runner v0.1.0 (/workspace/crates/identity-action-runner)
+#11 38.00     Finished `release` profile [optimized] target(s) in 35.93s
+#11 DONE 38.2s
+
+#12 [action-runner 3/3] COPY --from=runner-builder /workspace/target/release/identity-action-runner /usr/local/bin/identity-action-runner
+#12 DONE 0.0s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 0.2s done
+#13 exporting manifest sha256:c1010f896c61f1c5f345ac5d713e25ec1cc699efb3fa1a77193e53d5f3f69ee6 done
+#13 exporting config sha256:a09ccf755504a5b3c728f60faed37521267b5cf30e0862579cc41c321fde5338 done
+#13 exporting attestation manifest sha256:2aedc89bc6001365d6215eaca2150118027b4f7e899c9e84c5cd0d5c62de9508 done
+#13 exporting manifest list sha256:5f9f5fd65f8c80f8f597093986cfd01881174b4673e47afe39159d79e6342221 done
+#13 naming to docker.io/library/identity-action-runner:dev done
+#13 unpacking to docker.io/library/identity-action-runner:dev 0.0s done
+#13 DONE 0.3s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/py01qqx5jyqkkaql45lledxab
+exit=0

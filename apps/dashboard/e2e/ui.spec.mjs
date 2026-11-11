@@ -465,6 +465,7 @@ test('email verification completion keeps a validated application sign-in return
 });
 
 test('owner dashboard reads scoped organization and user data from the identity APIs', async ({ page }) => {
+  test.setTimeout(90_000);
   const realm = '9c77f48e-10c6-4d58-a49e-e0668c887f74';
   const second = 'c7fc21ab-8514-4bcf-b899-e7b0097cf4a7';
   let mau = 7;
@@ -513,6 +514,39 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await page.route('**/api-backend/realms/*/buyer-api/application-scopes', route => route.fulfill({ json: [] }));
   let managedHooks = [];
   const hookCreateRequests = [];
+  const hookRetries = [];
+  let hookQueue = [{ id: 'delivery-one', trigger: 'post_registration', status: 'dead', attempts: 6, next_attempt_at: null, last_outcome: 'http_error', last_http_status: 500, created_at: '2026-11-12T00:00:00Z', delivered_at: null }];
+  let codeActions = [];
+  let codeVersions = [];
+  const codeRequests = [];
+  await page.route('**/api-backend/realms/*/buyer-api/actions**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/actions')[1] || '';
+    if (request.method() !== 'GET') codeRequests.push({ method: request.method(), path, body: request.postDataJSON() });
+    if (path === '/runtime') return route.fulfill({ json: { available: true, reason: null, isolation: ['no_imports', 'fuel', 'memory_limit', 'rlimits', 'seccomp'] } });
+    if (!path && request.method() === 'GET') return route.fulfill({ json: codeActions });
+    if (!path && request.method() === 'POST') {
+      codeActions = [{ id: 'action-one', ...request.postDataJSON(), enabled: true, active_version: null, created_at: '2026-11-12T00:00:00Z', updated_at: '2026-11-12T00:00:00Z' }];
+      return route.fulfill({ status: 201, json: codeActions[0] });
+    }
+    if (path.endsWith('/versions') && request.method() === 'GET') return route.fulfill({ json: codeVersions });
+    if (path.endsWith('/versions') && request.method() === 'POST') {
+      codeVersions = [{ id: 'version-one', version: 1, status: 'draft', source: request.postDataJSON().source, module_sha256: 'ab'.repeat(32), module_bytes: 180, notes: request.postDataJSON().notes, created_by: 'owner', created_at: '2026-11-12T00:00:00Z', reviewed_by: null, review_note: null, published_at: null }];
+      return route.fulfill({ status: 201, json: codeVersions[0] });
+    }
+    const step = path.split('/').at(-1);
+    const next = { submit: 'in_review', approve: 'approved', publish: 'published' }[step];
+    if (next) {
+      codeVersions = codeVersions.map(version => ({ ...version, status: next }));
+      if (step === 'publish') codeActions = codeActions.map(action => ({ ...action, active_version: 1 }));
+      return route.fulfill({ json: codeVersions[0] });
+    }
+    if (request.method() === 'PATCH') {
+      codeActions = codeActions.map(action => ({ ...action, ...request.postDataJSON() }));
+      return route.fulfill({ json: codeActions[0] });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
   await page.route('**/api-backend/realms/*/buyer-api/hooks**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split('/buyer-api/hooks')[1] || '';
@@ -527,6 +561,12 @@ test('owner dashboard reads scoped organization and user data from the identity 
     const id = path.split('/')[1];
     if (path.endsWith('/deliveries')) return route.fulfill({ json: [{ recorded_at: '2026-11-09T01:00:00Z', trigger: managedHooks[0]?.trigger, outcome: 'delivered', http_status: 202, duration_ms: 18 }] });
     if (path.endsWith('/rotate-secret')) return route.fulfill({ json: { hook: managedHooks[0], secret: 'whsec_rotated_once' } });
+    if (path.endsWith('/queue')) return route.fulfill({ json: hookQueue });
+    if (path.endsWith('/retry')) {
+      hookRetries.push(path);
+      hookQueue = hookQueue.map(item => ({ ...item, status: 'pending', attempts: 0, next_attempt_at: '2026-11-12T01:00:00Z' }));
+      return route.fulfill({ status: 202, body: '' });
+    }
     if (request.method() === 'PATCH') {
       managedHooks = managedHooks.map(hook => hook.id === id ? { ...hook, ...request.postDataJSON() } : hook);
       return route.fulfill({ json: managedHooks.find(hook => hook.id === id) });
@@ -1016,6 +1056,59 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await formCard.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('dialog', { name: 'Delete form?' }).getByRole('button', { name: 'Delete form' }).click();
   await expect(page.getByRole('heading', { name: 'No forms yet' })).toBeVisible();
+
+  // Notification triggers: dead letters, retry and resume.
+  managedHooks = [{ id: 'hook-two', trigger: 'post_registration', url: 'https://hooks.example.test/registered', timeout_ms: 2000, enabled: true, paused: true, paused_reason: 'failures', created_at: '2026-11-12T00:00:00Z', updated_at: '2026-11-12T00:00:00Z' }];
+  await page.goto(`/dashboard?realm=${realm}&section=actions`);
+  const notifyCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'After registration' }) });
+  await expect(notifyCard.getByText('Paused after failures')).toBeVisible();
+  await notifyCard.getByRole('button', { name: 'Delivery history' }).click();
+  const queueTable = page.getByRole('table', { name: 'Webhook delivery queue' });
+  await expect(queueTable).toContainText('Dead letter');
+  await expect(queueTable).toContainText('http_error (500)');
+  await queueTable.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('status')).toHaveText('Delivery requeued. Resume the trigger to send it.');
+  expect(hookRetries).toEqual(['/hook-two/queue/delivery-one/retry']);
+  await expect(queueTable).toContainText('Pending');
+  await notifyCard.getByRole('button', { name: 'Resume deliveries' }).click();
+  await expect(page.getByRole('status')).toHaveText('Deliveries resumed.');
+  await expect(notifyCard.getByText('Paused after failures')).toHaveCount(0);
+  await expect(notifyCard.getByRole('button', { name: 'Pause deliveries' })).toBeVisible();
+
+  // Versioned code actions: draft, review, publish.
+  await page.goto(`/dashboard?realm=${realm}&section=action-code`);
+  await expect(page.getByRole('heading', { name: 'Code actions' })).toBeVisible();
+  await expect(page.getByText('Isolated runtime active')).toBeVisible();
+  await page.getByRole('button', { name: 'New code action' }).click();
+  const actionDialog = page.getByRole('dialog', { name: 'New code action' });
+  await actionDialog.getByLabel('Name').fill('Login gate');
+  await actionDialog.getByLabel('Timeout (milliseconds)').fill('50');
+  await actionDialog.getByRole('button', { name: 'Create' }).click();
+  await expect(actionDialog).toBeVisible();
+  expect(codeRequests).toHaveLength(0);
+  await actionDialog.getByLabel('Timeout (milliseconds)').fill('1500');
+  await actionDialog.getByRole('button', { name: 'Create' }).click();
+  expect(codeRequests.at(-1)).toEqual({ method: 'POST', path: '', body: { name: 'Login gate', trigger: 'pre_registration', timeout_ms: 1500 } });
+  const actionCard = page.getByRole('article', { name: 'Login gate' });
+  await expect(actionCard).toContainText('Not published');
+  await actionCard.getByRole('button', { name: 'New version' }).click();
+  const versionDialog = page.getByRole('dialog', { name: 'New version' });
+  await expect(versionDialog.getByLabel('WebAssembly text')).toHaveValue(/export "run"/);
+  await versionDialog.getByLabel('Notes for reviewers').fill('Adds tier claim');
+  await versionDialog.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('status')).toHaveText('Draft version saved. Submit it for review when ready.');
+  const version = actionCard.getByRole('region', { name: 'Version 1' });
+  await expect(version).toContainText('Draft');
+  await version.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(version).toContainText('In review');
+  await version.getByRole('button', { name: 'Approve' }).click();
+  await version.getByRole('button', { name: 'Publish' }).click();
+  await expect(actionCard).toContainText('Live version 1');
+  expect(codeRequests.filter(entry => entry.path.startsWith('/action-one/versions/')).map(entry => entry.path.split('/').at(-1))).toEqual(['submit', 'approve', 'publish']);
+  await actionCard.getByRole('switch', { name: 'Disable Login gate' }).click();
+  await expect(page.getByRole('status')).toHaveText('Code action disabled. It no longer runs.');
+  expect(JSON.stringify(codeRequests)).not.toContain('whsec_');
+
   await page.goto(`/dashboard?realm=${realm}&section=settings`);
   await expect(page.getByRole('heading', { name: 'Workspace environments', level: 1 })).toBeVisible();
   await expect(page.getByText('Current environment: Development')).toBeVisible();
@@ -1177,11 +1270,11 @@ test('live HTTPS application test login completes consent, PKCE, UserInfo, and c
     .getByRole('link', { name: 'Application Profile', exact: true }).click();
   await page.getByText('Manage live-browser-fixture', { exact: true }).click();
   await page.getByRole('button', { name: 'Run test login' }).click();
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Authorization code, PKCE, and UserInfo checks passed.');
-  await expect(page).toHaveURL(/\/dashboard\/test-login$/);
-});
   // Consent is rendered by Next.js/MUI from the live API's screen data (UI-01).
   await expect(page).toHaveURL(/\/browser\/consent\?return_to=/);
   await expect(page.getByRole('heading', { name: /^Authorize / })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveClass(/MuiButton-contained/);
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Authorization code, PKCE, and UserInfo checks passed.');
+  await expect(page).toHaveURL(/\/dashboard\/test-login$/);
+});

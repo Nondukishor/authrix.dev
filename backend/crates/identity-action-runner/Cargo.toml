@@ -1,0 +1,23 @@
+[package]
+name = "identity-action-runner"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Runs one reviewed WebAssembly action per process, with no imports and fixed limits."
+
+[dependencies]
+# Cranelift compiler and runtime only: no WASI, no component model, no module cache, no threads.
+wasmtime = { version = "50.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
+serde_json = "1"
+rlimit = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+seccompiler = "0.5"
+libc = "0.2"
+
+[dev-dependencies]
+wat = "1"
+
+[lints]
+workspace = true

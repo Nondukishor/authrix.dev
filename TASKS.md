@@ -209,10 +209,16 @@ Current status snapshot (as of 2026-11-11): tasks with verified evidence are che
 Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth0 is a feature reference only; the AGENTS.md security invariants apply.
 
 - [x] **GAP-HOOKS [P1]** Signed webhook extensibility hooks (pre/post-registration, post-login custom claims, post-change-password, credentials-exchange)
-  - Status 2026-11-08: done. Migration 0064, `hooks.rs`, `docs/HOOKS.md`; `scripts/hooks_regression.py` passes (`evidence/GAP-HOOKS/hooks.json`). Known limits: notifications are single-attempt; credentials-exchange covers RFC 8693 token exchange only; management is API-only.
+  - Status 2026-11-08: done. Migration 0064, `hooks.rs`, `docs/HOOKS.md`; `scripts/hooks_regression.py` passes (`evidence/GAP-HOOKS/hooks.json`). Known limits: notifications were single-attempt until ACTIONS-01 (2026-11-12); credentials-exchange covers RFC 8693 token exchange only; management is API-only.
   - Depends: SEC-01, FLOWS-01
   - Suggested command: `cargo test --workspace hooks`
   - Done when: HMAC-signed payloads with timestamp/replay window; per-hook timeout; pre-registration and post-login deny by default on error/timeout; custom claims cannot override reserved claims (iss, sub, aud, exp, nonce, acr, amr); per-hook audit log; tenant isolation and SSRF-guarded outbound targets; positive and negative tests.
+
+- [x] **ACTIONS-01 [P1]** Versioned, reviewed code actions in an isolated runner; durable webhook delivery
+  - Status 2026-11-12: done (not production-ready). Migrations 0072 (hook delivery queue, pause) and 0073 (code actions), `actions.rs`, `hooks.rs`, new `identity-action-runner` crate, dashboard Actions → Code and trigger queue UI, `docs/ACTIONS.md`, `docs/HOOKS.md`. Evidence: `evidence/ACTIONS-01/actions.json`. Known limits: no independent security review; seccomp deny-list, same OS user; WebAssembly text only (no Node.js, HTTP, secrets or logging); approval needs a second administrator; crashed-sender lease recovery untested; Compose stack not exercised with the new image; workspace Clippy still fails on pre-existing `scim.rs`.
+  - Depends: GAP-HOOKS, SAAS-01
+  - Suggested command: `PG_BIN=… ACTION_RUNNER_PATH=$PWD/scripts/action-runner-docker.sh python3 scripts/hooks_regression.py` after `docker build -f backend/Dockerfile --target action-runner -t identity-action-runner:dev .`
+  - Done when: versioned lifecycle (draft, review, publish, rollback, disable) with a documented contract; author cannot approve; tenant/realm isolation and audit without source, inputs or answers; code only in a separate process with no imports, fuel, memory, rlimit and seccomp limits proven by a startup self-test, failing closed otherwise; notification webhooks retry with bounded backoff, stable delivery id, dead letter, pause/resume and retry; existing HTTPS/SSRF, signature, timeout and tenant checks unchanged; positive and negative tests.
 
 - [x] **GAP-MFA-RECOVERY [P1]** MFA recovery codes and email OTP factor
   - Status 2026-11-08: done. Recovery codes and email codes verified (`evidence/MFA-01/recovery-codes.json`, `evidence/MFA-01/email-otp.json`). Known gap: first-broker-login checks TOTP inline, so a federated user with only email codes is not challenged there.
