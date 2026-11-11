@@ -1,9 +1,6 @@
 //! CIBA poll-only, explicit browser authentication channel approved by the owner.
 use crate::*;
-use axum::{
-    extract::Form,
-    response::{IntoResponse, Redirect, Response},
-};
+use axum::{extract::Form, response::Response};
 use serde_json::json;
 #[derive(Deserialize)]
 pub(super) struct Start {
@@ -115,31 +112,33 @@ pub(super) async fn inbox(
     let (tenant, user, _, _) = match browser::browser_identity(&s, &headers).await {
         Ok(v) if !headers.contains_key(AUTHORIZATION) => v,
         _ => {
-            return Ok(Redirect::to(&format!(
-                "/browser/login?return_to={}",
-                urlencoding::encode(&format!("/realms/{realm}/ciba"))
-            ))
-            .into_response());
+            return Ok(screen::redirect(
+                &headers,
+                &format!(
+                    "/browser/login?return_to={}",
+                    urlencoding::encode(&format!("/realms/{realm}/ciba"))
+                ),
+            ));
         }
     };
     let rows=sqlx::query("SELECT d.request_id,d.binding_message,c.client_id FROM oauth_device_requests d JOIN realms r ON r.id=d.realm_id JOIN oauth_clients c ON c.id=d.client_pk AND c.realm_id=d.realm_id WHERE d.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND d.target_user_id=$3 AND d.kind='ciba' AND d.status='pending' AND d.expires_at>now() AND c.enabled AND c.ciba_enabled ORDER BY d.created_at DESC LIMIT 20")
         .bind(realm).bind(tenant).bind(user).fetch_all(&s.pool).await.map_err(db_error)?;
-    let mut body = String::from(
-        "<h1>Sign-in requests</h1><p>Open a request only if you started it. Check its binding message on your other device before approving.</p><ul>",
+    let mut page = screen::Screen::new("Sign-in requests").text(
+        "Open a request only if you started it. Check its binding message on your other device before approving.",
     );
-    for row in rows {
-        body.push_str(&format!(
-            "<li><a href='/realms/{realm}/device?ciba_request={}'>{}: {}</a></li>",
-            row.try_get::<Uuid, _>("request_id").map_err(db_error)?,
-            browser::esc(&row.try_get::<String, _>("client_id").map_err(db_error)?),
-            browser::esc(
-                &row.try_get::<String, _>("binding_message")
-                    .map_err(db_error)?
-            )
-        ));
+    if rows.is_empty() {
+        page = page.text("There are no pending sign-in requests.");
     }
-    body.push_str("</ul>");
-    Ok(device::html(body))
+    for row in rows {
+        let request: Uuid = row.try_get("request_id").map_err(db_error)?;
+        let client: String = row.try_get("client_id").map_err(db_error)?;
+        let message: String = row.try_get("binding_message").map_err(db_error)?;
+        page = page.link(
+            format!("{client}: {message}"),
+            format!("/realms/{realm}/device?ciba_request={request}"),
+        );
+    }
+    Ok(screen::show(&headers, page))
 }
 
 pub(super) async fn password_session(s: &AppState, session: &[u8]) -> Result<bool, ApiError> {

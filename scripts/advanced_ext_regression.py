@@ -15,6 +15,8 @@ import uuid
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 from mfa_regression import call, expect as _expect, sql, Totp
+# runtime_regression.py exports the origin it configured for the disposable API.
+BROWSER_ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 
 CHECKS = []
 ADMIN = {'Authorization': 'Bearer ' + os.environ['ADMIN_API_TOKEN']}
@@ -33,7 +35,7 @@ class Fixture:
         self.password = secrets.token_urlsafe(24)
         expect(call('POST', '/v1/credentials/password', {'tenant_id': self.tenant, 'user_id': self.user, 'password': self.password}, ADMIN), 204, 'password')
         self.session = self.login()
-        self.browser = {'Cookie': 'identity_session=' + self.session, 'Origin': 'http://localhost:8080'}
+        self.browser = {'Cookie': 'identity_session=' + self.session, 'Origin': BROWSER_ORIGIN}
         self.prefix = f'/realms/{self.realm}/protocol/openid-connect/'
         self.issuer = os.environ['OIDC_ISSUER_BASE'] + '/realms/' + self.realm
         self.redirect = 'https://client.example/callback'
@@ -222,14 +224,14 @@ def ciba_tests(f):
     expect(call('POST', '/v1/mfa/totp/confirm', {'code': otp.next_code()}, {'Authorization': 'Bearer ' + f.session}), 204, 'CIBA TOTP confirm')
     challenge = expect(call('POST', '/v1/login', {'tenant_id': f.tenant, 'username': 'alice', 'password': f.password}), 200, 'CIBA password login')[1]['access_token']
     login = expect(call('POST', '/v1/mfa/totp/verify-login', {'challenge': challenge, 'code': otp.next_code()}), 200, 'CIBA password+TOTP')
-    browser = {'Cookie': 'identity_session=' + login[1]['access_token'], 'Origin': 'http://localhost:8080'}
+    browser = {'Cookie': 'identity_session=' + login[1]['access_token'], 'Origin': BROWSER_ORIGIN}
     # Simulate previously established non-password contexts in the disposable DB.
     # Step-up must retain their actual factor, never manufacture a password proof.
     for methods, acr, status in [(['hwk', 'user'], 'urn:identity:loa:2', 403), (['kerberos'], 'urn:identity:loa:1', 303)]:
         fake_session = secrets.token_hex(48)
         fake_hash = hashlib.sha256(fake_session.encode()).hexdigest()
         sql(f"INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES('{f.tenant}','{f.user}',decode('{fake_hash}','hex'),now()+interval '1 hour','{json.dumps(methods)}'::jsonb,'{acr}')")
-        identity = {'Cookie': 'identity_session=' + fake_session, 'Origin': 'http://localhost:8080'}
+        identity = {'Cookie': 'identity_session=' + fake_session, 'Origin': BROWSER_ORIGIN}
         expect(call('GET', link, headers=identity), 403, 'CIBA rejects non-password authentication')
         step = expect(call('GET', '/browser/step-up?' + urllib.parse.urlencode({'return_to': link}), headers=identity), status, 'step-up preserves first factor')
         if status == 303:
@@ -240,7 +242,7 @@ def ciba_tests(f):
     csrf = re.search("name='csrf' value='([^']+)'", page[1]).group(1)
     expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, {**browser, 'Origin': 'https://evil.example'}, True), 403, 'CIBA origin negative')
     expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, f.browser, True), 401, 'CIBA revoked password session')
-    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, browser, True), 200, 'CIBA approval')
+    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, browser, True), 303, 'CIBA approval')
     h = hashlib.sha256(pending['auth_req_id'].encode()).hexdigest()
     sql(f"UPDATE oauth_device_requests SET last_polled_at=now()-interval '20 minutes' WHERE device_hash=decode('{h}','hex')")
     token = expect(poll(pending), 200, 'CIBA token')[1]
@@ -260,11 +262,11 @@ def ciba_tests(f):
     fake = secrets.token_hex(48)
     session_hash = hashlib.sha256(fake.encode()).hexdigest()
     sql(f"INSERT INTO user_sessions(tenant_id,user_id,token_hash,expires_at,amr,acr) VALUES('{f.tenant}','{other_user}',decode('{session_hash}','hex'),now()+interval '1 hour','[\"pwd\",\"otp\"]'::jsonb,'urn:identity:loa:2')")
-    wrong_browser = {'Cookie': 'identity_session=' + fake, 'Origin': 'http://localhost:8080'}
+    wrong_browser = {'Cookie': 'identity_session=' + fake, 'Origin': BROWSER_ORIGIN}
     expect(call('GET', f'/realms/{f.realm}/device?ciba_request={request_id}', headers=wrong_browser), 400, 'CIBA target subject correlation')
     confirm = expect(call('GET', f'/realms/{f.realm}/device?ciba_request={request_id}', headers=browser), 200, 'CIBA denial confirmation')
     csrf = re.search("name='csrf' value='([^']+)'", confirm[1]).group(1)
-    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'deny'}, browser, True), 200, 'CIBA denied')
+    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'deny'}, browser, True), 303, 'CIBA denied')
     assert expect(poll(request), 400, 'CIBA denial result')[1]['error'] == 'access_denied'
     expired = expect(start(), 200, 'CIBA expires')[1]
     h = hashlib.sha256(expired['auth_req_id'].encode()).hexdigest()
@@ -276,7 +278,7 @@ def ciba_tests(f):
     rid = sql(f"SELECT request_id FROM oauth_device_requests WHERE device_hash=decode('{h}','hex')")
     page = expect(call('GET', f'/realms/{f.realm}/device?ciba_request={rid}', headers=browser), 200, 'CIBA revocation confirmation')
     csrf = re.search("name='csrf' value='([^']+)'", page[1]).group(1)
-    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, browser, True), 200, 'CIBA revocation approval')
+    expect(call('POST', f'/realms/{f.realm}/device', {'csrf': csrf, 'decision': 'approve'}, browser, True), 303, 'CIBA revocation approval')
     expect(call('POST', '/v1/logout', headers={'Authorization': 'Bearer ' + login[1]['access_token']}), 204, 'CIBA revoke approving session')
     assert expect(poll(request), 400, 'CIBA session revoked before token')[1]['error'] == 'invalid_grant'
     print('PASS: CIBA poll, explicit confidential opt-in, hint and request validation, password+TOTP-bound approval, CSRF, signed claims, pending/backoff and replay')
@@ -291,14 +293,14 @@ def logout_tests(f):
         return call('GET', f.prefix + 'logout?' + urllib.parse.urlencode({**data, **(changes or {})}), headers=browser or f.browser)
     expect(page({'post_logout_redirect_uri': f.logout_redirect + '/evil'}), 400, 'logout exact redirect')
     expect(page({'id_token_hint': token['id_token'][:-8] + 'invalid'}), 400, 'logout signature negative')
-    another = {'Cookie': 'identity_session=' + f.login(), 'Origin': 'http://localhost:8080'}
+    another = {'Cookie': 'identity_session=' + f.login(), 'Origin': BROWSER_ORIGIN}
     expect(page(browser=another), 400, 'logout exact session binding')
     get = expect(page(), 200, 'logout confirmation')
     expect(call('GET', f.prefix + 'userinfo', headers={'Authorization': 'Bearer ' + token['access_token']}), 200, 'logout GET keeps session')
     csrf = re.search("name='csrf' value='([^']+)'", get[1]).group(1)
     expect(call('POST', f.prefix + 'logout', {'csrf': csrf, 'decision': 'approve'}, {**f.browser, 'Origin': 'https://evil.example'}, True), 403, 'logout CSRF origin')
     expect(call('POST', f.prefix + 'logout', {'csrf': 'x' * 96, 'decision': 'approve'}, f.browser, True), 403, 'logout CSRF token')
-    expect(call('POST', f.prefix + 'logout', {'csrf': csrf, 'decision': 'deny'}, f.browser, True), 200, 'logout declined')
+    assert expect(call('POST', f.prefix + 'logout', {'csrf': csrf, 'decision': 'deny'}, f.browser, True), 303, 'logout declined')[2]['Location'] == '/browser/complete?result=still_signed_in'
     expect(call('GET', f.prefix + 'userinfo', headers={'Authorization': 'Bearer ' + token['access_token']}), 200, 'logout decline keeps session')
     expect(call('POST', f.prefix + 'logout', {'csrf': csrf, 'decision': 'approve'}, f.browser, True), 403, 'logout form single use')
     get = expect(page(), 200, 'logout second confirmation')

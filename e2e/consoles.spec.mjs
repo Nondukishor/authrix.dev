@@ -325,8 +325,8 @@ test('sign out returns to the console login', async ({ browser }) => {
 });
 
 test('self-service authenticator setup, then step-up retires the old session', async ({ browser }) => {
-  // The strict realm requires an authenticator; sam has none yet.
-  const { context, page } = await signIn(browser, acme.strictRealm, 'account', 'sam', acme.users.sam.password);
+  // The strict realm requires an authenticator; stella (an account of that realm) has none yet.
+  const { context, page } = await signIn(browser, acme.strictRealm, 'account', 'stella', acme.users.stella.password);
   await expect(page).toHaveURL(/\/browser\/required-actions\?return_to=/);
   const lower = await sessionCookie(context);
   const secret = (await page.locator('code').first().textContent()).trim();

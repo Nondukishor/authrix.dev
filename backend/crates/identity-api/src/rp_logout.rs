@@ -92,10 +92,17 @@ pub(super) async fn page(
     let csrf = oauth::opaque();
     sqlx::query("INSERT INTO oauth_logout_forms(token_hash,session_hash,realm_id,client_pk,redirect_uri,state) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(oauth::digest(&csrf)).bind(session).bind(realm).bind(row.try_get::<Uuid,_>("id").map_err(db_error)?).bind(q.post_logout_redirect_uri).bind(q.state).execute(&s.pool).await.map_err(db_error)?;
-    Ok(device::html(format!(
-        "<h1>Sign out?</h1><p>{} requests to end this browser session. Its access and refresh tokens will stop working.</p><form method='post' action='/realms/{realm}/protocol/openid-connect/logout'><input type='hidden' name='csrf' value='{csrf}'><button name='decision' value='approve'>Sign out</button><button name='decision' value='deny'>Stay signed in</button></form>",
-        browser::esc(&q.client_id)
-    )))
+    Ok(screen::show(
+        &headers,
+        screen::Screen::new("Sign out?")
+            .text(format!("{} requests to end this browser session. Its access and refresh tokens will stop working.", q.client_id))
+            .form(
+                screen::Form::post(format!("/realms/{realm}/protocol/openid-connect/logout"))
+                    .hidden("csrf", csrf)
+                    .decision("Sign out", "approve")
+                    .decision("Stay signed in", "deny"),
+            ),
+    ))
 }
 pub(super) async fn decision(
     Path(realm): Path<Uuid>,
@@ -126,9 +133,7 @@ pub(super) async fn decision(
     }
     if q.decision == "deny" {
         tx.commit().await.map_err(db_error)?;
-        return Ok(device::html(
-            "<h1>Still signed in</h1><p>Your session is unchanged.</p>".into(),
-        ));
+        return Ok(Redirect::to("/browser/complete?result=still_signed_in").into_response());
     }
     sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
         .bind(session)
@@ -150,7 +155,7 @@ pub(super) async fn decision(
         }
         Redirect::to(&uri).into_response()
     } else {
-        device::html("<h1>Signed out</h1><p>You can close this page.</p>".into())
+        Redirect::to("/browser/complete?result=signed_out").into_response()
     };
     let secure = if browser::secure_cookie() {
         "; Secure"

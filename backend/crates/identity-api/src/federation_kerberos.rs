@@ -368,19 +368,19 @@ pub(crate) async fn login(
     Ok(response)
 }
 
+/// Body of the Negotiate challenge. It must be served on this protocol URL with the 401 that
+/// prompts the browser for a ticket, so it uses the minimal server rendering, not Next.js.
 fn page(return_to: &str) -> Response {
     let href = format!(
         "/browser/login?return_to={}",
         urlencoding::encode(return_to)
     );
-    flows::page(
-        "Kerberos sign-in",
-        &format!(
-            "<p>This sign-in accepts only a Kerberos ticket presented by the browser.</p><p><a href='{}'>Choose password sign-in</a></p>",
-            browser::esc(&href)
-        ),
+    screen::show(
+        &HeaderMap::new(),
+        screen::Screen::new("Kerberos sign-in")
+            .text("This sign-in accepts only a Kerberos ticket presented by the browser.")
+            .link("Choose password sign-in", href),
     )
-    .into_response()
 }
 #[derive(Deserialize)]
 pub(crate) struct ReturnTo {

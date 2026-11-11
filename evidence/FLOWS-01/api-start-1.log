@@ -1,4 +1,4 @@
 SAML XML security runtime: /opt/homebrew/bin/xmlsec1
 email delivery: SMTP configured
 kerberos: disabled (kerberos is not configured)
-{"duration_us":87,"event":"http.request","method":"GET","request_id":"6316296a-0cb5-4c69-bb03-7feb2c407ca5","route":"/health","status":200}
+{"duration_us":43,"event":"http.request","method":"GET","request_id":"1a8b452e-704c-4b0a-a94a-836f777150d5","route":"/health","status":200}

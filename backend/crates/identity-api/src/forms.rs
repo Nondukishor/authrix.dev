@@ -165,7 +165,7 @@ pub(crate) struct Pending {
     pub(crate) id: Uuid,
     pub(crate) version: i32,
     pub(crate) name: String,
-    description: String,
+    pub(crate) description: String,
     pub(crate) fields: Vec<Field>,
 }
 
@@ -199,48 +199,25 @@ pub(crate) async fn pending(
     }))
 }
 
-/// The hosted form body. Every owner-supplied string is HTML-escaped.
-pub(crate) fn render(form: &Pending) -> String {
-    let mut html = format!(
-        "<input type='hidden' name='form_id' value='{}'><input type='hidden' name='form_version' value='{}'>",
-        form.id, form.version
-    );
-    if !form.description.is_empty() {
-        html.push_str(&format!("<p>{}</p>", browser::esc(&form.description)));
-    }
-    for field in &form.fields {
-        let name = input_name(&field.key);
-        let label = browser::esc(&field.label);
-        let required = if field.required { " required" } else { "" };
-        let input = |attributes: &str| {
-            format!("<label>{label} <input name='{name}' {attributes}{required}></label>")
-        };
-        html.push_str(&match field.kind {
-            Kind::Text => input(&format!("maxlength='{MAX_TEXT}'")),
-            Kind::Email => input("type='email' maxlength='254' autocomplete='email'"),
-            Kind::Phone => input("type='tel' maxlength='24' autocomplete='tel'"),
-            Kind::Number => input("type='number' step='any'"),
-            Kind::Date => input("type='date'"),
-            Kind::Checkbox => format!(
-                "<label><input type='checkbox' name='{name}' value='on'{required}> {label}</label>"
-            ),
-            Kind::Select => {
-                let options: String = field
-                    .options
-                    .iter()
-                    .map(|option| {
-                        let option = browser::esc(option);
-                        format!("<option value='{option}'>{option}</option>")
-                    })
-                    .collect();
-                format!(
-                    "<label>{label} <select name='{name}'{required}><option value=''></option>{options}</select></label>"
-                )
+/// Adds the hosted form's inputs. Owner-supplied text is escaped by every screen renderer.
+pub(crate) fn fill(form: screen::Form, pending: &Pending) -> screen::Form {
+    form.hidden("form_id", pending.id.to_string())
+        .hidden("form_version", pending.version.to_string())
+        .fields(pending.fields.iter().map(|field| {
+            let base = |kind| {
+                screen::Field::new(input_name(&field.key), field.label.clone(), kind)
+                    .required_if(field.required)
+            };
+            match field.kind {
+                Kind::Text => base("text").length(None, MAX_TEXT),
+                Kind::Email => base("email").length(None, 254).autocomplete("email"),
+                Kind::Phone => base("tel").length(None, 24).autocomplete("tel"),
+                Kind::Number => base("number"),
+                Kind::Date => base("date"),
+                Kind::Checkbox => base("checkbox"),
+                Kind::Select => base("select").options(field.options.clone()),
             }
-        });
-    }
-    html.push_str("<button type='submit'>Continue</button>");
-    html
+        }))
 }
 
 /// Stores a validated answer. Fails if the form was changed or disabled since it was rendered.
@@ -651,11 +628,14 @@ mod tests {
             description: "<script>alert(1)</script>".into(),
             fields: vec![select, field("terms", Kind::Checkbox, true)],
         };
-        let html = render(&form);
+        let html = screen::Screen::new(form.name.clone())
+            .text(form.description.clone())
+            .form(fill(screen::Form::post("/browser/required-actions"), &form).submit("Continue"))
+            .html();
         assert!(!html.contains("<script>") && !html.contains("<b>"));
         assert!(html.contains("&lt;b&gt;Team&lt;/b&gt;"));
         assert!(html.contains("<option value='R&amp;D &#39;core&#39;'>"));
         assert!(html.contains("name='form_version' value='3'"));
-        assert!(html.contains("<input type='checkbox' name='f_terms' value='on' required>"));
+        assert!(html.contains("<input type='checkbox' value='on' name='f_terms' required>"));
     }
 }

@@ -649,8 +649,8 @@
   },
   {
     "check": "logout declined",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -877,8 +877,8 @@
   },
   {
     "check": "CIBA approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -937,8 +937,8 @@
   },
   {
     "check": "CIBA denied",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -979,8 +979,8 @@
   },
   {
     "check": "CIBA revocation approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {

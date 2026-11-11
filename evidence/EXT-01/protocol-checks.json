@@ -583,8 +583,8 @@
   },
   {
     "check": "device approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -649,8 +649,8 @@
   },
   {
     "check": "device denied",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -763,8 +763,8 @@
   },
   {
     "check": "device approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -829,8 +829,8 @@
   },
   {
     "check": "device denied",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -871,8 +871,8 @@
   },
   {
     "check": "second session approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -901,8 +901,8 @@
   },
   {
     "check": "device late action approve",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {
@@ -949,8 +949,8 @@
   },
   {
     "check": "device scope restored approval",
-    "expected_status": 200,
-    "actual_status": 200,
+    "expected_status": 303,
+    "actual_status": 303,
     "passed": true
   },
   {

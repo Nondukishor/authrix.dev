@@ -139,13 +139,13 @@ def run(web):
                     fixture = exercise(pg_bin, tmp, pg_port, api_port, process, https_origin,
                                        provider_issuer, provider_port, provider_state, admin_token)
                     if web:
-                        subprocess.run(["npx", "playwright", "test"], cwd=ROOT / "web", check=True, env={
+                        subprocess.run(["npx", "playwright", "test"], cwd=ROOT / "apps/dashboard", check=True, env={
                             **os.environ,
                             "WEB_TEST_PORT": str(web_port),
                             "IDENTITY_API_ORIGIN": f"http://127.0.0.1:{api_port}",
                         })
                         subprocess.run(["npx", "playwright", "test", "--grep", "live owner dashboard"],
-                                       cwd=ROOT / "web", check=True, env={
+                                       cwd=ROOT / "apps/dashboard", check=True, env={
                             **os.environ,
                             "WEB_TEST_PORT": str(web_port),
                             "IDENTITY_API_ORIGIN": f"http://127.0.0.1:{api_port}",
@@ -162,7 +162,7 @@ def run(web):
                                         "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", browser_key,
                                         "-out", browser_cert], check=True, capture_output=True)
                         subprocess.run(["npx", "playwright", "test", "--grep", "live HTTPS application"],
-                                       cwd=ROOT / "web", check=True, env={
+                                       cwd=ROOT / "apps/dashboard", check=True, env={
                             **os.environ,
                             "WEB_TEST_PORT": str(https_port),
                             "WEB_TEST_TLS_CERT": str(browser_cert),

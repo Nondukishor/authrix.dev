@@ -16,13 +16,16 @@ function isNextPage(pathname: string, method: string): boolean {
   }
   if (/^\/workspaces\/[0-9a-f-]{36}$/i.test(pathname)) return true;
   if (
-    /^\/browser\/(login|signup|reset-password(?:\/confirm)?|verify-email|mfa|passkeys|denied)$/.test(
+    /^\/browser\/(login|signup|reset-password(?:\/confirm)?|verify-email|mfa|passkeys|denied|complete|consent|required-actions|first-broker-login|passwordless(?:\/code|\/link)?)$/.test(
       pathname,
     )
   ) {
     return true;
   }
-  return /^\/realms\/[0-9a-f-]{36}\/console\/(account|admin)$/i.test(pathname);
+  // Protocol screens: the identity API still owns their checks and serves their data.
+  return /^\/realms\/[0-9a-f-]{36}\/(?:console\/(?:account|admin)|device|ciba|protocol\/openid-connect\/logout)$/i.test(
+    pathname,
+  );
 }
 
 function apiDestination(request: NextRequest): URL {
@@ -47,6 +50,18 @@ function apiDestination(request: NextRequest): URL {
   return origin;
 }
 
+/**
+ * Pages whose native form submission continues an OAuth/OIDC protocol flow. Browsers enforce
+ * `form-action` on every redirect after submission, so it would block the final hop to the
+ * application's registered redirect URI; the API validates that URI.
+ */
+function continuesProtocolFlow(pathname: string): boolean {
+  return (
+    /^\/browser\/(consent|required-actions|first-broker-login|passwordless\/(?:code|link))$/.test(pathname) ||
+    /^\/realms\/[0-9a-f-]{36}\/(?:device|protocol\/openid-connect\/logout)$/i.test(pathname)
+  );
+}
+
 function pageResponse(request: NextRequest): NextResponse {
   const bytes = new Uint8Array(18);
   crypto.getRandomValues(bytes);
@@ -63,7 +78,7 @@ function pageResponse(request: NextRequest): NextResponse {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src 'self'",
-    "form-action 'self'",
+    ...(continuesProtocolFlow(request.nextUrl.pathname) ? [] : ["form-action 'self'"]),
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "object-src 'none'",

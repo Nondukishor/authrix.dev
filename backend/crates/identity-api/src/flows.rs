@@ -387,7 +387,7 @@ pub(crate) async fn context(
         realm,
     })
 }
-fn actions_url(return_to: &str) -> String {
+pub(crate) fn actions_url(return_to: &str) -> String {
     format!(
         "/browser/required-actions?return_to={}",
         urlencoding::encode(return_to)
@@ -414,93 +414,161 @@ pub(crate) async fn actions_page(
 ) -> Result<Response, ApiError> {
     let c = context(&s, &headers, realm_of(&q.return_to)?).await?;
     let action = match gate(&s.pool, c.realm, c.tenant, c.user, &c.acr).await? {
-        Gate::Open => return Ok(Redirect::to(&q.return_to).into_response()),
-        Gate::StepUp => return Ok(Redirect::to(&step_up_url(&q.return_to)).into_response()),
+        Gate::Open => return Ok(screen::redirect(&headers, &q.return_to)),
+        Gate::StepUp => return Ok(screen::redirect(&headers, &step_up_url(&q.return_to))),
         Gate::Actions(list) => list[0],
     };
-    let mut form_name = None;
-    let body = match action {
+    // Every branch builds the same CSRF-bound form; only its intro and inputs differ.
+    let csrf = random_token();
+    let form = screen::Form::post("/browser/required-actions")
+        .hidden("csrf", csrf.clone())
+        .hidden("action", action);
+    let page = match action {
         forms::ACTION => {
-            let Some(form) = forms::pending(&s.pool, c.tenant, c.realm, c.user).await? else {
-                return Ok(actions_redirect(&q.return_to).into_response());
+            let Some(pending) = forms::pending(&s.pool, c.tenant, c.realm, c.user).await? else {
+                return Ok(screen::redirect(&headers, &actions_url(&q.return_to)));
             };
-            let body = forms::render(&form);
-            form_name = Some(form.name);
-            body
+            let mut page = screen::Screen::new(pending.name.clone());
+            if !pending.description.is_empty() {
+                page = page.text(pending.description.clone());
+            }
+            page.form(forms::fill(form, &pending).submit("Continue"))
         }
         "UPDATE_PASSWORD" => {
             if directory_managed(&s.pool, c.tenant, c.user).await? {
-                return Ok((
+                return Ok(screen::respond(
+                    &headers,
                     StatusCode::CONFLICT,
-                    page("Password change required", "<p>Your password is managed by your organization's directory. Ask your administrator to complete this change.</p>"),
-                )
-                    .into_response());
+                    screen::Screen::new("Password change required").text("Your password is managed by your organization's directory. Ask your administrator to complete this change."),
+                ));
             }
             let minimum = security_policy::load(&s.pool, c.tenant)
                 .await?
-                .password_min_bytes;
-            format!("<p>You need to change your password to continue. Use at least {minimum} bytes.</p><label>New password <input type='password' name='password' required minlength='{minimum}' maxlength='1024' autocomplete='new-password'></label><label>Confirm password <input type='password' name='password_confirm' required minlength='{minimum}' maxlength='1024' autocomplete='new-password'></label><button type='submit'>Change password</button>")
+                .password_min_bytes as usize;
+            let password = |name: &str, label: &str| {
+                screen::Field::new(name, label, "password")
+                    .required()
+                    .length(Some(minimum), 1024)
+                    .autocomplete("new-password")
+            };
+            screen::Screen::new("Update password")
+                .text(format!(
+                    "You need to change your password to continue. Use at least {minimum} bytes."
+                ))
+                .form(
+                    form.field(password("password", "New password"))
+                        .field(password("password_confirm", "Confirm password"))
+                        .submit("Change password"),
+                )
         }
         "CONFIGURE_TOTP" => {
             let Some(secret) = pending_totp(&s, c.tenant, c.user).await? else {
                 let mut tx = s.pool.begin().await.map_err(db_error)?;
                 complete(&mut tx, c.tenant, c.user, action).await?;
                 tx.commit().await.map_err(db_error)?;
-                return Ok(actions_redirect(&q.return_to).into_response());
+                return Ok(screen::redirect(&headers, &actions_url(&q.return_to)));
             };
-            let cancel = if self_requested(&s.pool, c.tenant, c.user, action).await? {
-                "<button type='submit' name='decision' value='cancel' formnovalidate>Cancel setup</button>"
-            } else {
-                ""
-            };
-            format!(
-                "<p>Your account requires an authenticator app. Add this key, then enter the 6-digit code it shows.</p><p>Key: <code>{secret}</code></p><p>Setup URI: <code>otpauth://totp/Identity?secret={secret}&amp;issuer=Identity&amp;algorithm=SHA1&amp;digits=6&amp;period=30</code></p><label>Code <input name='code' inputmode='numeric' pattern='[0-9]{{6}}' maxlength='6' required autocomplete='one-time-code'></label><button type='submit'>Verify</button>{cancel}"
-            )
+            let mut form = form
+                .field(
+                    screen::Field::new("code", "Code", "text")
+                        .required()
+                        .numeric()
+                        .pattern("[0-9]{6}")
+                        .length(None, 6)
+                        .autocomplete("one-time-code"),
+                )
+                .submit("Verify");
+            if self_requested(&s.pool, c.tenant, c.user, action).await? {
+                form = form.escape("Cancel setup", "cancel");
+            }
+            screen::Screen::new("Set up two-factor authentication")
+                .text("Your account requires an authenticator app. Add this key, then enter the 6-digit code it shows.")
+                .code("Key", secret.clone())
+                .code("Setup URI", format!("otpauth://totp/Identity?secret={secret}&issuer=Identity&algorithm=SHA1&digits=6&period=30"))
+                .form(form)
         }
         "UPDATE_PROFILE" => {
-            let r = sqlx::query("SELECT email,first_name,last_name FROM users WHERE tenant_id=$1 AND id=$2")
-                .bind(c.tenant).bind(c.user).fetch_one(&s.pool).await.map_err(db_error)?;
-            let field = |n: &str| -> Result<String, ApiError> {
-                Ok(browser::esc(&r.try_get::<Option<String>, _>(n).map_err(db_error)?.unwrap_or_default()))
-            };
-            format!(
-                "<p>Please review your profile.</p><label>Email <input type='email' name='email' required maxlength='254' value='{}' autocomplete='email'></label><label>First name <input name='first_name' maxlength='100' value='{}' autocomplete='given-name'></label><label>Last name <input name='last_name' maxlength='100' value='{}' autocomplete='family-name'></label><button type='submit'>Save</button>",
-                field("email")?,
-                field("first_name")?,
-                field("last_name")?
+            let r = sqlx::query(
+                "SELECT email,first_name,last_name FROM users WHERE tenant_id=$1 AND id=$2",
             )
+            .bind(c.tenant)
+            .bind(c.user)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?;
+            let value = |n: &str| -> Result<String, ApiError> {
+                Ok(r.try_get::<Option<String>, _>(n)
+                    .map_err(db_error)?
+                    .unwrap_or_default())
+            };
+            screen::Screen::new("Update profile")
+                .text("Please review your profile.")
+                .form(
+                    form.field(
+                        screen::Field::new("email", "Email", "email")
+                            .required()
+                            .length(None, 254)
+                            .value(value("email")?)
+                            .autocomplete("email"),
+                    )
+                    .field(
+                        screen::Field::new("first_name", "First name", "text")
+                            .length(None, 100)
+                            .value(value("first_name")?)
+                            .autocomplete("given-name"),
+                    )
+                    .field(
+                        screen::Field::new("last_name", "Last name", "text")
+                            .length(None, 100)
+                            .value(value("last_name")?)
+                            .autocomplete("family-name"),
+                    )
+                    .submit("Save"),
+                )
         }
         "VERIFY_EMAIL" => {
-            let email: String = sqlx::query("SELECT email FROM users WHERE tenant_id=$1 AND id=$2 AND email IS NOT NULL")
-                .bind(c.tenant).bind(c.user).fetch_one(&s.pool).await.map_err(db_error)?
-                .try_get("email").map_err(db_error)?;
-            crate::recovery::send_verification(&s, (c.tenant, c.user, c.realm), &email, &q.return_to, 300).await?;
-            format!(
-                "<p>We sent a verification link to <strong>{}</strong>. Open it to continue, then return here.</p><input type='hidden' name='decision' value='resend'><button type='submit'>Resend email</button><p><a href='{}'>I have verified my email</a></p>",
-                browser::esc(&email),
-                browser::esc(&actions_url(&q.return_to))
+            let email: String = sqlx::query(
+                "SELECT email FROM users WHERE tenant_id=$1 AND id=$2 AND email IS NOT NULL",
             )
+            .bind(c.tenant)
+            .bind(c.user)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?
+            .try_get("email")
+            .map_err(db_error)?;
+            crate::recovery::send_verification(
+                &s,
+                (c.tenant, c.user, c.realm),
+                &email,
+                &q.return_to,
+                300,
+            )
+            .await?;
+            screen::Screen::new("Verify your email")
+                .text(format!(
+                    "We sent a verification link to {email}. Open it to continue, then return here."
+                ))
+                .form(form.hidden("decision", "resend").submit("Resend email"))
+                .link("I have verified my email", actions_url(&q.return_to))
         }
-        "TERMS_AND_CONDITIONS" => "<p>You must accept the terms and conditions of this service to continue.</p><button type='submit' name='decision' value='accept'>Accept</button><button type='submit' name='decision' value='decline'>Decline</button>".to_string(),
-        _ => return Err((StatusCode::INTERNAL_SERVER_ERROR, "unsupported action".into())),
+        "TERMS_AND_CONDITIONS" => screen::Screen::new("Terms and conditions")
+            .text("You must accept the terms and conditions of this service to continue.")
+            .form(
+                form.decision("Accept", "accept")
+                    .decision("Decline", "decline"),
+            ),
+        _ => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "unsupported action".into(),
+            ));
+        }
     };
-    let csrf = random_token();
     sqlx::query("INSERT INTO required_action_forms(token_hash,session_hash,action,realm_id,return_to) VALUES($1,$2,$3,$4,$5)")
         .bind(Sha256::digest(csrf.as_bytes()).to_vec()).bind(&c.session).bind(action).bind(c.realm).bind(&q.return_to)
         .execute(&s.pool).await.map_err(db_error)?;
-    let title = match action {
-        "UPDATE_PASSWORD" => "Update password",
-        "CONFIGURE_TOTP" => "Set up two-factor authentication",
-        "UPDATE_PROFILE" => "Update profile",
-        "VERIFY_EMAIL" => "Verify your email",
-        forms::ACTION => form_name.as_deref().unwrap_or("Additional information"),
-        _ => "Terms and conditions",
-    };
-    Ok(page(
-        title,
-        &format!("<form method='post' action='/browser/required-actions'><input type='hidden' name='csrf' value='{csrf}'><input type='hidden' name='action' value='{action}'>{body}</form>"),
-    )
-    .into_response())
+    Ok(screen::show(&headers, page))
 }
 /// Returns the unconfirmed enrollment secret, creating one if needed. `None` when the user
 /// already has an enabled authenticator.

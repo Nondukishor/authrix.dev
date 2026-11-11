@@ -150,7 +150,7 @@ def main():
 
         # 6. A mismatched origin cannot use the passkey (browser RP ID binding and server origin check).
         context.clear_cookies()
-        page.goto(auth_url(host='http://127.0.0.1:8080'))
+        page.goto(auth_url(host=ORIGIN.replace('localhost', '127.0.0.1')))  # same server, different origin
         assert '/browser/login' in page.url
         page.fill('#pk-user', 'dave')
         page.click('#pk-signin')

@@ -27,8 +27,9 @@ async function tenant(label) {
   out.role = async (name, permissions) => {
     out.roles[name] = (await call('POST', '/v1/roles', { tenant_id: t.id, name, permissions }, 201)).id;
   };
-  out.user = async (username, orgs, grants = []) => {
-    const id = (await call('POST', '/v1/users', { tenant_id: t.id, username }, 201)).id;
+  // Users are realm-bound (ENV-ISO-01); `realm` defaults to the tenant's first environment.
+  out.user = async (username, orgs, grants = [], realm = undefined) => {
+    const id = (await call('POST', '/v1/users', { tenant_id: t.id, username, realm_id: realm }, 201)).id;
     const password = randomBytes(18).toString('base64url');
     await call('POST', '/v1/credentials/password', { tenant_id: t.id, user_id: id, password }, 204);
     for (const org of orgs) {
@@ -65,10 +66,12 @@ export default async function globalSetup() {
   await acme.user('ivy', ['Identity team']);
   await acme.user('dave', ['Sales']);
   await acme.user('sam', ['Sales']);
-  // A second realm of the same tenant that requires an authenticator for everyone.
+  // A second realm of the same tenant that requires an authenticator for everyone. Its account
+  // holder must live in that realm: accounts do not cross environments.
   const strict = await call('POST', '/v1/realms', { tenant_id: acme.id, name: 'strict' }, 201);
   await call('PUT', `/v1/realms/${strict.id}/authentication-policy`, { otp: 'required' }, 204);
   acme.strictRealm = strict.id;
+  await acme.user('stella', [], [], strict.id);
 
   const globex = await tenant('globex');
   await globex.org('Globex');

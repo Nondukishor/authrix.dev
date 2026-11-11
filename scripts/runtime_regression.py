@@ -71,7 +71,8 @@ def main():
     db='identity_runtime_'+uuid.uuid4().hex[:16]
     url=urlsplit(env['DATABASE_URL']);env['DATABASE_URL']=urlunsplit(url._replace(path='/'+db))
     if args.oidc:env['VERIFY_OIDC']='1'
-    env.update(BROWSER_ORIGIN=test_origin,LISTEN_ADDR=f'127.0.0.1:{args.port}',ALLOW_INSECURE_BROWSER_COOKIES='true')
+    # The WebAuthn origin follows the browser origin so suites can run on any free port.
+    env.update(BROWSER_ORIGIN=test_origin,WEBAUTHN_ORIGIN=test_origin,LISTEN_ADDR=f'127.0.0.1:{args.port}',ALLOW_INSECURE_BROWSER_COOKIES='true')
     if args.fed:
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression

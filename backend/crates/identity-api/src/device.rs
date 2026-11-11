@@ -2,7 +2,7 @@
 use crate::*;
 use axum::{
     extract::{Form, Query},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 use serde_json::json;
 
@@ -107,27 +107,6 @@ pub(super) struct PageQuery {
     ciba_request: Option<Uuid>,
 }
 
-pub(super) fn html(body: String) -> Response {
-    let mut r = Html(format!("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='referrer' content='origin'><title>Authorize a device</title></head><body><main>{body}</main></body></html>")).into_response();
-    r.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    for (name, value) in [
-        (
-            "content-security-policy",
-            "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        ),
-        ("x-frame-options", "DENY"),
-        ("x-content-type-options", "nosniff"),
-        ("referrer-policy", "origin"),
-    ] {
-        r.headers_mut()
-            .insert(name, axum::http::HeaderValue::from_static(value));
-    }
-    r
-}
-
 pub(super) async fn page(
     Path(realm): Path<Uuid>,
     State(s): State<Shared>,
@@ -152,11 +131,13 @@ pub(super) async fn page(
     let (tenant, user, session, _) = match browser::browser_identity(&s, &headers).await {
         Ok(v) if !headers.contains_key(AUTHORIZATION) => v,
         _ => {
-            return Ok(Redirect::to(&format!(
-                "/browser/login?return_to={}",
-                urlencoding::encode(&return_to)
-            ))
-            .into_response());
+            return Ok(screen::redirect(
+                &headers,
+                &format!(
+                    "/browser/login?return_to={}",
+                    urlencoding::encode(&return_to)
+                ),
+            ));
         }
     };
     let exists: bool = sqlx::query_scalar(
@@ -181,15 +162,30 @@ pub(super) async fn page(
     {
         flows::Gate::Open => {}
         flows::Gate::StepUp => {
-            return Ok(Redirect::to(&flows::step_up_url(&return_to)).into_response());
+            return Ok(screen::redirect(&headers, &flows::step_up_url(&return_to)));
         }
-        flows::Gate::Actions(_) => return Ok(flows::actions_redirect(&return_to).into_response()),
+        flows::Gate::Actions(_) => {
+            return Ok(screen::redirect(&headers, &flows::actions_url(&return_to)));
+        }
     }
     if code.is_none() && q.ciba_request.is_none() {
-        return Ok(html(format!(
-            "<h1>Connect your device</h1><p>Enter the code shown on the device you are using.</p><form method='get' action='/realms/{realm}/device'><label for='code'>Device code</label><input id='code' name='user_code' required maxlength='14' autocomplete='off' aria-describedby='code-help'><p id='code-help'>For example, ABCD-1234-EF56. Only enter a code from your own device.</p><button type='submit'>Continue</button></form>"
-        )));
-    };
+        return Ok(screen::show(
+            &headers,
+            screen::Screen::new("Connect your device")
+                .text("Enter the code shown on the device you are using.")
+                .form(
+                    screen::Form::get(format!("/realms/{realm}/device"))
+                        .field(
+                            screen::Field::new("user_code", "Device code", "text")
+                                .required()
+                                .length(None, 14)
+                                .autocomplete("off")
+                                .help("For example, ABCD-1234-EF56. Only enter a code from your own device."),
+                        )
+                        .submit("Continue"),
+                ),
+        ));
+    }
     let attempts: i32 = sqlx::query_scalar("INSERT INTO oauth_device_lookup_limits(realm_id,session_hash) VALUES($1,$2) ON CONFLICT(realm_id,session_hash) DO UPDATE SET window_start=CASE WHEN oauth_device_lookup_limits.window_start<now()-interval '1 minute' THEN now() ELSE oauth_device_lookup_limits.window_start END, attempts=CASE WHEN oauth_device_lookup_limits.window_start<now()-interval '1 minute' THEN 1 ELSE LEAST(oauth_device_lookup_limits.attempts+1,11) END RETURNING attempts")
         .bind(realm).bind(&session).fetch_one(&s.pool).await.map_err(db_error)?;
     if attempts > 10 {
@@ -205,7 +201,7 @@ pub(super) async fn page(
         ));
     }
     if q.ciba_request.is_some() && !ciba::assurance(&s, &session).await? {
-        return Ok(Redirect::to(&flows::step_up_url(&return_to)).into_response());
+        return Ok(screen::redirect(&headers, &flows::step_up_url(&return_to)));
     }
     let code = code.unwrap_or_default();
     let row=sqlx::query("SELECT d.kind,d.binding_message,d.device_hash,d.requested_scope,d.client_pk,c.client_id FROM oauth_device_requests d JOIN oauth_clients c ON c.id=d.client_pk AND c.realm_id=d.realm_id WHERE d.realm_id=$2 AND d.status='pending' AND d.expires_at>now() AND c.enabled AND ((d.kind='device' AND d.user_code_hash=$1 AND $3::uuid IS NULL AND c.device_authorization_enabled) OR (d.kind='ciba' AND d.request_id=$3 AND d.target_user_id=$4 AND c.ciba_enabled))")
@@ -241,13 +237,21 @@ pub(super) async fn page(
     } else {
         "Approve device"
     };
-    Ok(html(format!(
-        "<h1>Authorize {}</h1><p>Check that <strong>{}</strong> {description}.</p><p>Requested scope: {}</p><p>Approve only if you started this request. Someone asking you to approve their code could gain access to your account.</p><form method='post' action='/realms/{realm}/device'><input type='hidden' name='csrf' value='{}'><button name='decision' value='approve'>{approve_label}</button><button name='decision' value='deny'>Deny</button></form>",
-        browser::esc(&row.try_get::<String, _>("client_id").map_err(db_error)?),
-        browser::esc(&code),
-        browser::esc(&prepared.scope),
-        browser::esc(&csrf)
-    )))
+    let client_id: String = row.try_get("client_id").map_err(db_error)?;
+    Ok(screen::show(
+        &headers,
+        screen::Screen::new(format!("Authorize {client_id}"))
+            .text(format!("Check that the value below {description}."))
+            .code(if q.ciba_request.is_some() { "Binding message" } else { "Device code" }, code)
+            .text(format!("Requested scope: {}", prepared.scope))
+            .text("Approve only if you started this request. Someone asking you to approve their code could gain access to your account.")
+            .form(
+                screen::Form::post(format!("/realms/{realm}/device"))
+                    .hidden("csrf", csrf)
+                    .decision(approve_label, "approve")
+                    .decision("Deny", "deny"),
+            ),
+    ))
 }
 
 async fn session_acr(s: &AppState, hash: &[u8]) -> Result<String, ApiError> {
@@ -323,7 +327,13 @@ pub(super) async fn decision(
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
-    Ok(html(if q.decision=="approve" {"<h1>Device approved</h1><p>Return to your device to continue. You can close this page.</p>"} else {"<h1>Device denied</h1><p>No access was granted. You can close this page.</p>"}.into()))
+    // The result page is static Next.js content; nothing request-specific is reflected.
+    Ok(Redirect::to(if q.decision == "approve" {
+        "/browser/complete?result=device_approved"
+    } else {
+        "/browser/complete?result=device_denied"
+    })
+    .into_response())
 }
 
 pub(super) async fn token(

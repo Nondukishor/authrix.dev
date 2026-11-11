@@ -3,13 +3,13 @@
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 70
+    "migrations": 71
   },
   {
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 2,
     "exit_code": 0,
-    "migrations": 70
+    "migrations": 71
   },
   {
     "command": "python3 scripts/fed_oidc_regression.py",

@@ -40,6 +40,7 @@ mod rp_logout;
 mod saml_keys;
 mod scim;
 mod security_policy;
+mod screen;
 mod session_refresh;
 mod sessions;
 mod social;

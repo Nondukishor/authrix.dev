@@ -1039,7 +1039,9 @@ test('owner dashboard requires sign-in when the identity API has no browser sess
   await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toHaveCount(0);
   await expect(page.locator('#workspace-navigation')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', /browser\/login/);
+  // Sign-in is consolidated on the canonical /login page; it must keep the protected destination.
+  await expect(page.getByRole('link', { name: 'Sign in', exact: true }))
+    .toHaveAttribute('href', `/login?return_to=${encodeURIComponent(`/dashboard?realm=${realm}`)}`);
 });
 
 test('live owner dashboard reads workspace data from the disposable identity API', async ({ page, context, baseURL }) => {
@@ -1064,7 +1066,8 @@ test('live owner dashboard reads workspace data from the disposable identity API
   const realm = process.env.WEB_TEST_REALM;
   await page.goto(`/dashboard?realm=${realm}`);
   await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
-  await expect(page.getByText('tenant-a / Primary · Development', { exact: true })).toBeVisible();
+  // Workspace switcher shows the fixture's live workspace name and environment from the API.
+  await expect(page.getByRole('button', { name: 'Project Alpha / Development', exact: true })).toBeVisible();
   await expect.poll(() => liveSummary).not.toBeNull();
   await expect(page.getByRole('article').filter({ hasText: 'Organizations' })
     .getByText(String(liveSummary.organizations), { exact: true })).toBeVisible();
@@ -1099,7 +1102,8 @@ test('live owner dashboard reads workspace data from the disposable identity API
   await page.getByRole('button', { name: 'Verify DNS and TLS' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'localhost' })).toContainText('DNS and TLS verified');
   await page.goto(`/dashboard?realm=${realm}&section=authentication`);
-  await expect(page.getByLabel('Multi-factor authentication')).toHaveValue('role');
+  await expect(page.getByRole('combobox', { name: 'Multi-factor authentication' }))
+    .toHaveText('Require MFA for selected roles');
   await expect(page.getByRole('checkbox', { name: 'Viewer', exact: true })).toBeChecked();
   await expect(page.getByRole('heading', { name: 'Social and OIDC connections' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Test OIDC' })).toBeVisible();
@@ -1177,3 +1181,7 @@ test('live HTTPS application test login completes consent, PKCE, UserInfo, and c
   await expect(page.getByRole('status')).toHaveText('Authorization code, PKCE, and UserInfo checks passed.');
   await expect(page).toHaveURL(/\/dashboard\/test-login$/);
 });
+  // Consent is rendered by Next.js/MUI from the live API's screen data (UI-01).
+  await expect(page).toHaveURL(/\/browser\/consent\?return_to=/);
+  await expect(page.getByRole('heading', { name: /^Authorize / })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveClass(/MuiButton-contained/);

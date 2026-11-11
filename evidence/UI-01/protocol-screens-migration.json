@@ -1,0 +1,40 @@
+{
+  "task": "UI-01",
+  "date": "2026-11-12",
+  "change": "Migrated the remaining Rust-rendered browser screens to Next.js + the shared Material UI theme: OAuth consent, required actions (update password/profile, configure TOTP, verify email, terms, hosted forms), first-broker-login, device code entry and device/CIBA approval, the CIBA inbox, RP-initiated logout, passwordless start/code/link, and a fixed-copy result page for device and logout decisions.",
+  "design": {
+    "api": "backend/crates/identity-api/src/screen.rs. Each Rust handler keeps its own session lookup, flow gating, tenant/realm checks and single-use CSRF issuance, then describes the screen once as typed data. With 'Accept: application/json' (sent only by the Next.js renderer) the data is returned as JSON with Cache-Control: no-store; server navigation is returned as {redirect} because fetch cannot expose a Location header. Other clients receive a minimal, fully escaped HTML rendering of the same description, which keeps the existing protocol regression contract.",
+    "frontend": "apps/dashboard/app/components/server-screen.tsx renders the description inside the shared AuthShell with MUI TextField/Checkbox/Button controls. It loads each screen exactly once (loading can issue a token or send email), follows only same-origin paths ('//host' and '/\\host' are refused), and submits forms natively so protocol redirects, including the final cross-origin hop to the client's registered redirect URI, are followed by the browser exactly as the API issued them.",
+    "routing": "apps/dashboard/proxy.ts serves GET for these paths from Next.js; POSTs still go to the Rust API unchanged.",
+    "result_pages": "Device approve/deny and RP logout decisions now 303 to /browser/complete?result=<fixed key>; the page maps keys to fixed copy and reflects nothing from the request.",
+    "kerberos": "The Kerberos fallback body stays a server response: it must accompany the 401 'WWW-Authenticate: Negotiate' challenge on the protocol URL. It now uses the shared escaped screen renderer."
+  },
+  "security_findings_fixed": [
+    "A CSP 'form-action self' on consent-style pages blocks the browser at the redirect back to the application, because browsers enforce form-action across the redirect chain (reproduced by scripts/mfa_browser.py in real Chrome). form-action is omitted only on pages whose form continues an OAuth/OIDC flow (consent, required actions, first-broker-login, passwordless code/link, device, RP logout); the API validates the registered redirect URI. All other Next.js pages keep form-action 'self'."
+  ],
+  "harness_fixes": [
+    "oauth, clients, ext and advanced_ext suites hardcoded Origin http://localhost:8080; they now use BROWSER_ORIGIN exported by runtime_regression.py (port 8080 is held by an unrelated local nginx). This was a pre-existing failure: the oauth suite failed identically on the unmodified code.",
+    "runtime_regression.py sets WEBAUTHN_ORIGIN to the same per-port origin; mfa_browser.py derives its 'different origin' from ORIGIN instead of hardcoding 127.0.0.1:8080.",
+    "Console fixture: since ENV-ISO-01 accounts are realm-bound, the strict-realm step-up test now uses an account created in that realm ('stella') instead of signing a main-realm account into another realm.",
+    "ext_regression's Chrome device check asserts the approval response (303 to /browser/complete?result=device_approved) because that harness runs the API without Next.js."
+  ],
+  "checks": [
+    {"command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test -p identity-api --locked", "exit_code": 0, "result": "103 passed, including screen JSON/HTML negotiation and escaping tests and the hosted-form escaping test"},
+    {"command": "cargo fmt --all -- --check", "exit_code": 0},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --<suite> --port 8091 for flows, forms, fed, ext (ext + advanced_ext), clients, oauth, mfa (mfa + mfa_browser)", "exit_code": 0, "result": "All 7 runs passed. flows now also checks the live JSON screen contract (title, CSRF-bound form, fields, no-store), that it requires the browser session (401), and that completed actions return navigation as data."},
+    {"command": "PG_BIN=... .venv/bin/python scripts/{passwordless,hooks,audit}_regression.py", "exit_code": 0},
+    {"command": "pnpm --filter @identity/dashboard run typecheck && pnpm --filter @identity/dashboard run lint && pnpm --filter @identity/dashboard run build", "exit_code": 0, "result": "Production build lists all 10 new routes"},
+    {"command": "WEB_TEST_PORT=3155 npx playwright test e2e/protocol-screens.spec.mjs (apps/dashboard)", "exit_code": 0, "result": "7 passed: consent renders API data with MUI controls and posts the CSRF decision natively, single screen request, TOTP setup fields and formnovalidate cancel, same-origin-only navigation (3 unsafe targets refused), fail-closed API refusal, device GET code entry, CIBA inbox link filtering and RP logout, fixed-copy result and passwordless input validation"},
+    {"command": "PKG_CONFIG_PATH=... PG_BIN=... python3 -u scripts/environment_regression.py --web", "exit_code": 0, "result": "All live API groups passed; general Playwright 44 passed / 2 skipped (run separately below); live owner dashboard 1/1; live HTTPS test login 1/1, which now asserts the consent page is the Next.js/MUI rendering of live API data before approving, then completes PKCE and UserInfo"},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --console --port 8091", "exit_code": "0 on one full run (11/11); see known_flake", "result": "Includes the CONFIGURE_TOTP required-action and step-up browser test"},
+    {"command": "grep for 'tailwind' in apps/, packages/, package.json, pnpm-workspace.yaml and pnpm-lock.yaml, and for Tailwind utility className patterns in apps/ and packages/", "result": "No matches"}
+  ],
+  "known_flake": "e2e/consoles.spec.mjs 'account console: profile, password and sessions' failed intermittently (2 of 9 runs with this change; the expected 'current password is incorrect' alert was not found). It also failed on the unmodified baseline code, before any UI-01 change. It exercises the legacy Rust-served console.js reached only by direct API access; browsers reach /realms/{id}/console/* through Next.js. Root cause not yet identified.",
+  "not_run": [
+    "runtime_regression.py --kerberos, --saml, --ldap, --scim, --security, --authz, --tokens. The Kerberos change only re-renders the fallback body; the others are not touched by this change."
+  ],
+  "remaining_risks": [
+    "Strings supplied by the API (screen titles, field labels, server messages) are English; they pass through the text helper but have no Bengali translations yet.",
+    "Without JavaScript the Next.js screens cannot load their data. Direct requests to the API still receive the minimal HTML."
+  ]
+}

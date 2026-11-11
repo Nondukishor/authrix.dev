@@ -2,12 +2,12 @@
 //! The user either proves ownership of an existing local account (password, plus TOTP when
 //! enrolled) or, when the provider allows it, creates a new account. Nothing is ever linked by
 //! matching email or username, and upstream email claims are stored unverified.
-use crate::flows::{clean_name, page, random_token, valid_email, valid_token};
+use crate::flows::{clean_name, random_token, valid_email, valid_token};
 use crate::*;
 use axum::{
     extract::Form,
     http::{HeaderValue, header::SET_COOKIE},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 use serde_json::Value;
 
@@ -76,16 +76,14 @@ fn pending_token(headers: &HeaderMap) -> Result<Vec<u8>, ApiError> {
         ))
 }
 fn text(r: &sqlx::postgres::PgRow, name: &str) -> Result<String, ApiError> {
-    Ok(browser::esc(
-        &r.try_get::<Option<String>, _>(name)
-            .map_err(db_error)?
-            .unwrap_or_default(),
-    ))
+    Ok(r.try_get::<Option<String>, _>(name)
+        .map_err(db_error)?
+        .unwrap_or_default())
 }
 pub(crate) async fn page_get(
     State(s): State<Shared>,
     headers: HeaderMap,
-) -> Result<Html<String>, ApiError> {
+) -> Result<Response, ApiError> {
     let r = sqlx::query(PENDING)
         .bind(pending_token(&headers)?)
         .fetch_optional(&s.pool)
@@ -95,21 +93,54 @@ pub(crate) async fn page_get(
             StatusCode::UNAUTHORIZED,
             "external sign-in expired; start again".into(),
         ))?;
-    let display = browser::esc(&r.try_get::<String, _>("display_name").map_err(db_error)?);
+    let display: String = r.try_get("display_name").map_err(db_error)?;
     let username = text(&r, "username_hint")?;
-    let mut body = format!(
-        "<p>You signed in with {display}, but this identity is not connected to an account here yet.</p><h2>I already have an account</h2><p>Sign in to that account to connect it. Accounts are never connected automatically.</p><form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='link'><label>Username <input name='username' required maxlength='200' value='{username}' autocomplete='username'></label><label>Password <input type='password' name='password' required autocomplete='current-password'></label><label>Authenticator code (if you use one) <input name='code' inputmode='numeric' maxlength='6' autocomplete='one-time-code'></label><button type='submit'>Connect account</button></form>"
-    );
+    let action = "/browser/first-broker-login";
+    let mut page = screen::Screen::new("Finish signing in")
+        .text(format!("You signed in with {display}, but this identity is not connected to an account here yet."))
+        .heading("I already have an account")
+        .text("Sign in to that account to connect it. Accounts are never connected automatically.")
+        .form(
+            screen::Form::post(action)
+                .hidden("op", "link")
+                .field(screen::Field::new("username", "Username", "text").required().length(None, 200).value(username.clone()).autocomplete("username"))
+                .field(screen::Field::new("password", "Password", "password").required().autocomplete("current-password"))
+                .field(screen::Field::new("code", "Authenticator code (if you use one)", "text").numeric().length(None, 6).autocomplete("one-time-code"))
+                .submit("Connect account"),
+        );
     if r.try_get::<bool, _>("allow_create").map_err(db_error)? {
-        body.push_str(&format!(
-            "<h2>Create a new account</h2><form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='create'><label>Username <input name='username' required maxlength='200' value='{username}'></label><label>Email <input type='email' name='email' maxlength='254' value='{}'></label><label>First name <input name='first_name' maxlength='100' value='{}'></label><label>Last name <input name='last_name' maxlength='100' value='{}'></label><button type='submit'>Create account</button></form>",
-            text(&r, "email_hint")?,
-            text(&r, "first_name_hint")?,
-            text(&r, "last_name_hint")?
-        ));
+        page = page.heading("Create a new account").form(
+            screen::Form::post(action)
+                .hidden("op", "create")
+                .field(
+                    screen::Field::new("username", "Username", "text")
+                        .required()
+                        .length(None, 200)
+                        .value(username),
+                )
+                .field(
+                    screen::Field::new("email", "Email", "email")
+                        .length(None, 254)
+                        .value(text(&r, "email_hint")?),
+                )
+                .field(
+                    screen::Field::new("first_name", "First name", "text")
+                        .length(None, 100)
+                        .value(text(&r, "first_name_hint")?),
+                )
+                .field(
+                    screen::Field::new("last_name", "Last name", "text")
+                        .length(None, 100)
+                        .value(text(&r, "last_name_hint")?),
+                )
+                .submit("Create account"),
+        );
     }
-    body.push_str("<form method='post' action='/browser/first-broker-login'><input type='hidden' name='op' value='cancel'><button type='submit'>Cancel</button></form>");
-    Ok(page("Finish signing in", &body))
+    let cancel = screen::Form::post(action).hidden("op", "cancel");
+    Ok(screen::show(
+        &headers,
+        page.form(cancel.secondary("Cancel")),
+    ))
 }
 
 #[derive(Deserialize)]

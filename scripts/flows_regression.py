@@ -258,9 +258,21 @@ def required_action_suite(results):
     where, page = b.run(auth)
     assert where.startswith('/browser/required-actions') and 'Update profile' in page[1]
     fields = form(page[1])
+    # The Next.js renderer receives the same screen as data; checks and CSRF stay server-side.
+    as_json = {'Cookie': f'identity_session={b.session}', 'Accept': 'application/json'}
+    described = expect(call('GET', where, headers=as_json), 200, 'required action as JSON screen')
+    assert described[2]['Cache-Control'] == 'no-store' and described[1]['title'] == 'Update profile'
+    screen_form = next(x for x in described[1]['blocks'] if x['kind'] == 'form')
+    hidden = dict(screen_form['hidden'])
+    assert screen_form['action'] == '/browser/required-actions' and screen_form['method'] == 'post'
+    assert hidden['action'] == 'UPDATE_PROFILE' and re.fullmatch(r'[0-9a-f]{64}', hidden['csrf'])
+    assert [x['name'] for x in screen_form['fields']] == ['email', 'first_name', 'last_name']
+    expect(call('GET', where, headers={'Accept': 'application/json'}), 401, 'JSON screen requires the browser session')
     b.req('POST', '/browser/required-actions', {**fields, 'email': 'not-an-address'}, 400, 'invalid profile email')
     fields = form(b.req('GET', where, status=200)[1])
     b.req('POST', '/browser/required-actions', {**fields, 'email': 'alice@example.test', 'first_name': 'Alice'}, 303, 'update profile')
+    navigation = expect(call('GET', where, headers=as_json), 200, 'server navigation as JSON')[1]
+    assert set(navigation) == {'redirect'} and navigation['redirect'].startswith('/') and not navigation['redirect'].startswith('//')
     kind, code = b.run(auth)
     assert kind == 'code'
     refreshed = f.exchange(code, verifier)[1]

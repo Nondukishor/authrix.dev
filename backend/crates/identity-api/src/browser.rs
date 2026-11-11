@@ -664,7 +664,7 @@ pub(super) async fn consent_page(
     State(s): State<Shared>,
     headers: HeaderMap,
     Query(q): Query<ConsentQuery>,
-) -> Result<Html<String>, ApiError> {
+) -> Result<Response, ApiError> {
     let (tenant, user, session_hash, _) = browser_identity(&s, &headers).await?;
     if !authorize_return(&q.return_to) {
         return Err(invalid("invalid return URL"));
@@ -685,13 +685,17 @@ pub(super) async fn consent_page(
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     sqlx::query("INSERT INTO browser_csrf(token_hash,session_hash,realm_id,client_pk,request_uri) VALUES($1,$2,$3,$4,$5)")
  .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(session_hash).bind(realm).bind(pk).bind(&q.return_to).execute(&s.pool).await.map_err(db_error)?;
-    let html = format!(
-        "<!doctype html><html><head><meta charset='utf-8'><meta name='referrer' content='same-origin'><title>Consent</title></head><body><h1>Authorize {}</h1><p>Requested scope: {}</p><form method='post' action='/browser/consent'><input type='hidden' name='csrf' value='{}'><button name='decision' value='approve'>Approve</button><button name='decision' value='deny'>Deny</button></form></body></html>",
-        esc(&client_id),
-        esc(&scope),
-        esc(&token)
-    );
-    Ok(Html(html))
+    Ok(screen::show(
+        &headers,
+        screen::Screen::new(format!("Authorize {client_id}"))
+            .text(format!("Requested scope: {scope}"))
+            .form(
+                screen::Form::post("/browser/consent")
+                    .hidden("csrf", token)
+                    .decision("Approve", "approve")
+                    .decision("Deny", "deny"),
+            ),
+    ))
 }
 #[derive(Deserialize)]
 pub(super) struct ConsentPost {

@@ -1,16 +1,16 @@
 
 Running 11 tests using 1 worker
 
-  ✓   1 e2e/consoles.spec.mjs:68:1 › the bootstrap admin token opens no tenant view (45ms)
-  ✓   2 e2e/consoles.spec.mjs:88:1 › console pages and APIs send strict security headers (649ms)
+  ✓   1 e2e/consoles.spec.mjs:68:1 › the bootstrap admin token opens no tenant view (37ms)
+  ✓   2 e2e/consoles.spec.mjs:88:1 › console pages and APIs send strict security headers (701ms)
   ✓   3 e2e/consoles.spec.mjs:102:1 › login bootstrap config is limited to enabled realms and safe return paths (12ms)
-  ✓   4 e2e/consoles.spec.mjs:120:1 › account console: profile, password and sessions (2.5s)
-  ✓   5 e2e/consoles.spec.mjs:159:1 › org admin manages users across the whole N-level subtree (2.3s)
-  ✓   6 e2e/consoles.spec.mjs:210:1 › a local delegated admin is confined to their own organization (1.7s)
-  ✓   7 e2e/consoles.spec.mjs:273:1 › a user without an admin role sees nothing to administer (510ms)
-  ✓   8 e2e/consoles.spec.mjs:282:1 › tenants are isolated: another tenant admin gets nothing (528ms)
-  ✓   9 e2e/consoles.spec.mjs:302:1 › state-changing console calls require the console origin (470ms)
-  ✓  10 e2e/consoles.spec.mjs:315:1 › sign out returns to the console login (556ms)
-  ✓  11 e2e/consoles.spec.mjs:327:1 › self-service authenticator setup, then step-up retires the old session (672ms)
+  ✓   4 e2e/consoles.spec.mjs:120:1 › account console: profile, password and sessions (2.8s)
+  ✓   5 e2e/consoles.spec.mjs:159:1 › org admin manages users across the whole N-level subtree (3.4s)
+  ✓   6 e2e/consoles.spec.mjs:210:1 › a local delegated admin is confined to their own organization (2.1s)
+  ✓   7 e2e/consoles.spec.mjs:273:1 › a user without an admin role sees nothing to administer (541ms)
+  ✓   8 e2e/consoles.spec.mjs:282:1 › tenants are isolated: another tenant admin gets nothing (619ms)
+  ✓   9 e2e/consoles.spec.mjs:302:1 › state-changing console calls require the console origin (514ms)
+  ✓  10 e2e/consoles.spec.mjs:315:1 › sign out returns to the console login (611ms)
+  ✓  11 e2e/consoles.spec.mjs:327:1 › self-service authenticator setup, then step-up retires the old session (774ms)
 
-  11 passed (12.9s)
+  11 passed (15.3s)

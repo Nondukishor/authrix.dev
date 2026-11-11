@@ -12,6 +12,8 @@ import uuid
 from mfa_regression import call, expect as _expect, sql
 from pathlib import Path
 import json
+# runtime_regression.py exports the origin it configured for the disposable API.
+BROWSER_ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 
 CHECKS = []
 
@@ -47,7 +49,7 @@ def main():
         token = expect(call('POST', '/v1/login', {
             'tenant_id': tenant, 'username': 'synthetic-user', 'password': password,
         }), 200, 'login')[1]['access_token']
-        return {'Cookie': 'identity_session=' + token, 'Origin': 'http://localhost:8080'}
+        return {'Cookie': 'identity_session=' + token, 'Origin': BROWSER_ORIGIN}
 
     browser = login()
     second = login()
@@ -232,7 +234,7 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
         expect(decision(page, {**browser, 'Origin': 'https://evil.example'}), 403, 'device origin')
         expect(decision(page, csrf='x' * 96), 403, 'device CSRF')
         expect(decision(page, second), 403, 'device CSRF session binding')
-        expect(decision(page), 200, 'device approval')
+        assert expect(decision(page), 303, 'device approval')[2]['Location'] == '/browser/complete?result=device_approved'
         expect(decision(page), 403, 'device CSRF replay')
         fast_forward(d)
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -253,7 +255,7 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
         expect(call('GET', prefix + 'userinfo', headers={'Authorization': 'Bearer ' + refreshed['access_token']}), 401, 'device revoked access')
         denied = expect(start(c), 200, 'device deny request')[1]
         deny_page = expect(view(denied), 200, 'device deny page')
-        expect(decision(deny_page, choice='deny'), 200, 'device denied')
+        assert expect(decision(deny_page, choice='deny'), 303, 'device denied')[2]['Location'] == '/browser/complete?result=device_denied'
         assert expect(poll(c, denied), 400, 'device denied polling')[1] == {'error': 'access_denied'}
         expired = expect(start(c), 200, 'device expiring')[1]
         h = hashlib.sha256(expired['device_code'].encode()).hexdigest()
@@ -263,13 +265,13 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
     c = devices[0]
     # Revoking the approving session before redemption prevents token issuance.
     d = expect(start(c), 200, 'device session revoked')[1]
-    expect(decision(expect(view(d, second), 200, 'second session page'), second), 200, 'second session approval')
+    expect(decision(expect(view(d, second), 200, 'second session page'), second), 303, 'second session approval')
     session = second['Cookie'].split('=', 1)[1]
     expect(call('POST', '/v1/logout', headers={'Authorization': 'Bearer ' + session}), 204, 'revoke approving session')
     assert expect(poll(c, d), 400, 'device revoked session')[1] == {'error': 'invalid_grant'}
     # Required actions assigned after approval still stop redemption.
     d = expect(start(c), 200, 'device late action')[1]
-    expect(decision(expect(view(d), 200, 'device late action page')), 200, 'device late action approve')
+    expect(decision(expect(view(d), 200, 'device late action page')), 303, 'device late action approve')
     admin = {'Authorization': 'Bearer ' + os.environ['ADMIN_API_TOKEN']}
     expect(call('POST', '/v1/required-actions', {'tenant_id': tenant, 'user_id': user, 'action': 'UPDATE_PASSWORD'}, admin), 204, 'device required action')
     assert expect(poll(c, d), 400, 'device late required action')[1] == {'error': 'invalid_grant'}
@@ -283,7 +285,7 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
         create(f'/v1/realms/{realm}/clients/{c["id"]}/scopes', {'scope_id': sid, 'kind': kind})
     expect(decision(confirm), 400, 'device scope changed after display')
     sql(f"DELETE FROM client_scope_assignments WHERE client_pk='{c['id']}'")
-    expect(decision(confirm), 200, 'device scope restored approval')
+    expect(decision(confirm), 303, 'device scope restored approval')
     for sid, kind in ((openid, 'optional'), (profile, 'default')):
         create(f'/v1/realms/{realm}/clients/{c["id"]}/scopes', {'scope_id': sid, 'kind': kind})
     assert expect(poll(c, d), 400, 'device scope changed after approval')[1] == {'error': 'invalid_grant'}
@@ -309,16 +311,19 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
         context = chrome.new_context()
         page = context.new_page()
         d = expect(start(c), 200, 'Chrome device request')[1]
-        page.goto('http://localhost:8080' + page_path)
+        page.goto(BROWSER_ORIGIN + page_path)
         page.locator('form input[name=username]').fill('synthetic-user')
         page.get_by_label('Password', exact=True).fill(password)
         page.get_by_role('button', name='Sign in', exact=True).click()
         page.get_by_label('Device code', exact=True).fill(d['user_code'])
         page.get_by_role('button', name='Continue', exact=True).click()
         page.get_by_role('heading', name='Authorize television', exact=True).wait_for()
-        page.get_by_role('button', name='Approve device', exact=True).click()
-        page.get_by_role('heading', name='Device approved', exact=True).wait_for()
-        page.screenshot(path=str(Path(__file__).resolve().parents[1] / 'evidence/EXT-01/device-approved.png'))
+        # The API redirects to the static Next.js result page (UI-01). This harness runs the API
+        # without Next.js, so the check is the approval response the browser received.
+        with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith(page_path)) as approval:
+            page.get_by_role('button', name='Approve device', exact=True).click()
+        assert approval.value.status == 303
+        assert approval.value.headers['location'] == '/browser/complete?result=device_approved'
         expect(poll(c, d), 200, 'Chrome device token')
         context.close()
         chrome.close()

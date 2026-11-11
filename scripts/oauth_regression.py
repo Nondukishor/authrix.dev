@@ -13,6 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+# runtime_regression.py exports the origin it configured for the disposable API.
+BROWSER_ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 
 ROOT=os.environ.get('API_URL','http://127.0.0.1:8080')
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -46,7 +48,7 @@ def main():
     password=secrets.token_urlsafe(32)
     expect(call('POST','/v1/credentials/password',{'tenant_id':tenant,'user_id':user,'password':password},admin),204,'password fixture')
     login=expect(call('POST','/v1/login',{'tenant_id':tenant,'username':'synthetic-user','password':password}),200,'login')[1]
-    session=login['access_token'];browser={'Cookie':'identity_session='+session,'Origin':'http://localhost:8080'}
+    session=login['access_token'];browser={'Cookie':'identity_session='+session,'Origin':BROWSER_ORIGIN}
     prefix=f'/realms/{realm}/protocol/openid-connect/'
     redirect='https://client.example/callback?existing=1'
     clients=[create('/v1/clients',{'realm_id':realm,'client_id':name,'redirect_uris':[redirect],'confidential':confidential}) for name,confidential in [('public-test',False),('confidential test+client',True)]]

@@ -14,6 +14,8 @@ import uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
 from mfa_regression import call, expect, sql  # noqa: E402
 import jwt  # noqa: E402
+# runtime_regression.py exports the origin it configured for the disposable API.
+BROWSER_ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 
 ADMIN = {'Authorization': 'Bearer ' + os.environ['ADMIN_API_TOKEN']}
 
@@ -138,7 +140,7 @@ def main():
     login = expect(call('POST', '/v1/login', {
         'tenant_id': tenant, 'username': 'ada', 'password': password,
     }), 200, 'login')[1]
-    browser = {'Cookie': 'identity_session=' + login['access_token'], 'Origin': 'http://localhost:8080'}
+    browser = {'Cookie': 'identity_session=' + login['access_token'], 'Origin': BROWSER_ORIGIN}
     prefix = f'/realms/{realm}/protocol/openid-connect/'
 
     def authorize(client_id, scope):
