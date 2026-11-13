@@ -449,6 +449,86 @@ try:
     st, _ = evaluate(str(uuid.uuid4()))
     check("unknown user is not evaluated", st == 404, st)
     print("PASS 5: Authorization Services (RBAC/ABAC)")
+
+    # 6. Administrator impersonation
+    support, alice, boss, pending_user = (str(uuid.uuid4()) for _ in range(4))
+    support_role, boss_role = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def new_session(user, acr="urn:identity:loa:2"):
+        token = secrets.token_hex(48)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        sql(f"INSERT INTO user_sessions(tenant_id, realm_id, user_id, token_hash, cookie_hash, expires_at, acr, amr) "
+            f"VALUES ('{tenant_id}','{realm1}','{user}',decode('{digest}','hex'),decode('{digest}','hex'),"
+            f"now()+interval '1 hour','{acr}','[\"pwd\",\"otp\"]'::jsonb);")
+        return {"Cookie": f"identity_session={token}", "Origin": ORIGIN}
+
+    sql(f"""
+    INSERT INTO users(id, tenant_id, realm_id, username, email, email_verified, enabled) VALUES
+      ('{support}','{tenant_id}','{realm1}','support','support@example.com',true,true),
+      ('{alice}','{tenant_id}','{realm1}','alice','alice@example.com',true,true),
+      ('{boss}','{tenant_id}','{realm1}','boss','boss@example.com',true,true),
+      ('{pending_user}','{tenant_id}','{realm1}','pending','pending@example.com',true,true);
+    INSERT INTO memberships(tenant_id, realm_id, organization_id, user_id) VALUES
+      ('{tenant_id}','{realm1}','{org_id}','{support}'),('{tenant_id}','{realm1}','{org_id}','{alice}'),
+      ('{tenant_id}','{realm1}','{org_id}','{boss}'),('{tenant_id}','{realm1}','{org_id}','{pending_user}');
+    INSERT INTO roles(id, tenant_id, realm_id, name) VALUES
+      ('{support_role}','{tenant_id}','{realm1}','Support'),('{boss_role}','{tenant_id}','{realm1}','Billing');
+    INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission) VALUES
+      ('{tenant_id}','{realm1}','{support_role}','admin:users:read'),
+      ('{tenant_id}','{realm1}','{support_role}','admin:users:manage'),
+      ('{tenant_id}','{realm1}','{support_role}','admin:users:impersonate'),
+      ('{tenant_id}','{realm1}','{boss_role}','admin:billing:manage');
+    INSERT INTO role_assignments(tenant_id, realm_id, role_id, user_id, organization_id, scope) VALUES
+      ('{tenant_id}','{realm1}','{support_role}','{support}','{org_id}','subtree'),
+      ('{tenant_id}','{realm1}','{boss_role}','{boss}','{org_id}','local');
+    INSERT INTO user_required_actions(tenant_id, user_id, action) VALUES ('{tenant_id}','{pending_user}','UPDATE_PASSWORD');
+    """)
+    imp = lambda target: f"/realms/{realm1}/admin-api/orgs/{org_id}/users/{target}/impersonate"
+    st, _ = req("POST", imp(alice), {}, owner_hdr)
+    check("impersonation needs admin:users:impersonate", st == 403, st)
+    st, _ = req("POST", imp(alice), {}, new_session(support, "urn:identity:loa:1"))
+    check("impersonation needs a strongly authenticated session", st == 403, st)
+    support_hdr = new_session(support)
+    st, _ = req("POST", imp(alice), {}, {"Cookie": support_hdr["Cookie"]})
+    check("impersonation needs an allowed origin", st == 403, st)
+    st, _ = req("POST", imp(support), {}, support_hdr)
+    check("an administrator cannot impersonate themselves", st == 403, st)
+    st, _ = req("POST", imp(boss), {}, support_hdr)
+    check("an administrator cannot impersonate a user holding permissions they lack", st == 403, st)
+    st, _ = req("POST", imp(pending_user), {}, support_hdr)
+    check("a user with pending required actions cannot be impersonated", st == 409, st)
+    st, _ = req("POST", imp(str(uuid.uuid4())), {}, support_hdr)
+    check("an unknown user cannot be impersonated", st == 404, st)
+    st, started, h = req("POST", imp(alice), {}, support_hdr, full=True)
+    cookie = re.search(r"identity_session=([0-9a-f]{96})", h.get("Set-Cookie", ""))
+    check("impersonation starts a session as the user", st == 200 and cookie and started["expires_in"] == 1800
+          and started["redirect"] == f"/realms/{realm1}/console/account", (st, started))
+    st, _ = req("GET", f"/realms/{realm1}/account-api", headers=support_hdr)
+    check("the administrator's own session ends", st == 401, st)
+    as_alice = {"Cookie": f"identity_session={cookie.group(1)}", "Origin": ORIGIN}
+    st, me = req("GET", f"/realms/{realm1}/account-api", headers=as_alice)
+    check("the impersonated session reads the user's account", st == 200 and me["username"] == "alice", (st, me))
+    check("the session records the impersonator and is capped at 30 minutes", sql(
+        f"SELECT impersonator_id='{support}' AND amr='[\"impersonation\"]'::jsonb AND acr='urn:identity:loa:1' "
+        f"AND refresh_expires_at<=now()+interval '30 minutes' FROM user_sessions WHERE user_id='{alice}';") == "t")
+    st, body = req("PUT", f"/realms/{realm1}/account-api/profile", {"email": "attacker@example.com"}, as_alice)
+    check("an impersonated session cannot change the email", st == 403 and "impersonating" in str(body), (st, body))
+    st, body = req("POST", f"/realms/{realm1}/account-api/password",
+                   {"current_password": "x" * 12, "new_password": "y" * 16}, as_alice)
+    check("an impersonated session cannot change the password", st == 403 and "impersonating" in str(body), (st, body))
+    st, body = req("POST", imp(alice), {}, as_alice)
+    check("impersonation cannot be chained", st == 403 and "impersonating" in str(body), (st, body))
+    bearer = {"Authorization": f"Bearer {cookie.group(1)}"}
+    st, body = req("POST", "/v1/mfa/totp/setup", {}, bearer)
+    check("an impersonated session cannot enroll an authenticator", st == 403 and "impersonating" in str(body), (st, body))
+    st, body = req("POST", "/v1/passkeys/register/start", {}, bearer)
+    check("an impersonated session cannot register a passkey", st == 403 and "impersonating" in str(body), (st, body))
+    st, body = req("POST", "/v1/sessions/revoke-all", {}, bearer)
+    check("an impersonated session cannot revoke the user's sessions", st == 403 and "impersonating" in str(body), (st, body))
+    check("impersonation is audited with the administrator as actor", sql(
+        f"SELECT count(*) FROM audit_events WHERE action='user.impersonated' AND actor_id='{support}' "
+        f"AND resource_id='{alice}';") == "1")
+    print("PASS 6: Administrator impersonation")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

@@ -939,6 +939,23 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: fixed SAML IdP non-canonical signatures, unstable certificate and missing login redirect; realm import could widen existing roles, set workspace_operator and import reserved-claim mappers; authz evaluation fell back to resource-wide permissions for unknown scopes. 44/44 checks."
+    },
+    {
+      "id": "GAP-IMPERSONATION",
+      "priority": "P2",
+      "dependencies": [
+        "ADMIN-01",
+        "KC-GAPS-VERIFY"
+      ],
+      "title": "Administrator impersonation (Keycloak IMPERSONATION)",
+      "status": "done",
+      "acceptance": "Explicit permission, loa:2 administrator session, reach and outranking, no pending required actions; administrator session ends; capped, marked, read-only impersonated session that cannot change email, password or factors or chain; audited.",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json",
+        "scripts/keycloak_gaps_regression.py"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0086, impersonation.rs, guards in console::caller, webauthn, mfa, sessions and authz. Policy choices (explicit permission, loa:2, read-only, 30 min) documented in docs/IMPERSONATION.md for owner review."
     }
   ]
 }

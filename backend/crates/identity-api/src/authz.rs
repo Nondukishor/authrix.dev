@@ -364,6 +364,7 @@ pub(super) async fn delegated_assign(
     Json(req): Json<DelegatedAssignment>,
 ) -> Result<StatusCode, ApiError> {
     let (tenant, caller, session_hash) = session_identity(&s, &headers).await?;
+    crate::impersonation::reject_impersonated(&s, &session_hash).await?;
     let row = sqlx::query("SELECT acr FROM user_sessions WHERE token_hash=$1")
         .bind(&session_hash)
         .fetch_optional(&s.pool)

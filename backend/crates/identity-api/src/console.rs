@@ -53,6 +53,10 @@ pub(crate) async fn caller(
     if flows::gate(&s.pool, c.realm, c.tenant, c.user, &c.acr).await? != flows::Gate::Open {
         return Err((StatusCode::FORBIDDEN, "interaction_required".into()));
     }
+    // An impersonated session may look, but never change the user's account or anything else.
+    if !matches!(*method, Method::GET | Method::HEAD) {
+        crate::impersonation::reject_impersonated(s, &c.session).await?;
+    }
     Ok(Caller {
         tenant: c.tenant,
         user: c.user,

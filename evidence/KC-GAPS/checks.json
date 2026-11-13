@@ -178,6 +178,78 @@
     {
       "check": "unknown user is not evaluated",
       "pass": true
+    },
+    {
+      "check": "impersonation needs admin:users:impersonate",
+      "pass": true
+    },
+    {
+      "check": "impersonation needs a strongly authenticated session",
+      "pass": true
+    },
+    {
+      "check": "impersonation needs an allowed origin",
+      "pass": true
+    },
+    {
+      "check": "an administrator cannot impersonate themselves",
+      "pass": true
+    },
+    {
+      "check": "an administrator cannot impersonate a user holding permissions they lack",
+      "pass": true
+    },
+    {
+      "check": "a user with pending required actions cannot be impersonated",
+      "pass": true
+    },
+    {
+      "check": "an unknown user cannot be impersonated",
+      "pass": true
+    },
+    {
+      "check": "impersonation starts a session as the user",
+      "pass": true
+    },
+    {
+      "check": "the administrator's own session ends",
+      "pass": true
+    },
+    {
+      "check": "the impersonated session reads the user's account",
+      "pass": true
+    },
+    {
+      "check": "the session records the impersonator and is capped at 30 minutes",
+      "pass": true
+    },
+    {
+      "check": "an impersonated session cannot change the email",
+      "pass": true
+    },
+    {
+      "check": "an impersonated session cannot change the password",
+      "pass": true
+    },
+    {
+      "check": "impersonation cannot be chained",
+      "pass": true
+    },
+    {
+      "check": "an impersonated session cannot enroll an authenticator",
+      "pass": true
+    },
+    {
+      "check": "an impersonated session cannot register a passkey",
+      "pass": true
+    },
+    {
+      "check": "an impersonated session cannot revoke the user's sessions",
+      "pass": true
+    },
+    {
+      "check": "impersonation is audited with the administrator as actor",
+      "pass": true
     }
   ]
 }

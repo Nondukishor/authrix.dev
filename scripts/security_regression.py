@@ -15,7 +15,7 @@ import urllib.request
 import uuid
 
 ROOT = os.environ.get('API_URL', 'http://127.0.0.1:8080')
-ORIGIN = 'http://localhost:8080'
+ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 ADMIN = os.environ['ADMIN_API_TOKEN']
 
 

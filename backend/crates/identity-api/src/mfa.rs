@@ -101,7 +101,8 @@ pub(super) async fn totp_setup(
     State(s): State<Shared>,
     headers: HeaderMap,
 ) -> Result<Json<TotpSetup>, ApiError> {
-    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let (tenant, user, session) = session_identity(&s, &headers).await?;
+    crate::impersonation::reject_impersonated(&s, &session).await?;
     let existing =
         sqlx::query("SELECT 1 FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND enabled")
             .bind(tenant)
@@ -136,7 +137,8 @@ pub(super) async fn totp_confirm(
     headers: HeaderMap,
     Json(q): Json<TotpCode>,
 ) -> Result<StatusCode, ApiError> {
-    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let (tenant, user, session) = session_identity(&s, &headers).await?;
+    crate::impersonation::reject_impersonated(&s, &session).await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let row=sqlx::query("SELECT seed_encrypted,last_counter FROM user_totp WHERE tenant_id=$1 AND user_id=$2 AND NOT enabled FOR UPDATE")
  .bind(tenant).bind(user).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(invalid("TOTP enrollment not pending"))?;

@@ -869,3 +869,9 @@
 - Command and exit code: `cargo test -p identity-api --locked` (0, 134 passed); `cargo clippy --all-targets` (0); `runtime_regression.py --keycloak-gaps/--saml/--oauth/--clients/--smoke/--recovery-codes --port 18193` (0); `check_keycloak_matrix.py` (0).
 - Evidence location: `evidence/KC-GAPS/`.
 - Blockers: none.
+
+#### 2026-11-14 — GAP-IMPERSONATION
+- Changes: Migration `0086_user_impersonation.sql` (`user_sessions.impersonator_id`). `impersonation.rs` adds `POST .../admin-api/orgs/{org}/users/{user}/impersonate` using `console_admin::manageable` (reach and outranking), loa:2 administrator session, no pending required actions; ends the administrator session; issues a 30-minute non-refreshable session with `amr: ["impersonation"]`. `reject_impersonated` guards non-GET console/buyer APIs, passkey and TOTP enrollment, session revocation and delegated role assignment. `docs/IMPERSONATION.md`; matrix row now `local`.
+- Harness: `security_regression.py` origin follows the test port.
+- Command and exit code: `cargo test -p identity-api --locked` (0, 134); `cargo clippy --all-targets` (0); `runtime_regression.py --keycloak-gaps/--mfa/--authz/--session/--security --port 18193` (0).
+- Risks: policy choices need owner confirmation; no impersonator token claim.

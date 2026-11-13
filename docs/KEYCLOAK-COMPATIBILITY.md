@@ -44,7 +44,7 @@ These are the features declared in the pinned `Profile.java`, in that file's ord
 | Legacy Login Theme | DEPRECATED | absent |  | Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped. |
 | WYSIWYG theme configuration tool | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | Docker Registry protocol | DISABLED_BY_DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
-| Ability for admins to impersonate users | DEFAULT | absent |  | Token exchange refuses impersonation. An administrator cannot sign in as another user. |
+| Ability for admins to impersonate users | DEFAULT | local | `evidence/KC-GAPS/checks.json` | An administrator with admin:users:impersonate and a loa:2 session can start a 30-minute session as a user they outrank. Their own session ends. The impersonated session carries amr impersonation, is read-only in the console APIs, and cannot change factors. There is no impersonator token claim and no operator API path. Token exchange still refuses impersonation. |
 | Write custom authenticators using JavaScript | PREVIEW | absent |  | Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected. |
 | Token Exchange Service | PREVIEW | absent |  | The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile. |
 | Standard Token Exchange version 2 | DEFAULT | local | `evidence/EXT-01/regressions.json` | Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain. |

@@ -38,7 +38,8 @@ pub(super) async fn revoke(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let (tenant, user, session) = session_identity(&s, &headers).await?;
+    crate::impersonation::reject_impersonated(&s, &session).await?;
     sqlx::query("DELETE FROM user_sessions WHERE id=$1 AND tenant_id=$2 AND user_id=$3")
         .bind(id)
         .bind(tenant)
@@ -52,7 +53,8 @@ pub(super) async fn logout_all(
     State(s): State<Shared>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    let (tenant, user, _) = session_identity(&s, &headers).await?;
+    let (tenant, user, session) = session_identity(&s, &headers).await?;
+    crate::impersonation::reject_impersonated(&s, &session).await?;
     sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
         .bind(tenant)
         .bind(user)

@@ -132,9 +132,11 @@
       "keycloak": "Ability for admins to impersonate users",
       "kc_key": "IMPERSONATION",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Token exchange refuses impersonation. An administrator cannot sign in as another user."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "An administrator with admin:users:impersonate and a loa:2 session can start a 30-minute session as a user they outrank. Their own session ends. The impersonated session carries amr impersonation, is read-only in the console APIs, and cannot change factors. There is no impersonator token claim and no operator API path. Token exchange still refuses impersonation."
     },
     {
       "id": "feature.SCRIPTS",

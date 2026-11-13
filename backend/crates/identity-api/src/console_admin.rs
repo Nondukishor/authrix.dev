@@ -420,7 +420,7 @@ async fn placement(
     ))
 }
 /// Guard for every action that changes another user.
-async fn manageable(
+pub(crate) async fn manageable(
     s: &AppState,
     c: &Caller,
     org: Uuid,

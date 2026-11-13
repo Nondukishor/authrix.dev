@@ -29,6 +29,7 @@ mod first_broker_login;
 mod flows;
 mod forms;
 mod hooks;
+mod impersonation;
 mod kms;
 mod login_security;
 mod mfa;
@@ -1749,6 +1750,10 @@ async fn main() {
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/sessions",
             axum::routing::delete(console_admin::end_sessions),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/impersonate",
+            post(impersonation::start),
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/roles",

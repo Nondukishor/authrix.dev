@@ -53,6 +53,7 @@ async fn enrollment_identity(
         let (tenant, user, session_hash, _) = browser::browser_identity(s, headers).await?;
         (tenant, user, session_hash)
     };
+    crate::impersonation::reject_impersonated(s, &session_hash).await?;
     let row = sqlx::query("SELECT u.auth_version FROM user_sessions ss JOIN users u ON u.tenant_id=ss.tenant_id AND u.id=ss.user_id WHERE ss.token_hash=$1 AND ss.tenant_id=$2 AND ss.user_id=$3 AND ss.expires_at>now() AND ss.created_at>now()-interval '5 minutes' AND ss.acr='urn:identity:loa:2' AND u.enabled")
         .bind(&session_hash).bind(tenant).bind(user)
         .fetch_optional(&s.pool).await.map_err(db_error)?

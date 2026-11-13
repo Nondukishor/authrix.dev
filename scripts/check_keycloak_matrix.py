@@ -130,7 +130,7 @@ ROWS = [
     row(FEATURES[8], "absent", "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."),
     row(FEATURES[9], "absent", ABSENT),
     row(FEATURES[10], "absent", ABSENT),
-    row(FEATURES[11], "absent", "Token exchange refuses impersonation. An administrator cannot sign in as another user."),
+    row(FEATURES[11], "local", "An administrator with admin:users:impersonate and a loa:2 session can start a 30-minute session as a user they outrank. Their own session ends. The impersonated session carries amr impersonation, is read-only in the console APIs, and cannot change factors. There is no impersonator token claim and no operator API path. Token exchange still refuses impersonation.", ("evidence/KC-GAPS/checks.json",)),
     row(FEATURES[12], "absent", "Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected."),
     row(FEATURES[13], "absent", "The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile."),
     row(FEATURES[14], "local", "Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain.", ("evidence/EXT-01/regressions.json",)),
