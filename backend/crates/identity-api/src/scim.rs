@@ -410,8 +410,7 @@ async fn search(
             fetch(
                 pool,
                 "TRUE",
-                tenant,
-                realm,
+                (tenant, realm),
                 None::<String>,
                 None,
                 limit,
@@ -423,8 +422,7 @@ async fn search(
             fetch(
                 pool,
                 "enabled=$3",
-                tenant,
-                realm,
+                (tenant, realm),
                 None,
                 Some(value),
                 limit,
@@ -521,8 +519,7 @@ async fn text(
     fetch(
         pool,
         predicate,
-        tenant,
-        realm,
+        (tenant, realm),
         Some(value),
         None,
         limit,
@@ -533,8 +530,7 @@ async fn text(
 async fn fetch(
     pool: &PgPool,
     predicate: &str,
-    tenant: Uuid,
-    realm: Uuid,
+    (tenant, realm): (Uuid, Uuid),
     text: Option<String>,
     flag: Option<bool>,
     limit: i64,

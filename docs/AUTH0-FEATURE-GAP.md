@@ -150,8 +150,8 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 |---|---|---|
 | Tenant logs (searchable auth events) | Have | audit actor (`0035`), buyer audit read (`0044`) |
 | Activity dashboard | Have | `activity-analytics.tsx`, `0056` |
-| Log streams (webhook, Datadog, Splunk, S3, etc.) | Missing | P1 for enterprise buyers |
-| Event Streams (user.created / updated / deleted to webhook / EventBridge) | Missing | Only a Paddle inbound webhook exists |
+| Log streams (webhook, Datadog, Splunk, S3, etc.) | Partial | GAP-LOGSTREAM (2026-11-13): environment-scoped HTTPS webhook streams (`0074`, `streams.rs`, `docs/EVENT-STREAMS.md`) with HMAC-SHA256 signing, category filtering (`authentication`, `user_lifecycle`, `security`, `management`), defense-in-depth secret/token redaction, 6-attempt retry with backoff, dead-letter queue, auto-pause on failure, and dashboard UI. Vendor-specific connectors (Datadog/Splunk/S3/EventBridge) are not built |
+| Event Streams (user.created / updated / deleted to webhook / EventBridge) | Partial | GAP-LOGSTREAM (2026-11-13): `user.created`, `user.updated`, and `user.deleted` (including SCIM soft-deletes) stream to subscribed HTTPS webhook sinks (`docs/EVENT-STREAMS.md`). No AWS EventBridge connector |
 | Metrics / tracing / backup / HA | Partial | OPER-01 still open |
 
 ## 10. Tenant settings

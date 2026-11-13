@@ -1,0 +1,55 @@
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+$ eslint . --max-warnings 0
+$ next build
+▲ Next.js 16.4.5 (Turbopack)
+✓ Running next.config.ts took 36ms
+- Experiments (use with caution):
+  · optimizePackageImports
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 917ms
+  Running TypeScript ...
+  Finished TypeScript in 1905ms ...
+  Collecting page data using 11 workers ...
+  Generating static pages using 11 workers (0/1) ...
+✓ Generating static pages using 11 workers (1/1) in 38ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├ ƒ /browser/complete
+├ ƒ /browser/consent
+├ ƒ /browser/denied
+├ ƒ /browser/first-broker-login
+├ ƒ /browser/login
+├ ƒ /browser/mfa
+├ ƒ /browser/passkeys
+├ ƒ /browser/passwordless
+├ ƒ /browser/passwordless/code
+├ ƒ /browser/passwordless/link
+├ ƒ /browser/required-actions
+├ ƒ /browser/reset-password
+├ ƒ /browser/reset-password/confirm
+├ ƒ /browser/signup
+├ ƒ /browser/verify-email
+├ ƒ /buyer-login
+├ ƒ /dashboard
+├ ƒ /dashboard/test-login
+├ ƒ /email-verified
+├ ƒ /login
+├ ƒ /realms/[realm]/ciba
+├ ƒ /realms/[realm]/console/[kind]
+├ ƒ /realms/[realm]/device
+├ ƒ /realms/[realm]/protocol/openid-connect/logout
+├ ƒ /signup/owner
+├ ƒ /tenant-setup
+├ ƒ /workspaces
+└ ƒ /workspaces/[workspaceId]
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+

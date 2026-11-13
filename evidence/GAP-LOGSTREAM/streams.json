@@ -1,0 +1,56 @@
+{
+  "task": "GAP-LOGSTREAM",
+  "date": "2026-11-13",
+  "environment": "macOS host (Darwin arm64); Rust 1.99.1 debug build of identity-api (with PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig); disposable Postgres.app cluster; local self-signed HTTPS webhook receiver; Next.js 16.4.5 / Playwright 1.64.1",
+  "scope": [
+    "Environment-scoped HTTPS event streams and user lifecycle streams (migration 0074_event_streams.sql, streams.rs, openapi.rs)",
+    "Database triggers for user.created, user.updated, user.deleted (hard and SCIM soft-delete) and categorized audit events (authentication, user_lifecycle, security, management)",
+    "Defense-in-depth redaction in PostgreSQL (redact_stream_jsonb) and Rust (streams::redact) scrubbing sensitive keys and token/secret/hash/PEM string patterns to [REDACTED]",
+    "HMAC-SHA256 signed webhook worker with SKIP LOCKED 60s leases, 6 attempts with 10s/60s/5m/30m/2h backoff, dead-letter queue, automatic pause on failure, manual pause/resume, dead-letter retry, synthetic test event, and one-time encrypted secret rotation",
+    "Next.js/MUI EventStreamsConsole replacing the Planned Event Streams dashboard placeholder, plus pre-existing scim.rs Clippy argument-count fix"
+  ],
+  "commands": [
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo fmt --manifest-path backend/Cargo.toml --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets -- -D warnings",
+      "exit_code": 0,
+      "summary": "Zero warnings across all workspace crates and targets (including scim.rs::fetch tuple fix)"
+    },
+    {
+      "command": "PKG_CONFIG_PATH=/opt/homebrew/opt/krb5/lib/pkgconfig cargo test --manifest-path backend/Cargo.toml --workspace --all-targets",
+      "exit_code": 0,
+      "log": "evidence/GAP-LOGSTREAM/cargo-test.log",
+      "summary": "131 tests pass (112 in identity-api including 4 in streams::tests and 3 in openapi::tests, 8 in identity-action-runner, 10 in identity-domain, 1 in reference_idp)"
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 scripts/streams_regression.py",
+      "exit_code": 0,
+      "log": "evidence/GAP-LOGSTREAM/streams-regression.log",
+      "summary": "6 PASS sections: management authz/CSRF/permission/tenant/environment isolation, SSRF target validation, one-time encrypted stsec_ secrets; user.created, user.updated and user.deleted (soft and hard) routed to user_lifecycle sinks only; sensitive keys and inline token/secret/hash patterns redacted both at rest in PostgreSQL and in delivered webhooks, plus synthetic stream.test verification; secret rotation, stale timestamp rejection, tampered secret (secret_unavailable) and internal IP target (insecure_url) fail closed without HTTP contact; 6-attempt retry with 10s first backoff and fresh signatures, dead-lettering and automatic stream pause (paused_reason=failures, stream.paused audit), retry + resume draining, payload clearing after delivery; two concurrent API instances never double-send 12 events via SKIP LOCKED leases, and stream audits contain no secrets"
+    },
+    {
+      "command": "PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 scripts/environment_regression.py",
+      "exit_code": 0,
+      "log": "evidence/GAP-LOGSTREAM/environment-regression.log",
+      "summary": "All 22 environment and tenant isolation regression sections pass with migration 0074 applied"
+    },
+    {
+      "command": "(cd apps/dashboard && pnpm run typecheck && pnpm run lint && pnpm run build)",
+      "exit_code": 0,
+      "log": "evidence/GAP-LOGSTREAM/dashboard-build.log"
+    },
+    {
+      "command": "(cd apps/dashboard && WEB_TEST_PORT=<free> pnpm exec playwright test)",
+      "exit_code": 0,
+      "log": "evidence/GAP-LOGSTREAM/dashboard-playwright.log",
+      "summary": "44 passed, 2 skipped (conditional live-API fixtures). Owner dashboard test verifies Event Streams sidebar item is no longer Planned, validates HTTP URL rejection in dialog, creates stream, shows one-time stsec_ secret, queues test event, inspects delivery history and dead-letter queue, retries dead letter, resumes deliveries, rotates secret, and deletes stream"
+    }
+  ],
+  "not_verified": [
+    "Vendor-specific connectors (Datadog, Splunk, S3, EventBridge) are not implemented; GAP-LOGSTREAM delivers the standard HTTPS webhook sink first.",
+    "Playwright dashboard Event Streams UI tests run against mocked buyer-api/streams routes; live API behavior is verified by scripts/streams_regression.py."
+  ]
+}

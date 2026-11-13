@@ -249,7 +249,8 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Suggested command: `cargo test --workspace logout`
   - Done when: Signed logout_token per OIDC Back-Channel Logout 1.0 (events claim, sid/sub, no nonce, jti); per-client URI registration and discovery metadata; initiators: RP logout, IdP logout, password change, session revoke, account delete; retries bounded; SSRF-guarded; positive and negative tests.
 
-- [ ] **GAP-LOGSTREAM [P1]** Log streams and user lifecycle event streams to external sinks
+- [x] **GAP-LOGSTREAM [P1]** Log streams and user lifecycle event streams to external sinks
+  - Status 2026-11-13: done. Migration 0074, `streams.rs`, `event-streams-console.tsx`, `docs/EVENT-STREAMS.md`; `scripts/streams_regression.py` and Playwright dashboard suite pass (`evidence/GAP-LOGSTREAM/streams.json`). Vendor-specific connectors (Datadog/Splunk/S3/EventBridge) are not built.
   - Depends: SEC-01
   - Suggested command: `cargo test --workspace streams`
   - Done when: HTTPS webhook sink first (HMAC-signed, retry with backoff, dead-letter queue, pause on failure); no secrets or tokens in payloads; tenant-scoped configuration with audit; SSRF-guarded targets; delivery and redaction tests.

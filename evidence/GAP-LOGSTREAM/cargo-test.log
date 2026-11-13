@@ -1,0 +1,169 @@
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/backend/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.83s
+     Running unittests src/main.rs (backend/target/debug/deps/identity_action_runner-cd0b41855935b808)
+
+running 8 tests
+test tests::non_linux_hosts_refuse_to_run_unconfined ... ok
+test tests::the_probe_module_runs ... ok
+test tests::returns_the_modules_answer ... ok
+test tests::traps_and_missing_exports_fail ... ok
+test tests::memory_is_capped ... ok
+test tests::answers_are_bounded_and_must_be_json ... ok
+test tests::modules_with_any_import_are_refused ... ok
+test tests::infinite_loops_run_out_of_fuel ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (backend/target/debug/deps/identity_api-9c8284e9257d425f)
+
+running 112 tests
+test actions::tests::runner_errors_map_to_a_fixed_set ... ok
+test buyer::tests::application_types_map_to_credentials ... ok
+test browser::tests::browser_origin_allowlist_is_exact ... ok
+test buyer::tests::plan_application_limits ... ok
+test assurance::tests::weaker_session_denied ... ok
+test actions::tests::names_timeouts_and_notes_are_bounded ... ok
+test browser::tests::script_json_round_trips_without_markup ... ok
+test buyer::tests::names_and_client_ids ... ok
+test client_scopes::tests::mapper_config_cannot_replace_protocol_claims ... ok
+test console::tests::console_paths_are_exact ... ok
+test browser::tests::safe_return_urls ... ok
+test federation_admin::tests::rejects_secret_in_provider_metadata ... ok
+test email_mfa::tests::codes_are_six_digits_and_bound_to_their_challenge ... ok
+test device::tests::code_and_return_boundaries ... ok
+test federation_kerberos::tests::kerberos_downgrade_tokens_and_dns ... ok
+test federation_kerberos::tests::kerberos_names_and_configuration ... ok
+test buyer::tests::accepts_exact_https_redirects_only ... ok
+test buyer::tests::type_and_third_party_rules ... ok
+test federation_admin::tests::accepts_public_oidc_config ... ok
+test client_scopes::tests::scope_resolution_and_legacy_clients ... ok
+test buyer::tests::metadata_documents_prefill_types ... ok
+test federation_ldap::tests::ldap_secure_configuration_and_explicit_endpoint_allowlist ... ok
+test federation_ldap::tests::ldap_rejects_filter_injection_and_mutable_identity_keys ... ok
+test federation_admin::tests::rejects_missing_client_and_unsafe_issuer ... ok
+test federation_ldap::tests::ldap_lock_and_configured_disable_mapping_fail_closed ... ok
+test federation_net::tests::internal_addresses_are_not_public ... ok
+test federation_net::tests::remote_urls_reject_unsafe_targets ... ok
+test federation_ldap::tests::ldap_maps_stable_ids_without_email_linking ... ok
+test federation_ldap::tests::ldap_ad_guid_disabled_flag_and_bad_timestamp ... ok
+test federation_saml::tests::saml_whole_assertion_transform_profile_is_accepted ... ok
+test federation_saml::tests::saml_missing_and_reordered_transforms_reject ... ok
+test federation_saml::tests::saml_wrong_reference_duplicate_ids_and_audience_reject ... ok
+test federation_saml::tests::xml_is_escaped ... ok
+test federation_saml_slo::tests::logout_request_extracts_subject_and_session_indexes ... ok
+test federation_saml::tests::response_level_signature_profile ... ok
+test federation_saml::tests::saml_xpath_and_xslt_cannot_exclude_signed_identity ... ok
+test federation_saml::tests::xmlsec1_resolution_prefers_explicit_path_and_fails_closed ... ok
+test federation_saml_slo::tests::redirect_signed_input_keeps_original_encoding_and_order ... ok
+test flows::tests::flows_actions_are_ordered_and_profile_precedes_verification ... ok
+test federation_saml_slo::tests::logout_request_rejects_unsafe_shapes ... ok
+test flows::tests::flows_pending_form_is_the_last_action ... ok
+test flows::tests::flows_conditional_otp ... ok
+test flows::tests::flows_default_policy_is_open ... ok
+test flows::tests::flows_policy_validation ... ok
+test flows::tests::flows_input_validation ... ok
+test federation_saml::tests::saml_comment_truncation_and_mixed_content_reject ... ok
+test hooks::tests::decisions_fail_closed ... ok
+test forms::tests::forms_render_escapes_owner_text ... ok
+test forms::tests::forms_schema_validation ... ok
+test federation_saml::tests::decrypted_assertion_is_lifted_only_from_exact_shape ... ok
+test forms::tests::forms_answers_are_validated_and_schema_bound ... ok
+test hooks::tests::retries_are_bounded_with_growing_backoff ... ok
+test hooks::tests::hook_targets_must_be_public_https ... ok
+test hooks::tests::secrets_are_random_and_prefixed ... ok
+test oauth::tests::authorization_parameter_boundaries ... ok
+test oauth::tests::redirects_are_exact ... ok
+test oauth::tests::pkce_rfc7636_vector ... ok
+test mfa::tests::rfc4226_test_vectors ... ok
+test oauth::tests::third_party_clients_get_shorter_token_lifetimes ... ok
+test hooks::tests::custom_claims_cannot_override_reserved_claims ... ok
+test onboarding::tests::email_rate_limit_fingerprint_is_keyed_and_domain_separated ... ok
+test onboarding::tests::onboarding_rejects_mismatched_passwords_and_unknown_plans ... ok
+test onboarding::tests::onboarding_validates_and_normalizes_owner_details ... ok
+test actions::tests::without_a_runtime_nothing_executes ... ok
+test oidc::tests::encrypt_round_trip ... ok
+test oauth::tests::malformed_basic_cannot_fall_back_to_body_credentials ... ok
+test oauth::tests::basic_credentials_respect_http_scheme_and_oauth_form_encoding ... ok
+test paddle::tests::checkout_url_is_restricted_to_https_paddle_or_explicit_host ... ok
+test hooks::tests::signatures_verify_only_within_the_replay_window ... ok
+test paddle::tests::price_id_and_catalog_offer_must_match_the_proposed_monthly_usd_plan ... ok
+test paddle::tests::signature_accepts_valid_and_rejects_tampered_or_stale ... ok
+test passwordless::tests::codes_are_bound_to_their_sign_in ... ok
+test passwordless::tests::link_tokens_are_strict_hex ... ok
+test recovery::tests::flows_smtp_requires_tls_off_loopback ... ok
+test oidc::tests::signing_and_public_key_identifier ... ok
+test passwordless::tests::only_pkce_authorization_requests_are_eligible ... ok
+test recovery::tests::verified_application_user_keeps_a_validated_local_return_target ... ok
+test recovery::tests::verified_owner_gets_buyer_sign_in_before_workspace_access ... ok
+test recovery_codes::tests::authenticator_codes_and_junk_are_not_recovery_codes ... ok
+test recovery_codes::tests::generated_codes_round_trip_through_normalize ... ok
+test required_actions::tests::allowlist ... ok
+test recovery_codes::tests::hashes_are_domain_separated ... ok
+test scim::tests::filters_are_bound_values_not_sql ... ok
+test scim::tests::password_and_unknown_attributes_are_rejected ... ok
+test actions::tests::modules_must_follow_the_contract ... ok
+test screen::tests::html_rendering_escapes_server_and_owner_text ... ok
+test recovery::tests::link_email_contains_plain_text_and_clickable_html_alternatives ... ok
+test security_policy::tests::breach_lookup_sends_only_a_prefix_and_matches_locally ... ok
+test security_policy::tests::complexity_counts_character_classes ... ok
+test security_policy::tests::older_policy_documents_default_the_new_fields ... ok
+test screen::tests::json_and_html_follow_accept_header ... ok
+test security_policy::tests::tenant_security_policy_defaults_are_safe_and_valid ... ok
+test security_policy::tests::tenant_security_policy_rejects_out_of_range_values ... ok
+test session_refresh::tests::malformed_tokens_are_rejected_before_any_lookup ... ok
+test session_refresh::tests::rotated_tokens_match_the_session_token_format ... ok
+test social::tests::apple_ids_and_secret ... ok
+test social::tests::microsoft_requires_an_exact_tenant ... ok
+test social::tests::oauth2_profiles_use_stable_ids_only ... ok
+test social::tests::test_origin_rewrites_under_the_preset ... ok
+test streams::tests::streams_classify_audit_actions_and_skip_internal_noise ... ok
+test social::tests::presets_round_trip_and_pin_endpoints ... ok
+test streams::tests::streams_secrets_and_backoff_are_well_formed ... ok
+test streams::tests::streams_validate_categories_names_urls_and_timeouts ... ok
+test streams::tests::streams_redact_secrets_tokens_hashes_and_credentials ... ok
+test federation_net::tests::resolver_refuses_hostnames_resolving_to_internal_addresses ... ok
+
+running 1 test
+test openapi::tests::test_api_document_operations_have_tags_and_descriptions ... ok
+test openapi::tests::test_api_document_covers_protocol_and_management_apis ... ok
+test federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.01s
+
+test openapi::tests::test_api_document_lists_the_fixture_flow ... ok
+test federation_net::tests::federation_client_does_not_delegate_resolution_to_environment_proxy ... ok
+test saml_keys::tests::misconfigured_keys_fail_closed ... ok
+test saml_keys::tests::rollover_sets_publish_and_decrypt_in_order ... ok
+test federation_saml::tests::saml_real_xmlsec_verification_rejects_tamper_and_wrong_key ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/bin/kerberos_probe.rs (backend/target/debug/deps/kerberos_probe-363a9d8c1dc2722f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/reference_idp.rs (backend/target/debug/deps/reference_idp-7bec6bc3b0f98e67)
+
+running 1 test
+test tests::importer_keeps_the_last_signing_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (backend/target/debug/deps/identity_domain-353e1c19e257bd51)
+
+running 10 tests
+test extended_tests::reparent_rejects_cycles_and_cross_tenant ... ok
+test authorization::group_cycles_and_cross_tenant_parents_are_rejected ... ok
+test authorization::cross_tenant_group_mappings_are_rejected ... ok
+test extended_tests::revoked_membership_and_disabled_user_deny_access ... ok
+test tests::local_role_does_not_inherit ... ok
+test tests::deep_org_roles_are_scoped_and_cross_tenant_denied ... ok
+test authorization::composite_roles_expand_transitively_and_reject_cycles ... ok
+test authorization::local_delegation_cannot_grant_subtree_scope ... ok
+test authorization::delegated_admin_is_bounded_by_reach_and_held_permissions ... ok
+test authorization::nested_group_members_inherit_org_scoped_roles_through_n_levels ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

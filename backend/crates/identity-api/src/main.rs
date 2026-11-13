@@ -45,6 +45,7 @@ mod security_policy;
 mod session_refresh;
 mod sessions;
 mod social;
+mod streams;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
@@ -1021,6 +1022,7 @@ async fn main() {
     });
     actions::init().await;
     hooks::spawn_worker(state.clone());
+    streams::spawn_worker(state.clone());
     let protected = Router::new()
         .route("/v1/tenants", post(create_tenant))
         .route("/v1/identity-providers", post(federation_admin::create))
@@ -1340,6 +1342,34 @@ async fn main() {
         .route(
             "/realms/{realm_id}/buyer-api/hooks/{hook_id}/queue/{delivery_id}/retry",
             post(hooks::retry),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams",
+            get(streams::list).post(streams::create),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}",
+            axum::routing::patch(streams::update).delete(streams::delete),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}/rotate-secret",
+            post(streams::rotate_secret),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}/test",
+            post(streams::send_test),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}/deliveries",
+            get(streams::deliveries),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}/queue",
+            get(streams::queue),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/streams/{stream_id}/queue/{delivery_id}/retry",
+            post(streams::retry),
         )
         .route(
             "/realms/{realm_id}/buyer-api/application-scopes",

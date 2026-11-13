@@ -577,6 +577,63 @@ test('owner dashboard reads scoped organization and user data from the identity 
     }
     return route.fulfill({ status: 404, body: 'not found' });
   });
+  let managedStreams = [];
+  const streamCreateRequests = [];
+  const streamRetries = [];
+  let streamQueue = [{ id: 'stream-delivery-one', category: 'security', event_type: 'password.breach_check', status: 'dead', attempts: 6, next_attempt_at: null, last_outcome: 'http_error', last_http_status: 502, created_at: '2026-11-12T00:00:00Z', delivered_at: null }];
+  await page.route('**/api-backend/realms/*/buyer-api/streams**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/streams')[1] || '';
+    if (!path && request.method() === 'GET') return route.fulfill({ json: managedStreams });
+    if (!path && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      streamCreateRequests.push(body);
+      const stream = {
+        id: 'stream-one',
+        ...body,
+        enabled: true,
+        paused: true,
+        paused_reason: 'failures',
+        created_at: '2026-11-12T00:00:00Z',
+        updated_at: '2026-11-12T00:00:00Z',
+      };
+      managedStreams = [stream];
+      return route.fulfill({ status: 201, json: { stream, secret: 'stsec_test_once' } });
+    }
+    const id = path.split('/')[1];
+    if (path.endsWith('/deliveries')) {
+      return route.fulfill({ json: [{ recorded_at: '2026-11-12T01:00:00Z', category: 'user_lifecycle', event_type: 'user.created', outcome: 'delivered', http_status: 204, duration_ms: 14 }] });
+    }
+    if (path.endsWith('/queue')) return route.fulfill({ json: streamQueue });
+    if (path.endsWith('/retry')) {
+      streamRetries.push(path);
+      streamQueue = streamQueue.map(item => ({ ...item, status: 'pending', attempts: 0, next_attempt_at: '2026-11-12T01:05:00Z' }));
+      return route.fulfill({ status: 202, body: '' });
+    }
+    if (path.endsWith('/test')) {
+      return route.fulfill({
+        status: 202,
+        json: { id: 'stream-test-one', category: 'authentication', event_type: 'stream.test', status: 'pending', attempts: 0, next_attempt_at: '2026-11-12T01:06:00Z', last_outcome: null, last_http_status: null, created_at: '2026-11-12T01:06:00Z', delivered_at: null },
+      });
+    }
+    if (path.endsWith('/rotate-secret')) {
+      return route.fulfill({ json: { stream: managedStreams[0], secret: 'stsec_rotated_once' } });
+    }
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON();
+      managedStreams = managedStreams.map(stream => stream.id === id ? {
+        ...stream,
+        ...body,
+        paused_reason: body.paused === false ? null : (body.paused === true ? (stream.paused_reason || 'manual') : stream.paused_reason),
+      } : stream);
+      return route.fulfill({ json: managedStreams.find(stream => stream.id === id) });
+    }
+    if (request.method() === 'DELETE') {
+      managedStreams = managedStreams.filter(stream => stream.id !== id);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({ status: 404, body: 'not found' });
+  });
   let managedForms = [];
   const formRequests = [];
   await page.route('**/api-backend/realms/*/buyer-api/forms**', async route => {
@@ -1108,6 +1165,52 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await actionCard.getByRole('switch', { name: 'Disable Login gate' }).click();
   await expect(page.getByRole('status')).toHaveText('Code action disabled. It no longer runs.');
   expect(JSON.stringify(codeRequests)).not.toContain('whsec_');
+
+  // Event streams (GAP-LOGSTREAM): create, secret display, test event, dead-letter retry, resume, rotate, delete.
+  await page.goto(`/dashboard?realm=${realm}&section=streams`);
+  await expect(page.getByRole('heading', { name: 'Event streams & log sinks' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('link', { name: 'Event Streams' })).not.toContainText('Planned');
+  await expect(page.getByRole('heading', { name: 'No event streams configured' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add first event stream' }).click();
+  const streamDialog = page.getByRole('dialog', { name: 'Add event stream' });
+  await streamDialog.getByLabel('Stream name').fill('SIEM Sink');
+  await streamDialog.getByLabel('HTTPS endpoint URL').fill('http://siem.example.test/events');
+  await streamDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(streamDialog.getByRole('alert')).toHaveText('Use a public HTTPS endpoint and a timeout between 100 and 5000 milliseconds.');
+  expect(streamCreateRequests).toHaveLength(0);
+  await streamDialog.getByLabel('HTTPS endpoint URL').fill('https://siem.example.test/events');
+  await streamDialog.getByLabel('Timeout (milliseconds)').fill('2500');
+  await streamDialog.getByLabel('Security & policy').check();
+  await streamDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const streamSecretDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
+  await expect(streamSecretDialog.getByLabel('Signing secret (shown once)')).toHaveValue('stsec_test_once');
+  expect(streamCreateRequests).toEqual([
+    { name: 'SIEM Sink', url: 'https://siem.example.test/events', categories: ['authentication', 'user_lifecycle', 'security'], timeout_ms: 2500 },
+  ]);
+  await streamSecretDialog.getByRole('button', { name: 'Done' }).click();
+  const streamCard = page.getByRole('article', { name: 'SIEM Sink' });
+  await expect(streamCard.getByText('Paused after failures')).toBeVisible();
+  await streamCard.getByRole('button', { name: 'Send test event' }).click();
+  await expect(page.getByRole('status')).toHaveText('Test event queued. Resume the stream to deliver it.');
+  await streamCard.getByRole('button', { name: 'Delivery history' }).click();
+  await expect(page.getByRole('table', { name: 'Stream delivery history' })).toContainText('user.created');
+  const streamQueueTable = page.getByRole('table', { name: 'Stream delivery queue' });
+  await expect(streamQueueTable).toContainText('Dead letter');
+  await expect(streamQueueTable).toContainText('http_error (502)');
+  await streamQueueTable.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('status')).toHaveText('Delivery requeued. Resume the stream to send it.');
+  expect(streamRetries).toEqual(['/stream-one/queue/stream-delivery-one/retry']);
+  await streamCard.getByRole('button', { name: 'Resume deliveries' }).click();
+  await expect(page.getByRole('status')).toHaveText('Stream deliveries resumed.');
+  await expect(streamCard.getByText('Paused after failures')).toHaveCount(0);
+  await streamCard.getByRole('button', { name: 'Rotate secret' }).click();
+  await page.getByRole('dialog', { name: 'Rotate signing secret?' }).getByRole('button', { name: 'Rotate secret' }).click();
+  const rotatedStreamDialog = page.getByRole('dialog', { name: 'Save your new signing secret' });
+  await expect(rotatedStreamDialog.getByLabel('Signing secret (shown once)')).toHaveValue('stsec_rotated_once');
+  await rotatedStreamDialog.getByRole('button', { name: 'Done' }).click();
+  await streamCard.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete event stream?' }).getByRole('button', { name: 'Delete stream' }).click();
+  await expect(page.getByRole('heading', { name: 'No event streams configured' })).toBeVisible();
 
   await page.goto(`/dashboard?realm=${realm}&section=settings`);
   await expect(page.getByRole('heading', { name: 'Workspace environments', level: 1 })).toBeVisible();

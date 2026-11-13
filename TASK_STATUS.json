@@ -788,10 +788,19 @@
         "SEC-01"
       ],
       "title": "Log streams and user lifecycle event streams to external sinks",
-      "status": "todo",
+      "status": "done",
       "acceptance": "HTTPS webhook sink first (HMAC-signed, retry with backoff, dead-letter queue, pause on failure); no secrets or tokens in payloads; tenant-scoped configuration with audit; SSRF-guarded targets; delivery and redaction tests.",
-      "evidence": [],
-      "source": "docs/AUTH0-FEATURE-GAP.md"
+      "evidence": [
+        "evidence/GAP-LOGSTREAM/streams.json",
+        "evidence/GAP-LOGSTREAM/streams-regression.log",
+        "evidence/GAP-LOGSTREAM/environment-regression.log",
+        "evidence/GAP-LOGSTREAM/cargo-test.log",
+        "evidence/GAP-LOGSTREAM/dashboard-build.log",
+        "evidence/GAP-LOGSTREAM/dashboard-playwright.log",
+        "docs/EVENT-STREAMS.md"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-13 (migration 0074, streams.rs, event-streams-console.tsx, docs/EVENT-STREAMS.md). HTTPS webhook sink with HMAC-SHA256 signing, category filtering (authentication, user_lifecycle, security, management), defense-in-depth redaction at rest and before signing, 6-attempt retry with backoff, dead-letter queue, auto-pause on failure, and Next.js/MUI dashboard console. Vendor-specific connectors (Datadog/Splunk/S3/EventBridge) remain future scope."
     },
     {
       "id": "GAP-EMAIL-TPL",

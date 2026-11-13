@@ -14,6 +14,7 @@ import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analyt
 import { ActionsLibrary } from "./actions-library";
 import { ActionsConsole } from "./actions-console";
 import { CodeActionsConsole } from "./code-actions";
+import { EventStreamsConsole } from "./event-streams-console";
 import { FormsConsole } from "./forms-console";
 import { ApplicationsPage } from "./applications";
 import { OrganizationsPage, type OrganizationNode } from "./organizations";
@@ -209,7 +210,6 @@ const sectionGroups: { label: string; sections: Section[] }[] = [
   { label: "WORKSPACE", sections: ["marketplace", "extensions", "settings", "billing"] },
 ];
 const planned: Partial<Record<Section, string>> = {
-  streams: "Signed event delivery to approved destinations is planned.",
   monitoring: "Authentication metrics, thresholds, and alert routing are planned.",
   marketplace: "A curated integration catalog with permission and license review is planned.",
   extensions: "Reviewed workspace add-ons with versioning and rollback are planned.",
@@ -1498,6 +1498,7 @@ function Body({
   if (section === "action-forms") return <FormsConsole realm={realm} />;
   if (section === "action-library") return <ActionsLibrary realm={realm} sectionHref={sectionHref} />;
   if (section === "action-code") return <CodeActionsConsole realm={realm} />;
+  if (section === "streams") return <EventStreamsConsole realm={realm} />;
   const plannedDetail = planned[section];
   if (plannedDetail) return <Locked title={tx(sections[section])} detail={tx(plannedDetail)} />;
   if (
