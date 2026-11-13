@@ -21,7 +21,10 @@ const encode = value => {
 const request = async (url, body) => {
   const response = await fetch(url, { method:'POST', credentials:'same-origin',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-  if (!response.ok) throw new Error('Passkey operation failed (' + response.status + ')');
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).trim();
+    throw new Error(detail ? detail + ' (' + response.status + ')' : 'Passkey operation failed (' + response.status + ')');
+  }
   const type = response.headers.get('Content-Type') || '';
   return type.includes('application/json') ? response.json() : null;
 };
