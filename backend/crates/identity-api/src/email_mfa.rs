@@ -91,10 +91,10 @@ async fn send(s: &AppState, challenge: &str) -> Result<StatusCode, ApiError> {
             "wait before requesting another code".into(),
         ));
     }
-    recovery::require_email_delivery()?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let user: Uuid = row.try_get("user_id").map_err(db_error)?;
     let address: String = row.try_get("address").map_err(db_error)?;
+    crate::email::require_tenant_delivery(s, tenant).await?;
     let code = new_code();
     sqlx::query(
         "INSERT INTO mfa_email_codes(challenge_hash, code_hash, expires_at)
@@ -119,7 +119,7 @@ async fn send(s: &AppState, challenge: &str) -> Result<StatusCode, ApiError> {
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
-    recovery::deliver_code(&address, &code)?;
+    recovery::deliver_code(s, tenant, &address, &code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

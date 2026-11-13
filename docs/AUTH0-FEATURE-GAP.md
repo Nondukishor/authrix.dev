@@ -106,8 +106,8 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 | Universal Login customization (logo, colors) | Have | `0047`, `0049`, `0051` |
 | Full page template / custom CSS / prompt text overrides | Partial | |
 | Custom domains (verified) | Have | `0052` |
-| Email templates (verify, reset, welcome, invite, MFA) editable per tenant | Missing | SMTP send exists (`recovery.rs`), but templates are hard-coded |
-| Email provider config per tenant (SMTP / SES / SendGrid…) | Partial | Global `SMTP_URL` env only |
+| Email templates (verify, reset, welcome, invite, MFA) editable per tenant | Have | GAP-EMAIL-TPL (2026-11-13): `0076`, `email.rs`, `email-branding.tsx`, `docs/EMAIL-TEMPLATES.md`. Editable `verify_email`, `reset_password`, `welcome`, `invite`, and `mfa` templates with allowlisted `{{variable}}` placeholders, HTML escaping, preview, and test send |
+| Email provider config per tenant (SMTP / SES / SendGrid…) | Have | GAP-EMAIL-TPL (2026-11-13): per-tenant `smtp` (mandatory TLS + SSRF guard) and `api` (SSRF-guarded HTTPS) providers with AES-256-GCM encrypted credentials bound to `tenant_id` (`docs/EMAIL-TEMPLATES.md`) |
 | Phone templates + phone provider (Twilio, etc.) | Missing | |
 | Localization (Auth0 has ~70 languages) | Partial | Uncommitted `web/i18n` + `messages/en.json, bn.json`. Rust-rendered pages still English only |
 | Custom error page | Missing | |

@@ -256,7 +256,8 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Suggested command: `cargo test --workspace streams`
   - Done when: HTTPS webhook sink first (HMAC-signed, retry with backoff, dead-letter queue, pause on failure); no secrets or tokens in payloads; tenant-scoped configuration with audit; SSRF-guarded targets; delivery and redaction tests.
 
-- [ ] **GAP-EMAIL-TPL [P1]** Per-tenant email templates and email provider
+- [x] **GAP-EMAIL-TPL [P1]** Per-tenant email templates and email provider
+  - Status 2026-11-13: done. Migration 0076, `email.rs`, `email-branding.tsx`, `docs/EMAIL-TEMPLATES.md`; `scripts/email_templates_regression.py` and Playwright dashboard suite pass (`evidence/GAP-EMAIL-TPL/email-templates.json`).
   - Depends: SAAS-01
   - Suggested command: `cargo test --workspace email`
   - Done when: Editable verify/reset/welcome/invite/MFA templates with an escaped variable set (no arbitrary template code); per-tenant SMTP/API provider with encrypted credentials and a TLS requirement; preview/test send; audited; injection and tenant-isolation negative tests.

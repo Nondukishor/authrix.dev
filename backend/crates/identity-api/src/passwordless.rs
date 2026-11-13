@@ -206,7 +206,7 @@ pub(crate) async fn start(
     if !flows::valid_email(&email) {
         return Err(invalid("enter a valid email address"));
     }
-    recovery::require_email_delivery()?;
+    crate::email::require_tenant_delivery(&s, tenant).await?;
     // Limits apply before the account lookup, so they reveal nothing about it.
     let email_key = throttle_key(&s, tenant.as_bytes(), email.as_bytes())?;
     let mut limited = over_limit(&s.pool, &email_key, EMAIL_SENDS_PER_WINDOW).await?;
@@ -258,10 +258,13 @@ pub(crate) async fn start(
     if user.is_some() {
         let base = federation_oidc::browser_base()?;
         recovery::deliver_sign_in(
+            &s,
+            tenant,
             &email,
             &code,
             &format!("{base}/browser/passwordless/link?token={link_token}"),
-        )?;
+        )
+        .await?;
     }
     let mut response = Redirect::to("/browser/passwordless/code").into_response();
     response

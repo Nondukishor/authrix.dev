@@ -818,10 +818,20 @@
         "SAAS-01"
       ],
       "title": "Per-tenant email templates and email provider",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Editable verify/reset/welcome/invite/MFA templates with an escaped variable set (no arbitrary template code); per-tenant SMTP/API provider with encrypted credentials and a TLS requirement; preview/test send; audited; injection and tenant-isolation negative tests.",
-      "evidence": [],
-      "source": "docs/AUTH0-FEATURE-GAP.md"
+      "evidence": [
+        "evidence/GAP-EMAIL-TPL/email-templates.json",
+        "evidence/GAP-EMAIL-TPL/email-templates-regression.log",
+        "evidence/GAP-EMAIL-TPL/cargo-test-email.log",
+        "evidence/GAP-EMAIL-TPL/invitation-regression.log",
+        "evidence/GAP-EMAIL-TPL/environment-regression.log",
+        "evidence/GAP-EMAIL-TPL/dashboard-build.log",
+        "evidence/GAP-EMAIL-TPL/dashboard-playwright.log",
+        "docs/EMAIL-TEMPLATES.md"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-13 (migration 0076, email.rs, email-branding.tsx, docs/EMAIL-TEMPLATES.md). Editable verify_email, reset_password, welcome, invite, and mfa templates with allowlisted {{variable}} placeholders, HTML escaping, and header newline stripping; per-tenant SMTP (mandatory TLS + SSRF check) and HTTPS API email provider with AES-256-GCM encrypted credentials bound to tenant_id; preview and test-send APIs; audited mutations and test sends without secret leakage."
     },
     {
       "id": "GAP-USER-META",

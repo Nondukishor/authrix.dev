@@ -14,6 +14,7 @@ import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analyt
 import { ActionsLibrary } from "./actions-library";
 import { ActionsConsole } from "./actions-console";
 import { CodeActionsConsole } from "./code-actions";
+import { EmailBrandingSection } from "./email-branding";
 import { EventStreamsConsole } from "./event-streams-console";
 import { FormsConsole } from "./forms-console";
 import { ApplicationsPage } from "./applications";
@@ -4078,6 +4079,7 @@ function BrandingSettings({ realm }: { realm: string }) {
           </Box>
         ) : null}
       </Box>
+      <EmailBrandingSection realm={realm} />
     </Box>
   );
 }

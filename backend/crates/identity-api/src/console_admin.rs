@@ -209,7 +209,7 @@ pub(crate) async fn create_user(
     .await?;
     let password_hash = flows::hash_password(&req.password)?;
     // Fail before making an account visible when email delivery is unavailable.
-    recovery::require_email_delivery()?;
+    crate::email::require_tenant_delivery(&s, c.tenant).await?;
     let id = Uuid::new_v4();
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     sqlx::query(
@@ -343,7 +343,7 @@ pub(crate) async fn invite_user(
             "you cannot grant this role in this organization".into(),
         ));
     }
-    recovery::require_email_delivery()?;
+    crate::email::require_tenant_delivery(&s, c.tenant).await?;
     let id = Uuid::new_v4();
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let organization: String =
@@ -660,7 +660,7 @@ pub(crate) async fn resend_verification(
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
     manageable(&s, &c, org, target, USERS_MANAGE).await?;
-    recovery::require_email_delivery()?;
+    crate::email::require_tenant_delivery(&s, c.tenant).await?;
     let row = sqlx::query("SELECT email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
         .bind(c.tenant)
         .bind(target)

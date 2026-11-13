@@ -8,8 +8,8 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Mailbox, MultiPart, SinglePart, header::ContentType},
+    AsyncSmtpTransport, Tokio1Executor,
+    message::Mailbox,
     transport::smtp::authentication::Credentials,
     transport::smtp::client::{Certificate, Tls, TlsParameters},
 };
@@ -87,6 +87,9 @@ fn smtp() -> Result<(AsyncSmtpTransport<Tokio1Executor>, Mailbox), ApiError> {
     };
     Ok((transport, from))
 }
+pub(crate) fn global_smtp() -> Result<(AsyncSmtpTransport<Tokio1Executor>, Mailbox), ApiError> {
+    smtp()
+}
 pub(crate) fn require_email_delivery() -> Result<(), ApiError> {
     smtp().map(|_| ())
 }
@@ -106,6 +109,12 @@ fn html_escape(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
+#[cfg(test)]
+use lettre::{
+    Message,
+    message::{MultiPart, SinglePart, header::ContentType},
+};
+#[cfg(test)]
 fn linked_message(
     from: Mailbox,
     to: Mailbox,
@@ -145,72 +154,57 @@ fn linked_message(
         )
         .map_err(|_| invalid("invalid email message"))
 }
-fn deliver(
-    to: &str,
-    subject: &'static str,
-    intro: &str,
-    link: &str,
-    link_label: &str,
-    closing: &str,
-) -> Result<(), ApiError> {
-    let (transport, from) = smtp()?;
-    let to: Mailbox = to.parse().map_err(|_| invalid("invalid email address"))?;
-    let message = linked_message(from, to, subject, intro, link, link_label, closing)?;
-    tokio::spawn(async move {
-        if transport.send(message).await.is_err() {
-            eprintln!("email delivery failed: {subject}");
-        }
-    });
-    Ok(())
-}
 /// Mail a passwordless sign-in code and link. Both open the same pending sign-in, expire with it,
 /// and work only in the browser that asked for them.
-pub(crate) fn deliver_sign_in(to: &str, code: &str, link: &str) -> Result<(), ApiError> {
-    deliver(
-        to,
-        "Your sign-in link",
-        &format!(
-            "Your sign-in code is {code}. Enter it on the sign-in page, or open the link below in the same browser. Both expire in 5 minutes and work once."
+pub(crate) async fn deliver_sign_in(
+    s: &AppState,
+    tenant: Uuid,
+    to: &str,
+    code: &str,
+    link: &str,
+) -> Result<(), ApiError> {
+    let intro = format!(
+        "Your sign-in code is {code}. Enter it on the sign-in page, or open the link below in the same browser. Both expire in 5 minutes and work once."
+    );
+    let closing = "If you did not try to sign in, ignore this message.";
+    let escaped_link = html_escape(link);
+    let rendered = crate::email::RenderedEmail {
+        subject: "Your sign-in link".into(),
+        text: format!("{intro}\n\n{link}\n\n{closing}\n"),
+        html: format!(
+            "<!doctype html><html><body><p>{}</p><p><a href=\"{}\">Sign in</a></p><p>If the button or link above does not work, copy and paste this URL into your browser:<br><a href=\"{}\">{}</a></p><p>{}</p></body></html>",
+            html_escape(&intro),
+            escaped_link,
+            escaped_link,
+            escaped_link,
+            html_escape(closing),
         ),
-        link,
-        "Sign in",
-        "If you did not try to sign in, ignore this message.",
-    )
+    };
+    let prepared = crate::email::prepare_tenant_email(s, tenant, to, rendered).await?;
+    prepared.spawn("Your sign-in link");
+    Ok(())
 }
 /// Mail a sign-in code. The code is sent as text only; nothing in the message is clickable.
-pub(crate) fn deliver_code(to: &str, code: &str) -> Result<(), ApiError> {
-    let (transport, from) = smtp()?;
-    let to: Mailbox = to.parse().map_err(|_| invalid("invalid email address"))?;
-    let text = format!(
-        "Your sign-in code is {code}\n\nIt expires in 5 minutes and works once. If you did not try to sign in, change your password.\n"
-    );
-    let html = format!(
-        "<!doctype html><html><body><p>Your sign-in code is</p><p style=\"font-size:24px;font-weight:700;letter-spacing:4px\">{}</p><p>It expires in 5 minutes and works once. If you did not try to sign in, change your password.</p></body></html>",
-        html_escape(code)
-    );
-    let message = Message::builder()
-        .from(from)
-        .to(to)
-        .subject("Your sign-in code")
-        .multipart(
-            MultiPart::alternative()
-                .singlepart(
-                    SinglePart::builder()
-                        .header(ContentType::TEXT_PLAIN)
-                        .body(text),
-                )
-                .singlepart(
-                    SinglePart::builder()
-                        .header(ContentType::TEXT_HTML)
-                        .body(html),
-                ),
-        )
-        .map_err(|_| invalid("invalid email message"))?;
-    tokio::spawn(async move {
-        if transport.send(message).await.is_err() {
-            eprintln!("email delivery failed: sign-in code");
-        }
-    });
+pub(crate) async fn deliver_code(
+    s: &AppState,
+    tenant: Uuid,
+    to: &str,
+    code: &str,
+) -> Result<(), ApiError> {
+    let rendered = crate::email::render_for_tenant(
+        &s.pool,
+        tenant,
+        None,
+        crate::email::TemplateKind::Mfa,
+        std::collections::BTreeMap::from([
+            ("user_email", to.to_owned()),
+            ("code", code.to_owned()),
+            ("expires_minutes", "5".to_owned()),
+        ]),
+    )
+    .await?;
+    let prepared = crate::email::prepare_tenant_email(s, tenant, to, rendered).await?;
+    prepared.spawn("sign-in code");
     Ok(())
 }
 /// Creates a token unless one of the same kind was issued within `throttle_secs`.
@@ -241,7 +235,7 @@ pub(crate) async fn send_verification(
     return_to: &str,
     throttle_secs: u32,
 ) -> Result<(), ApiError> {
-    smtp()?;
+    crate::email::require_tenant_delivery(s, owner.0).await?;
     if let Some(token) = issue_token(
         s,
         "verify_email",
@@ -253,14 +247,21 @@ pub(crate) async fn send_verification(
     .await?
     {
         let base = crate::federation_oidc::browser_base()?;
-        deliver(
-            email,
-            "Verify your email address",
-            &format!("Confirm your email address within {TOKEN_MINUTES} minutes."),
-            &format!("{base}/browser/verify-email?key={token}"),
-            "Verify email address",
-            "If you did not request this, ignore this message.",
-        )?;
+        let action_url = format!("{base}/browser/verify-email?key={token}");
+        let rendered = crate::email::render_for_tenant(
+            &s.pool,
+            owner.0,
+            Some(owner.2),
+            crate::email::TemplateKind::VerifyEmail,
+            std::collections::BTreeMap::from([
+                ("user_email", email.to_owned()),
+                ("action_url", action_url),
+                ("expires_minutes", TOKEN_MINUTES.to_string()),
+            ]),
+        )
+        .await?;
+        let prepared = crate::email::prepare_tenant_email(s, owner.0, email, rendered).await?;
+        prepared.spawn("Verify your email address");
     }
     Ok(())
 }
@@ -273,26 +274,27 @@ pub(crate) async fn send_invitation(
     organization: &str,
     return_to: &str,
 ) -> Result<(), ApiError> {
-    let (transport, from) = smtp()?;
+    crate::email::require_tenant_delivery(s, invited.0).await?;
     let Some(token) = issue_token(s, "invitation", invited, email, return_to, 0.0).await? else {
         return Ok(());
     };
     let base = crate::federation_oidc::browser_base()?;
-    let to: Mailbox = email
-        .parse()
-        .map_err(|_| invalid("invalid email address"))?;
-    let message = linked_message(
-        from,
-        to,
-        "You have been invited",
-        &format!(
-            "You have been invited to join {organization}. Choose a password within 7 days to activate your account."
-        ),
-        &format!("{base}/browser/reset-password/confirm?key={token}"),
-        "Accept invitation",
-        "If you were not expecting this invitation, ignore this message.",
-    )?;
-    if transport.send(message).await.is_err() {
+    let action_url = format!("{base}/browser/reset-password/confirm?key={token}");
+    let rendered = crate::email::render_for_tenant(
+        &s.pool,
+        invited.0,
+        Some(invited.2),
+        crate::email::TemplateKind::Invite,
+        std::collections::BTreeMap::from([
+            ("user_email", email.to_owned()),
+            ("organization_name", organization.to_owned()),
+            ("action_url", action_url),
+            ("expires_days", "7".to_owned()),
+        ]),
+    )
+    .await?;
+    let prepared = crate::email::prepare_tenant_email(s, invited.0, email, rendered).await?;
+    if prepared.send().await.is_err() {
         sqlx::query("DELETE FROM action_tokens WHERE token_hash=$1 AND kind='invitation'")
             .bind(Sha256::digest(token.as_bytes()).to_vec())
             .execute(&s.pool)
@@ -311,41 +313,31 @@ pub(crate) async fn send_onboarding_verification(
     email: &str,
     return_to: &str,
 ) -> Result<(), ApiError> {
-    let (transport, from) = smtp()?;
+    crate::email::require_tenant_delivery(s, owner.0).await?;
     let Some(token) = issue_token(s, "verify_email", owner, email, return_to, 0.0).await? else {
         return Ok(());
     };
     let base = crate::federation_oidc::browser_base()?;
-    let to: Mailbox = email
-        .parse()
-        .map_err(|_| invalid("invalid email address"))?;
-    let message = linked_message(
-        from,
-        to,
-        "Verify your email address",
-        &format!("Confirm your email address within {TOKEN_MINUTES} minutes."),
-        &format!("{base}/browser/verify-email?key={token}"),
-        "Verify email address",
-        "If you did not request this, ignore this message.",
-    )?;
-    if let Err(error) = transport.send(message).await {
+    let action_url = format!("{base}/browser/verify-email?key={token}");
+    let rendered = crate::email::render_for_tenant(
+        &s.pool,
+        owner.0,
+        Some(owner.2),
+        crate::email::TemplateKind::VerifyEmail,
+        std::collections::BTreeMap::from([
+            ("user_email", email.to_owned()),
+            ("action_url", action_url),
+            ("expires_minutes", TOKEN_MINUTES.to_string()),
+        ]),
+    )
+    .await?;
+    let prepared = crate::email::prepare_tenant_email(s, owner.0, email, rendered).await?;
+    if prepared.send().await.is_err() {
         sqlx::query("DELETE FROM action_tokens WHERE token_hash=$1 AND kind='verify_email'")
             .bind(Sha256::digest(token.as_bytes()).to_vec())
             .execute(&s.pool)
             .await
             .map_err(db_error)?;
-        // Record transport diagnostics without credentials, message content, or addresses.
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "event": "onboarding.email_failed",
-                "smtp_status": error.status().map(|status| status.to_string()),
-                "tls": error.is_tls(),
-                "timeout": error.is_timeout(),
-                "permanent": error.is_permanent(),
-                "client": error.is_client(),
-            })
-        );
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             "verification email could not be sent; try again shortly".into(),
@@ -424,7 +416,7 @@ pub(crate) async fn reset_request(
         return Err((StatusCode::FORBIDDEN, "invalid request origin".into()));
     }
     let tenant = realm_tenant_allowing_reset(&s, &q.return_to).await?;
-    smtp()?;
+    crate::email::require_tenant_delivery(&s, tenant).await?;
     let name = q.username.trim();
     if !name.is_empty() && name.len() <= 254 {
         // A username match wins over another account's email address.
@@ -445,16 +437,22 @@ pub(crate) async fn reset_request(
             .await?
             {
                 let base = crate::federation_oidc::browser_base()?;
-                deliver(
-                    &email,
-                    "Reset your password",
-                    &format!(
-                        "Someone asked to reset your password. Choose a new password within {TOKEN_MINUTES} minutes."
-                    ),
-                    &format!("{base}/browser/reset-password/confirm?key={token}"),
-                    "Reset your password",
-                    "If this was not you, ignore this message; your password has not changed.",
-                )?;
+                let action_url = format!("{base}/browser/reset-password/confirm?key={token}");
+                let rendered = crate::email::render_for_tenant(
+                    &s.pool,
+                    tenant,
+                    Some(realm),
+                    crate::email::TemplateKind::ResetPassword,
+                    std::collections::BTreeMap::from([
+                        ("user_email", email.clone()),
+                        ("action_url", action_url),
+                        ("expires_minutes", TOKEN_MINUTES.to_string()),
+                    ]),
+                )
+                .await?;
+                let prepared =
+                    crate::email::prepare_tenant_email(&s, tenant, &email, rendered).await?;
+                prepared.spawn("Reset your password");
             }
         }
     }
@@ -613,11 +611,13 @@ pub(crate) async fn verify_confirm(
         return Err((StatusCode::FORBIDDEN, "invalid request".into()));
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='verify_email' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) RETURNING a.tenant_id,a.user_id,a.return_to")
+    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='verify_email' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) RETURNING a.tenant_id,a.user_id,a.realm_id,a.email,a.return_to")
         .bind(Sha256::digest(q.key.as_bytes()).to_vec()).fetch_optional(&mut *tx).await.map_err(db_error)?
         .ok_or(invalid("This link is invalid or has expired."))?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let realm: Option<Uuid> = row.try_get("realm_id").map_err(db_error)?;
+    let email: String = row.try_get("email").map_err(db_error)?;
     let return_to: Option<String> = row.try_get("return_to").map_err(db_error)?;
     for statement in [
         "DELETE FROM pending_owner_signups WHERE tenant_id=$1 AND user_id=$2",
@@ -638,6 +638,7 @@ pub(crate) async fn verify_confirm(
     // workspace chooser after authentication; end-user and invited-account flows retain their
     // validated application return target.
     let location = verification_success_location(return_to.as_deref());
+    crate::email::maybe_send_welcome(&s, (tenant, realm), &email, &location).await;
     Ok(Redirect::to(&location).into_response())
 }
 

@@ -12,6 +12,7 @@ mod console;
 mod console_admin;
 mod device;
 mod dpop;
+mod email;
 mod email_mfa;
 mod exchange;
 mod federation_admin;
@@ -1251,6 +1252,32 @@ async fn main() {
             get(buyer::branding_override)
                 .put(buyer::save_branding_override)
                 .delete(buyer::delete_branding_override),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-provider",
+            get(email::get_provider)
+                .put(email::put_provider)
+                .delete(email::delete_provider),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-provider/test",
+            post(email::test_provider),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-templates",
+            get(email::list_templates),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-templates/{kind}",
+            axum::routing::put(email::put_template).delete(email::reset_template),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-templates/{kind}/preview",
+            post(email::preview_template),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/email-templates/{kind}/test-send",
+            post(email::test_send_template),
         )
         .route(
             "/realms/{realm_id}/buyer-api/connections",

@@ -1,0 +1,22 @@
+PASS: directory users are realm-bound, workspace owners retain cross-environment administration, ordinary users and foreign memberships are denied
+PASS: buyer email/password login, verified-email gate, generic failures, CSRF, and workspace-list redirect
+PASS: authenticated workspace list returns enabled tenant realms only, requires a session, and omits secrets
+PASS: same email across workspaces fails closed without issuing a session
+PASS: unknown-email attempts use generic responses and trigger the keyed throttle
+PASS: environment listing is restricted to its parent workspace and authenticated tenant
+PASS: console scopes, users, roles, organization changes and grants are bound to the route environment; foreign-environment sessions are sent to that environment's sign-in
+PASS: workspace creation, Development default, environment add/duplicate/validation, production permission, tenant/CSRF isolation, and audit attribution
+PASS: redirect updates, tenant and realm isolation, stale edit and rotation, one-time secret, old credential rejection and audit
+PASS: scope catalog isolation, scoped assignment, disable/delete confirmation, credential denial and reserved client ID
+PASS: application types, one-time secrets, third-party rules and grant revocation, name validation and audit
+PASS: server-side plan application limit, concurrent creation, upgrade and trial summary
+PASS: metadata import prefills from a guarded HTTPS fetch, refuses insecure and internal URLs, and requires application management
+PASS: bounded Activity filter, tenant and delegated permission isolation, and metadata-only response
+PASS: organization lifecycle, tenant denial, scoped role grant/revoke, and membership transfer
+PASS: role-based MFA options are authorized, tenant-bound, selectable, and audited
+PASS: tenant security policy authorization, validation, password enforcement, session expiry, account lockout and audit
+PASS: activity totals and DAU, D1/D7 retention, signups, failed password logins are tenant-scoped; audit permission required
+PASS: buyer OIDC connection authorization, discovery, encrypted secret, per-app isolation, broker login and audit
+PASS: custom-domain tenant isolation, challenge mismatch, guarded DNS/TLS verification, global uniqueness, deletion and audit
+PASS: realm branding authorization, validation, login-config integration, and audit attribution
+PASS: application/organization branding isolation, precedence, reset-to-inherit, duplicate-hint rejection and audit

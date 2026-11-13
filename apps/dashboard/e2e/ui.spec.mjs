@@ -703,6 +703,84 @@ test('owner dashboard reads scoped organization and user data from the identity 
     return route.fulfill({ json: savedBranding });
   });
   await page.route('**/api-backend/realms/*/buyer-api/domains', route => route.fulfill({ json: [] }));
+  let savedEmailProvider = {
+    configured: false,
+    fallback_available: true,
+    kind: 'smtp',
+    enabled: true,
+    from_address: '',
+    from_name: null,
+    smtp_url: null,
+    api_url: null,
+    has_credential: false,
+    updated_at: null,
+  };
+  const emailProviderRequests = [];
+  await page.route('**/api-backend/realms/*/buyer-api/email-provider**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/email-provider')[1] || '';
+    if (!path && request.method() === 'GET') return route.fulfill({ json: savedEmailProvider });
+    if (!path && request.method() === 'PUT') {
+      const body = request.postDataJSON();
+      emailProviderRequests.push(body);
+      savedEmailProvider = {
+        configured: true,
+        fallback_available: true,
+        kind: body.kind,
+        enabled: body.enabled,
+        from_address: body.from_address,
+        from_name: body.from_name,
+        smtp_url: body.smtp_url,
+        api_url: body.api_url,
+        has_credential: Boolean(body.credential) || savedEmailProvider.has_credential,
+        updated_at: '2026-11-13T00:00:00Z',
+      };
+      return route.fulfill({ json: savedEmailProvider });
+    }
+    if (path === '/test' && request.method() === 'POST') {
+      emailProviderRequests.push({ test: request.postDataJSON() });
+      return route.fulfill({ status: 204, body: '' });
+    }
+    return route.fulfill({ status: 204, body: '' });
+  });
+  let savedEmailTemplates = [
+    {
+      kind: 'verify_email',
+      label: 'Verify email',
+      customized: false,
+      enabled: true,
+      subject: 'Verify your email address',
+      intro: 'Confirm this email address to finish setting up your account.',
+      button_label: 'Verify email address',
+      closing: 'This single-use link expires in {{expires_minutes}} minutes. Ignore this message if you did not create an account.',
+      allowed_variables: ['brand_name', 'user_email', 'action_url', 'expires_minutes'],
+      updated_at: null,
+    },
+  ];
+  const emailTemplateRequests = [];
+  await page.route('**/api-backend/realms/*/buyer-api/email-templates**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/buyer-api/email-templates')[1] || '';
+    if (!path && request.method() === 'GET') return route.fulfill({ json: savedEmailTemplates });
+    if (path === '/verify_email' && request.method() === 'PUT') {
+      const body = request.postDataJSON();
+      emailTemplateRequests.push(body);
+      savedEmailTemplates = [{ ...savedEmailTemplates[0], ...body, customized: true, updated_at: '2026-11-13T00:00:00Z' }];
+      return route.fulfill({ json: savedEmailTemplates[0] });
+    }
+    if (path === '/verify_email/preview' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      return route.fulfill({
+        json: {
+          kind: 'verify_email',
+          subject: body.subject.replace('{{brand_name}}', 'Northstar'),
+          text: `${body.intro.replace('{{user_email}}', 'alex@example.com')}\n\nhttps://example.test/verify`,
+          html: '<p>Escaped preview</p>',
+        },
+      });
+    }
+    return route.fulfill({ status: 204, body: '' });
+  });
   await page.route('**/api-backend/realms/*/buyer-api/branding/scopes', route => route.fulfill({ json: {
     applications: [{ id: '7b5f1e0f-b7c8-4c9d-93e3-1eb4eaa6c8a1', name: 'example-web' }],
     organizations: [{ id: root, name: 'Example Workspace' }],
@@ -895,6 +973,39 @@ test('owner dashboard reads scoped organization and user data from the identity 
   await expect(page.getByRole('status')).toHaveText('Organization branding saved and audited.');
   await page.getByRole('button', { name: 'Clear override' }).click();
   await expect(page.getByRole('status')).toHaveText('Override cleared. This target now inherits workspace branding.');
+  const emailProviderSection = page.getByRole('region', { name: 'Email delivery provider' });
+  await expect(emailProviderSection).toBeVisible();
+  await emailProviderSection.getByLabel('Sender email address').fill('security@northstar.example');
+  await emailProviderSection.getByLabel('Sender display name').fill('Northstar Security');
+  await emailProviderSection.getByLabel('SMTP TLS URL').fill('smtps://mailer@smtp.northstar.example:465');
+  await emailProviderSection.getByLabel('SMTP password').fill('smtp-secret-not-returned');
+  await emailProviderSection.getByRole('button', { name: 'Save email provider' }).click();
+  await expect(emailProviderSection.getByRole('status')).toHaveText('Email provider saved and audited.');
+  await expect(emailProviderSection.getByLabel('SMTP password')).toHaveValue('');
+  await expect(emailProviderSection.getByText('Encrypted credential stored')).toBeVisible();
+  expect(emailProviderRequests[0]).toEqual({
+    kind: 'smtp',
+    enabled: true,
+    from_address: 'security@northstar.example',
+    from_name: 'Northstar Security',
+    smtp_url: 'smtps://mailer@smtp.northstar.example:465',
+    api_url: null,
+    credential: 'smtp-secret-not-returned',
+  });
+  const emailTemplateSection = page.getByRole('region', { name: 'Email templates' });
+  await expect(emailTemplateSection).toBeVisible();
+  await emailTemplateSection.getByLabel('Template subject').fill('Confirm your {{brand_name}} email');
+  await emailTemplateSection.getByLabel('Introductory copy').fill('Hello {{user_email}}, verify your account.');
+  await emailTemplateSection.getByRole('button', { name: 'Preview template' }).click();
+  await expect(emailTemplateSection.getByRole('region', { name: 'Email template preview' }))
+    .toContainText('Subject: Confirm your Northstar email');
+  await emailTemplateSection.getByRole('button', { name: 'Save template' }).click();
+  await expect(emailTemplateSection.getByRole('status')).toHaveText('Verify email template saved and audited.');
+  expect(emailTemplateRequests[0]).toMatchObject({
+    enabled: true,
+    subject: 'Confirm your {{brand_name}} email',
+    intro: 'Hello {{user_email}}, verify your account.',
+  });
   await page.goto(`/dashboard?realm=${realm}&section=authentication`);
   const mfaPolicy = page.getByLabel('Multi-factor authentication');
   await mfaPolicy.click();
