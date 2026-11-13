@@ -10,7 +10,10 @@ scrape_configs:
   # Identity SaaS API service
   - job_name: 'identity-saas'
     metrics_path: '/v1/ops/metrics'
-    bearer_token: '${ADMIN_API_TOKEN:-13cd4f3fe14452a7ec54482e173eeea12277f00cb4132e2753db390dbf877912}'
+    # Prometheus does not expand environment variables; the token comes from a Compose secret.
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/admin_api_token
     static_configs:
       - targets: ['identity-saas:8080']
         labels:

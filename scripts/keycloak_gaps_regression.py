@@ -14,10 +14,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 API = os.environ.get("API_BASE", "http://127.0.0.1:8080")
-ADMIN_TOKEN = os.environ.get(
-    "ADMIN_API_TOKEN",
-    "13cd4f3fe14452a7ec54482e173eeea12277f00cb4132e2753db390dbf877912",
-)
+ADMIN_TOKEN = os.environ["ADMIN_API_TOKEN"]
 
 
 def sql(q):

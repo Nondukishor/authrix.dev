@@ -202,6 +202,8 @@ services:
       - prometheus-data:/prometheus
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    secrets:
+      - admin_api_token
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     healthcheck:
@@ -330,6 +332,10 @@ services:
       resources:
         limits:
           memory: 256M
+
+secrets:
+  admin_api_token:
+    environment: ADMIN_API_TOKEN
 
 volumes:
   stalwart-etc:
