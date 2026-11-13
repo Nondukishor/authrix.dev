@@ -172,6 +172,7 @@ async fn provision(
         "admin:authentication:manage",
         "admin:roles:assign",
         "admin:applications:manage",
+        "admin:branding:manage",
         "admin:environments:promote",
         "admin:audit:read",
         "admin:subscription:read",
