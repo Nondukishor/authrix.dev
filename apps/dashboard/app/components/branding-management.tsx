@@ -5,13 +5,23 @@ import { useText } from "@identity/i18n/text";
 import { identityColors } from "@identity/ui/tokens";
 import { contrastTextColor } from "@identity/ui/utils/color";
 import {
+  Alert,
   Box,
   Button,
+  Chip,
   MenuItem,
+  Skeleton,
   TextField,
 } from "@mui/material";
+import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
+import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
+import ScheduleRounded from "@mui/icons-material/ScheduleRounded";
+import UploadFileRounded from "@mui/icons-material/UploadFileRounded";
 import { useEffect, useState } from "react";
 import { EmailBrandingSection } from "./email-branding";
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 export type LoginBranding = {
   brand_name: string;
@@ -79,6 +89,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
   const [domainInput, setDomainInput] = useState("");
   const [domainMessage, setDomainMessage] = useState("");
   const [domainError, setDomainError] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,16 +115,30 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
     return () => controller.abort();
   }, [realm]);
 
-  if (error) {
+  if (error && !branding) {
     return (
-      <Box component="p" role="alert" sx={{ color: identityColors.error }}>
+      <Alert severity="error" role="alert" sx={{ maxWidth: "48rem" }}>
         {tx(error)}
-      </Box>
+      </Alert>
     );
   }
 
   if (!branding || !scopeData) {
-    return <p role="status">{tx("Loading sign-in branding…")}</p>;
+    return (
+      <Box
+        role="status"
+        aria-label={tx("Loading sign-in branding…")}
+        sx={{
+          maxWidth: "72rem",
+          display: "grid",
+          gap: 3,
+          "@media (min-width:1024px)": { gridTemplateColumns: "minmax(0,1.2fr) minmax(20rem,0.85fr)" },
+        }}
+      >
+        <Skeleton variant="rounded" height={520} sx={{ borderRadius: "16px" }} />
+        <Skeleton variant="rounded" height={380} sx={{ borderRadius: "16px" }} />
+      </Box>
+    );
   }
 
   const targets =
@@ -166,6 +191,18 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
       ? "Workspace default"
       : `${scope === "application" ? "Application" : "Organization"} · ${targetName ?? "Choose a target"}`;
 
+  const primaryValid = HEX_COLOR_RE.test(branding.primary_color);
+  const backgroundValid = !branding.background_color || HEX_COLOR_RE.test(branding.background_color);
+  const effectivePrimary = primaryValid ? branding.primary_color : identityColors.primary;
+  const previewBg =
+    branding.background_color && HEX_COLOR_RE.test(branding.background_color)
+      ? branding.background_color
+      : identityColors.paper;
+  const previewInk = contrastTextColor(previewBg);
+  const previewMuted = previewInk === "#FFFFFF" ? "rgba(255,255,255,0.78)" : identityColors.muted;
+  const previewBorder =
+    previewInk === "#FFFFFF" ? "rgba(255,255,255,0.22)" : identityColors.border;
+
   return (
     <Box sx={{ maxWidth: "72rem", display: "flex", flexDirection: "column", gap: 4 }}>
       {/* SECTION 1: Universal Login Appearance & Preview */}
@@ -173,8 +210,9 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
         component="div"
         sx={{
           display: "grid",
-          gap: 2.5,
-          "@media (min-width:1536px)": { gridTemplateColumns: "minmax(0,1fr) minmax(18rem,0.8fr)" },
+          gap: 3,
+          alignItems: "start",
+          "@media (min-width:1024px)": { gridTemplateColumns: "minmax(0,1.2fr) minmax(20rem,0.85fr)" },
         }}
       >
         <Box
@@ -275,20 +313,24 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
           ) : null}
 
           <TextField
+            fullWidth
             label={tx("Brand name")}
             required
             value={branding.brand_name}
             slotProps={{ htmlInput: { maxLength: 80 } }}
+            helperText={`${branding.brand_name.length}/80`}
             onChange={(event) => setBranding({ ...branding, brand_name: event.target.value })}
           />
 
           <TextField
+            fullWidth
             label={tx("Welcome message")}
             required
             multiline
             minRows={3}
             value={branding.welcome_message}
             slotProps={{ htmlInput: { maxLength: 180 } }}
+            helperText={`${branding.welcome_message.length}/180`}
             onChange={(event) => setBranding({ ...branding, welcome_message: event.target.value })}
           />
 
@@ -298,19 +340,20 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
             <TextField
               label={tx("Primary color hex value")}
               required
+              error={!primaryValid}
               value={branding.primary_color}
               slotProps={{ htmlInput: { pattern: "#[0-9A-Fa-f]{6}", maxLength: 7 } }}
-              helperText={tx("Use a six-digit hex color, such as #087A4E.")}
+              helperText={
+                primaryValid
+                  ? tx("Use a six-digit hex color, such as #087A4E.")
+                  : tx("Enter a valid six-digit hex color starting with #, e.g. #087A4E.")
+              }
               onChange={(event) => setBranding({ ...branding, primary_color: event.target.value })}
             />
             <TextField
               label={tx("Choose primary color")}
               type="color"
-              value={
-                /^#(?:[0-9]|[A-F]|[a-f]){6}$/.test(branding.primary_color)
-                  ? branding.primary_color
-                  : identityColors.primary
-              }
+              value={effectivePrimary}
               onChange={(event) =>
                 setBranding({ ...branding, primary_color: event.target.value.toUpperCase() })
               }
@@ -323,9 +366,14 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
           >
             <TextField
               label={tx("Background color hex value")}
+              error={!backgroundValid}
               value={branding.background_color ?? ""}
               slotProps={{ htmlInput: { pattern: "#[0-9A-Fa-f]{6}", maxLength: 7 } }}
-              helperText={tx("Optional custom login background color, e.g. #0F172A.")}
+              helperText={
+                backgroundValid
+                  ? tx("Optional custom login background color, e.g. #0F172A.")
+                  : tx("Enter a valid six-digit hex color starting with #, or leave blank.")
+              }
               placeholder="#FFFFFF"
               onChange={(event) =>
                 setBranding({
@@ -338,7 +386,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
               label={tx("Choose background color")}
               type="color"
               value={
-                branding.background_color && /^#(?:[0-9]|[A-F]|[a-f]){6}$/.test(branding.background_color)
+                branding.background_color && HEX_COLOR_RE.test(branding.background_color)
                   ? branding.background_color
                   : "#FFFFFF"
               }
@@ -403,19 +451,32 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                 {tx("No logo uploaded.")}
               </Box>
             )}
-            <Button component="label" variant="outlined" sx={{ justifySelf: "start" }}>
-              {tx("Choose PNG logo")}
-              <input
-                hidden
-                key={logoInputKey}
-                type="file"
-                accept="image/png,.png"
-                onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)}
-              />
-            </Button>
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5 }}>
+              <Button component="label" variant="outlined" size="small" startIcon={<UploadFileRounded />}>
+                {tx("Choose PNG logo")}
+                <input
+                  hidden
+                  key={logoInputKey}
+                  type="file"
+                  accept="image/png,.png"
+                  onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)}
+                />
+              </Button>
+              {logoFile ? (
+                <Chip
+                  size="small"
+                  label={`${logoFile.name} (${Math.max(1, Math.round(logoFile.size / 1024))} KiB)`}
+                  onDelete={() => {
+                    setLogoFile(null);
+                    setLogoInputKey((value) => value + 1);
+                  }}
+                />
+              ) : null}
+            </Box>
             <Box component="div" sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
               <Button
                 type="button"
+                size="small"
                 disabled={!logoFile || saving || loadingTarget}
                 onClick={async () => {
                   if (!logoFile) return;
@@ -450,13 +511,17 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                     setSaving(false);
                   }
                 }}
-                variant="text"
+                variant="contained"
+                disableElevation
               >
                 {tx("Upload logo")}
               </Button>
               {branding.logo_url ? (
                 <Button
                   type="button"
+                  size="small"
+                  color="error"
+                  startIcon={<DeleteOutlineRounded />}
                   disabled={saving || loadingTarget}
                   onClick={async () => {
                     setSaving(true);
@@ -479,7 +544,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                       setSaving(false);
                     }
                   }}
-                  variant="text"
+                  variant="outlined"
                 >
                   {tx("Remove logo")}
                 </Button>
@@ -525,19 +590,32 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                 {tx("No favicon uploaded.")}
               </Box>
             )}
-            <Button component="label" variant="outlined" sx={{ justifySelf: "start" }}>
-              {tx("Choose favicon")}
-              <input
-                hidden
-                key={faviconInputKey}
-                type="file"
-                accept="image/png,image/x-icon,.png,.ico"
-                onChange={(event) => setFaviconFile(event.target.files?.[0] ?? null)}
-              />
-            </Button>
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5 }}>
+              <Button component="label" variant="outlined" size="small" startIcon={<UploadFileRounded />}>
+                {tx("Choose favicon")}
+                <input
+                  hidden
+                  key={faviconInputKey}
+                  type="file"
+                  accept="image/png,image/x-icon,.png,.ico"
+                  onChange={(event) => setFaviconFile(event.target.files?.[0] ?? null)}
+                />
+              </Button>
+              {faviconFile ? (
+                <Chip
+                  size="small"
+                  label={`${faviconFile.name} (${Math.max(1, Math.round(faviconFile.size / 1024))} KiB)`}
+                  onDelete={() => {
+                    setFaviconFile(null);
+                    setFaviconInputKey((value) => value + 1);
+                  }}
+                />
+              ) : null}
+            </Box>
             <Box component="div" sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
               <Button
                 type="button"
+                size="small"
                 disabled={!faviconFile || saving || loadingTarget}
                 onClick={async () => {
                   if (!faviconFile) return;
@@ -572,13 +650,17 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                     setSaving(false);
                   }
                 }}
-                variant="text"
+                variant="contained"
+                disableElevation
               >
                 {tx("Upload favicon")}
               </Button>
               {branding.favicon_url ? (
                 <Button
                   type="button"
+                  size="small"
+                  color="error"
+                  startIcon={<DeleteOutlineRounded />}
                   disabled={saving || loadingTarget}
                   onClick={async () => {
                     setSaving(true);
@@ -601,7 +683,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                       setSaving(false);
                     }
                   }}
-                  variant="text"
+                  variant="outlined"
                 >
                   {tx("Remove favicon")}
                 </Button>
@@ -610,23 +692,30 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
           </Box>
 
           {message ? (
-            <Box component="p" role="status" sx={{ fontSize: "0.875rem", color: identityColors.success }}>
+            <Alert severity="success" role="status">
               {tx(message)}
-            </Box>
+            </Alert>
           ) : null}
           {error ? (
-            <Box component="p" role="alert" sx={{ fontSize: "0.875rem", color: identityColors.error }}>
+            <Alert severity="error" role="alert">
               {tx(error)}
-            </Box>
+            </Alert>
           ) : null}
 
-          <Box component="div" sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
-            <Button disabled={saving || loadingTarget} type="submit" variant="text">
+          <Box component="div" sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, pt: 0.5 }}>
+            <Button
+              disabled={saving || loadingTarget || !primaryValid || !backgroundValid}
+              type="submit"
+              variant="contained"
+              disableElevation
+              sx={{ minHeight: 44, px: 3 }}
+            >
               {saving ? tx("Saving…") : `Save ${scope === "realm" ? "workspace default" : "override"}`}
             </Button>
             {scope !== "realm" && hasOverride ? (
               <Button
                 disabled={saving || loadingTarget}
+                color="error"
                 onClick={async () => {
                   setSaving(true);
                   setError("");
@@ -643,7 +732,8 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                   }
                 }}
                 type="button"
-                variant="text"
+                variant="outlined"
+                sx={{ minHeight: 44 }}
               >
                 {tx("Clear override")}
               </Button>
@@ -663,106 +753,178 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
             backgroundColor: identityColors.paper,
             p: 2.5,
             "@media (min-width:600px)": { p: 3 },
+            "@media (min-width:1024px)": { position: "sticky", top: 24 },
           }}
         >
-          <Box
-            component="p"
-            sx={{
-              fontSize: "0.75rem",
-              fontWeight: 600,
-              textTransform: "uppercase",
-              letterSpacing: ".025em",
-              color: identityColors.muted,
-            }}
-          >
-            {tx("Preview · ")}
-            {scopeLabel}
-          </Box>
-          <Box
-            component="div"
-            sx={{
-              mt: 2,
-              borderRadius: "12px",
-              borderWidth: "1px",
-              borderStyle: "solid",
-              borderColor: identityColors.border,
-              backgroundColor: branding.background_color || identityColors.paper,
-              p: 2.5,
-            }}
-          >
-            <Box component="span" sx={{ fontSize: "1.125rem", fontWeight: 600, color: identityColors.ink }}>
-              {branding.brand_name || "Brand name"}
-            </Box>
-            {branding.logo_url ? (
-              <Box
-                component="img"
-                src={branding.logo_url}
-                alt=""
-                sx={{ mt: 1.5, maxHeight: 8, maxWidth: 24, objectFit: "contain" }}
-              />
-            ) : null}
-            <Box component="h3" sx={{ mt: 4, fontSize: "1.5rem", fontWeight: 700, color: identityColors.ink }}>
-              {tx("Sign in")}
-            </Box>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
             <Box
               component="p"
               sx={{
-                mt: 1,
-                minHeight: 6,
-                fontSize: "0.875rem",
-                lineHeight: "1.5rem",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: ".025em",
                 color: identityColors.muted,
               }}
             >
-              {branding.welcome_message || "Your welcome message appears here."}
+              {tx("Preview · ")}
+              {scopeLabel}
             </Box>
-            <Box component="div" sx={{ mt: 2.5, "& > :not([hidden]) ~ :not([hidden])": { marginTop: 1.5 } }}>
+            <Chip
+              size="small"
+              variant="outlined"
+              label={
+                branding.custom_css?.trim() ? tx("Custom CSS active") : tx("Live theme")
+              }
+            />
+          </Box>
+
+          {/* Browser tab bar showing favicon + title */}
+          <Box
+            sx={{
+              mt: 2,
+              borderRadius: "12px",
+              border: `1px solid ${identityColors.border}`,
+              overflow: "hidden",
+            }}
+          >
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                px: 1.5,
+                py: 1,
+                backgroundColor: identityColors.surface,
+                borderBottom: `1px solid ${identityColors.border}`,
+              }}
+            >
+              {branding.favicon_url ? (
+                <Box
+                  component="img"
+                  src={branding.favicon_url}
+                  alt=""
+                  sx={{ width: 16, height: 16, borderRadius: "2px", objectFit: "contain" }}
+                />
+              ) : (
+                <Box
+                  sx={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: "50%",
+                    backgroundColor: effectivePrimary,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
               <Box
                 component="span"
                 sx={{
-                  display: "block",
-                  height: 5.5,
-                  borderRadius: "8px",
-                  borderWidth: "1px",
-                  borderStyle: "solid",
-                  borderColor: identityColors.border,
-                  backgroundColor: identityColors.paper,
-                }}
-                aria-hidden="true"
-              />
-              <Box
-                component="span"
-                sx={{
-                  display: "block",
-                  height: 5.5,
-                  borderRadius: "8px",
-                  borderWidth: "1px",
-                  borderStyle: "solid",
-                  borderColor: identityColors.border,
-                  backgroundColor: identityColors.paper,
-                }}
-                aria-hidden="true"
-              />
-              <Box
-                component="span"
-                sx={{
-                  display: "flex",
-                  minHeight: 5.5,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: "8px",
-                  px: 2,
-                  fontSize: "0.875rem",
+                  fontSize: "0.75rem",
                   fontWeight: 600,
-                }}
-                style={{
-                  backgroundColor: /^#(?:[0-9]|[A-F]|[a-f]){6}$/.test(branding.primary_color)
-                    ? branding.primary_color
-                    : identityColors.primary,
-                  color: contrastTextColor(branding.primary_color),
+                  color: identityColors.ink,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
                 }}
               >
+                {`${branding.brand_name || "Identity"} — ${tx("Sign in")}`}
+              </Box>
+            </Box>
+
+            <Box
+              component="div"
+              sx={{
+                backgroundColor: previewBg,
+                p: 2.5,
+                transition: "background-color 180ms ease",
+              }}
+            >
+              <Box component="span" sx={{ fontSize: "1.125rem", fontWeight: 600, color: previewInk }}>
+                {branding.brand_name || "Brand name"}
+              </Box>
+              {branding.logo_url ? (
+                <Box
+                  component="img"
+                  src={branding.logo_url}
+                  alt=""
+                  sx={{ mt: 1.5, display: "block", maxHeight: 48, maxWidth: 160, objectFit: "contain" }}
+                />
+              ) : null}
+              <Box component="h3" sx={{ mt: 3, fontSize: "1.5rem", fontWeight: 700, color: previewInk }}>
                 {tx("Sign in")}
+              </Box>
+              <Box
+                component="p"
+                sx={{
+                  mt: 1,
+                  minHeight: 44,
+                  fontSize: "0.875rem",
+                  lineHeight: "1.5rem",
+                  color: previewMuted,
+                }}
+              >
+                {branding.welcome_message || "Your welcome message appears here."}
+              </Box>
+              <Box component="div" sx={{ mt: 2.5, "& > :not([hidden]) ~ :not([hidden])": { marginTop: 1.5 } }}>
+                <Box
+                  component="span"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    px: 1.5,
+                    height: 44,
+                    borderRadius: "8px",
+                    borderWidth: "1px",
+                    borderStyle: "solid",
+                    borderColor: previewBorder,
+                    backgroundColor: previewInk === "#FFFFFF" ? "rgba(255,255,255,0.08)" : identityColors.paper,
+                    fontSize: "0.75rem",
+                    color: previewMuted,
+                  }}
+                  aria-hidden="true"
+                >
+                  name@company.com
+                </Box>
+                <Box
+                  component="span"
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    px: 1.5,
+                    height: 44,
+                    borderRadius: "8px",
+                    borderWidth: "1px",
+                    borderStyle: "solid",
+                    borderColor: previewBorder,
+                    backgroundColor: previewInk === "#FFFFFF" ? "rgba(255,255,255,0.08)" : identityColors.paper,
+                    fontSize: "0.75rem",
+                    color: previewMuted,
+                  }}
+                  aria-hidden="true"
+                >
+                  ••••••••••••
+                </Box>
+                <Box
+                  component="span"
+                  sx={{
+                    display: "flex",
+                    minHeight: 44,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: "8px",
+                    px: 2,
+                    fontSize: "0.875rem",
+                    fontWeight: 600,
+                    transition: "background-color 180ms ease, color 180ms ease",
+                  }}
+                  style={{
+                    backgroundColor: effectivePrimary,
+                    color: contrastTextColor(effectivePrimary),
+                  }}
+                >
+                  {tx("Sign in")}
+                </Box>
               </Box>
             </Box>
           </Box>
@@ -770,7 +932,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
             component="p"
             sx={{ mt: 1.5, fontSize: "0.75rem", lineHeight: "1.25rem", color: identityColors.muted }}
           >
-            {tx("Preview uses the same brand name, welcome text, and button color as browser sign-in.")}
+            {tx("Preview uses the same brand name, welcome text, background, and button contrast as browser sign-in.")}
           </Box>
         </Box>
       </Box>
@@ -829,18 +991,32 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
           <TextField
             required
             label={tx("Domain hostname")}
-            sx={{ minWidth: 32, flex: "1 1 0%" }}
+            sx={{ minWidth: "240px", flex: "1 1 0%" }}
             slotProps={{ htmlInput: { maxLength: 253 } }}
             value={domainInput}
             onChange={(event) => setDomainInput(event.target.value)}
             placeholder={tx("login.example.com")}
           />
-          <Button disabled={saving} sx={{ alignSelf: "end" }} type="submit" variant="text">
+          <Button
+            disabled={saving}
+            sx={{ alignSelf: "center", minHeight: 44, px: 2.5 }}
+            type="submit"
+            variant="contained"
+            disableElevation
+          >
             {tx("Add domain")}
           </Button>
         </Box>
         {domains.length ? (
-          <Box component="ul" sx={{ "& > :not([hidden]) ~ :not([hidden])": { marginTop: 1.5 } }}>
+          <Box
+            component="ul"
+            sx={{
+              listStyle: "none",
+              p: 0,
+              m: 0,
+              "& > :not([hidden]) ~ :not([hidden])": { marginTop: 1.5 },
+            }}
+          >
             {domains.map((domain) => (
               <Box
                 component="li"
@@ -864,18 +1040,30 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                   }}
                 >
                   <div>
-                    <Box component="p" sx={{ fontWeight: 600, color: identityColors.ink }}>
-                      {domain.domain}
+                    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+                      <Box component="p" sx={{ m: 0, fontWeight: 600, color: identityColors.ink }}>
+                        {domain.domain}
+                      </Box>
+                      <Chip
+                        size="small"
+                        color={domain.verified ? "success" : "warning"}
+                        variant="outlined"
+                        icon={domain.verified ? <CheckCircleRounded /> : <ScheduleRounded />}
+                        label={
+                          domain.verified ? tx("Verified") : tx("Pending HTTPS check")
+                        }
+                      />
                     </Box>
-                    <Box component="p" sx={{ mt: 0.5, fontSize: "0.875rem", color: identityColors.muted }}>
+                    <Box component="p" sx={{ mt: 0.5, mb: 0, fontSize: "0.875rem", color: identityColors.muted }}>
                       {domain.verified
                         ? `DNS and TLS verified${domain.verified_at ? ` · ${domain.verified_at}` : ""}`
-                        : tx("Pending HTTPS ownership check")}
+                        : tx("Publish the challenge file over HTTPS, then verify DNS and TLS.")}
                     </Box>
                   </div>
-                  <Box component="div" sx={{ display: "flex", gap: 1 }}>
+                  <Box component="div" sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                     <Button
                       type="button"
+                      size="small"
                       disabled={saving}
                       onClick={async () => {
                         setSaving(true);
@@ -897,12 +1085,15 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                           setSaving(false);
                         }
                       }}
-                      variant="text"
+                      variant="outlined"
                     >
                       {tx("Verify DNS and TLS")}
                     </Button>
                     <Button
                       type="button"
+                      size="small"
+                      color="error"
+                      startIcon={<DeleteOutlineRounded />}
                       disabled={saving}
                       onClick={async () => {
                         setSaving(true);
@@ -920,7 +1111,7 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                           setSaving(false);
                         }
                       }}
-                      variant="text"
+                      variant="outlined"
                     >
                       {tx("Remove")}
                     </Button>
@@ -937,23 +1128,51 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
                       fontSize: "0.875rem",
                     }}
                   >
-                    <p>
+                    <Box component="p" sx={{ m: 0 }}>
                       {tx(
                         "Serve this exact URL over HTTPS with a successful response whose plain-text body is the token shown below:",
                       )}
-                    </p>
-                    <Box
-                      component="code"
-                      sx={{ mt: 1, display: "block", overflowWrap: "anywhere", fontSize: "0.75rem" }}
-                    >
-                      {domain.challenge_url}
                     </Box>
-                    <Box
-                      component="code"
-                      sx={{ mt: 0.5, display: "block", overflowWrap: "anywhere", fontSize: "0.75rem" }}
-                    >
-                      {domain.verification_token}
-                    </Box>
+                    {[
+                      { key: `${domain.id}:url`, label: tx("Challenge URL"), value: domain.challenge_url },
+                      { key: `${domain.id}:tok`, label: tx("Token"), value: domain.verification_token },
+                    ].map((entry) => (
+                      <Box
+                        key={entry.key}
+                        sx={{
+                          mt: 1,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 1,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <Box
+                          component="code"
+                          sx={{ overflowWrap: "anywhere", fontSize: "0.75rem", color: identityColors.ink }}
+                        >
+                          {entry.value}
+                        </Box>
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="text"
+                          startIcon={<ContentCopyRounded />}
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(entry.value);
+                              setCopiedKey(entry.key);
+                              setTimeout(() => setCopiedKey(null), 2000);
+                            } catch {
+                              // Clipboard unavailable
+                            }
+                          }}
+                        >
+                          {copiedKey === entry.key ? tx("Copied") : tx("Copy")}
+                        </Button>
+                      </Box>
+                    ))}
                   </Box>
                 ) : null}
               </Box>
@@ -981,14 +1200,14 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
           )}
         </Box>
         {domainMessage ? (
-          <Box component="p" role="status" sx={{ fontSize: "0.875rem", color: identityColors.success }}>
+          <Alert severity="success" role="status">
             {domainMessage}
-          </Box>
+          </Alert>
         ) : null}
         {domainError ? (
-          <Box component="p" role="alert" sx={{ fontSize: "0.875rem", color: identityColors.error }}>
+          <Alert severity="error" role="alert">
             {domainError}
-          </Box>
+          </Alert>
         ) : null}
       </Box>
 
