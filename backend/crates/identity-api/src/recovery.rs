@@ -345,6 +345,40 @@ pub(crate) async fn send_onboarding_verification(
     }
     Ok(())
 }
+
+pub(crate) async fn send_pending_email_verification(
+    s: &AppState,
+    owner: (Uuid, Uuid, Uuid),
+    email: &str,
+    return_to: &str,
+) -> Result<(), ApiError> {
+    let Some(token) = issue_token(s, "verify_pending", owner, email, return_to, 60.0).await? else {
+        return Ok(());
+    };
+    if crate::email::require_tenant_delivery(s, owner.0).await.is_err() {
+        return Ok(());
+    }
+    if let Ok(base) = crate::federation_oidc::browser_base() {
+        let action_url = format!("{base}/browser/verify-email?key={token}");
+        if let Ok(rendered) = crate::email::render_for_tenant(
+            &s.pool,
+            owner.0,
+            Some(owner.2),
+            crate::email::TemplateKind::VerifyEmail,
+            std::collections::BTreeMap::from([
+                ("user_email", email.to_owned()),
+                ("action_url", action_url),
+                ("expires_minutes", TOKEN_MINUTES.to_string()),
+            ]),
+        )
+        .await
+            && let Ok(prepared) = crate::email::prepare_tenant_email(s, owner.0, email, rendered).await
+        {
+            let _ = prepared.send().await;
+        }
+    }
+    Ok(())
+}
 fn sign_in_link(return_to: Option<&str>) -> String {
     match return_to.filter(|r| browser::valid_return(r)) {
         Some(r) => format!(
@@ -611,20 +645,37 @@ pub(crate) async fn verify_confirm(
         return Err((StatusCode::FORBIDDEN, "invalid request".into()));
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind='verify_email' AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND lower(u.email)=lower(a.email) RETURNING a.tenant_id,a.user_id,a.realm_id,a.email,a.return_to")
+    let row = sqlx::query("DELETE FROM action_tokens a USING users u WHERE a.token_hash=$1 AND a.kind IN ('verify_email','verify_pending') AND a.expires_at>now() AND u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.enabled AND ((a.kind='verify_email' AND lower(u.email)=lower(a.email)) OR (a.kind='verify_pending' AND lower(u.pending_email)=lower(a.email))) RETURNING a.kind,a.tenant_id,a.user_id,a.realm_id,a.email,a.return_to")
         .bind(Sha256::digest(q.key.as_bytes()).to_vec()).fetch_optional(&mut *tx).await.map_err(db_error)?
         .ok_or(invalid("This link is invalid or has expired."))?;
+    let kind: String = row.try_get("kind").map_err(db_error)?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let user: Uuid = row.try_get("user_id").map_err(db_error)?;
     let realm: Option<Uuid> = row.try_get("realm_id").map_err(db_error)?;
     let email: String = row.try_get("email").map_err(db_error)?;
     let return_to: Option<String> = row.try_get("return_to").map_err(db_error)?;
+    if kind == "verify_pending" {
+        sqlx::query("UPDATE users SET email=$3,pending_email=NULL,email_verified=true WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant)
+            .bind(user)
+            .bind(&email)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match db_error(e) {
+                (StatusCode::CONFLICT, _) => (StatusCode::CONFLICT, "email address already in use".into()),
+                other => other,
+            })?;
+    }
     for statement in [
         "DELETE FROM pending_owner_signups WHERE tenant_id=$1 AND user_id=$2",
         "UPDATE users SET email_verified=true WHERE tenant_id=$1 AND id=$2",
-        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind='verify_email'",
+        "DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind IN ('verify_email','verify_pending')",
         "UPDATE user_required_actions SET completed_at=now() WHERE tenant_id=$1 AND user_id=$2 AND action='VERIFY_EMAIL' AND completed_at IS NULL",
-        "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'user.email_verified',$2)",
+        if kind == "verify_pending" {
+            "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'user.pending_email_verified',$2)"
+        } else {
+            "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id) VALUES($1,'user',$2,'user.email_verified',$2)"
+        },
     ] {
         sqlx::query(statement)
             .bind(tenant)

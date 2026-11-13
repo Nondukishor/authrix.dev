@@ -185,6 +185,7 @@ pub(crate) struct Account {
     realm_id: Uuid,
     username: String,
     email: Option<String>,
+    pending_email: Option<String>,
     email_verified: bool,
     first_name: Option<String>,
     last_name: Option<String>,
@@ -205,7 +206,7 @@ pub(crate) async fn account(
     Path(realm): Path<Uuid>,
 ) -> Result<Json<Account>, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    let r = sqlx::query("SELECT u.username,u.email,u.email_verified,u.first_name,u.last_name,EXISTS(SELECT 1 FROM user_credentials k WHERE k.tenant_id=u.tenant_id AND k.user_id=u.id) AS has_password,EXISTS(SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) AS directory,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp FROM users u WHERE u.tenant_id=$1 AND u.id=$2")
+    let r = sqlx::query("SELECT u.username,u.email,u.pending_email,u.email_verified,u.first_name,u.last_name,EXISTS(SELECT 1 FROM user_credentials k WHERE k.tenant_id=u.tenant_id AND k.user_id=u.id) AS has_password,EXISTS(SELECT 1 FROM ldap_identity_links l WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id) AS directory,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp FROM users u WHERE u.tenant_id=$1 AND u.id=$2")
         .bind(c.tenant).bind(c.user).fetch_one(&s.pool).await.map_err(db_error)?;
     let passkeys = sqlx::query("SELECT id,created_at::text AS created,last_used_at::text AS used FROM passkey_credentials WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at")
         .bind(c.tenant).bind(c.user).fetch_all(&s.pool).await.map_err(db_error)?
@@ -230,6 +231,7 @@ pub(crate) async fn account(
         realm_id: c.realm,
         username: r.try_get("username").map_err(db_error)?,
         email: r.try_get("email").map_err(db_error)?,
+        pending_email: r.try_get("pending_email").map_err(db_error)?,
         email_verified: r.try_get("email_verified").map_err(db_error)?,
         first_name: r.try_get("first_name").map_err(db_error)?,
         last_name: r.try_get("last_name").map_err(db_error)?,
@@ -278,7 +280,50 @@ pub(crate) async fn update_profile(
     }
     let first = flows::clean_name(p.first_name.as_deref())?;
     let last = flows::clean_name(p.last_name.as_deref())?;
-    flows::store_profile(&s.pool, c.tenant, c.user, email, first, last).await?;
+    let current = sqlx::query("SELECT email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
+        .bind(c.tenant)
+        .bind(c.user)
+        .fetch_one(&s.pool)
+        .await
+        .map_err(db_error)?;
+    let current_email: Option<String> = current.try_get("email").map_err(db_error)?;
+    let current_verified: bool = current.try_get("email_verified").map_err(db_error)?;
+    let email_changed = match (email, current_email.as_deref()) {
+        (Some(next), Some(prev)) => !next.eq_ignore_ascii_case(prev),
+        (Some(_), None) => true,
+        _ => false,
+    };
+    if email_changed && current_verified && let Some(next_email) = email {
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id=$1 AND realm_id=$2 AND lower(email)=lower($3) AND id<>$4)",
+        )
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(next_email)
+        .bind(c.user)
+        .fetch_one(&s.pool)
+        .await
+        .map_err(db_error)?;
+        if taken {
+            return Err((StatusCode::CONFLICT, "email address already in use".into()));
+        }
+        sqlx::query(
+            "UPDATE users SET pending_email=$3,first_name=$4,last_name=$5 WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(c.tenant)
+        .bind(c.user)
+        .bind(next_email)
+        .bind(first)
+        .bind(last)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+        let return_to = format!("/realms/{}/console/account", c.realm);
+        recovery::send_pending_email_verification(&s, (c.tenant, c.user, c.realm), next_email, &return_to)
+            .await?;
+    } else {
+        flows::store_profile(&s.pool, c.tenant, c.user, email, first, last).await?;
+    }
     if let Some(metadata) = &p.user_metadata {
         crate::user_metadata::store_own(&s, &c, metadata).await?;
     }

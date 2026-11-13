@@ -126,7 +126,7 @@ fn encrypted_seed(config: &OidcConfig, seed: &[u8]) -> Result<Vec<u8>, ApiError>
     );
     Ok(result)
 }
-fn decrypted_seed(config: &OidcConfig, data: &[u8]) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn decrypted_seed(config: &OidcConfig, data: &[u8]) -> Result<Vec<u8>, ApiError> {
     if data.len() < 28 {
         return Err(key_error());
     }
@@ -301,8 +301,18 @@ pub(super) async fn id_token(
         &row.try_get::<Vec<u8>, _>("encrypted_seed")
             .map_err(db_error)?,
     )?;
+    let id_token_ttl: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(id_token_lifetime_seconds, 900)::bigint FROM oauth_clients WHERE realm_id=$1 AND client_id=$2",
+    )
+    .bind(realm)
+    .bind(client)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .unwrap_or(900);
     let t = now().map_err(|_| key_error())?;
-    let mut claims = json!({"iss":c.issuer(realm),"sub":user.to_string(),"aud":client,"iat":t,"exp":t+900,"auth_time":auth_time,"amr":amr,"acr":acr,"sid":rp_logout::sid(session_hash)});
+    let ttl_secs = u64::try_from(id_token_ttl.max(60)).unwrap_or(900);
+    let mut claims = json!({"iss":c.issuer(realm),"sub":user.to_string(),"aud":client,"iat":t,"exp":t+ttl_secs,"auth_time":auth_time,"amr":amr,"acr":acr,"sid":rp_logout::sid(session_hash)});
     if let Some(n) = nonce {
         claims["nonce"] = json!(n);
     }
@@ -370,7 +380,7 @@ pub(super) async fn discovery(
      "jwks_uri":format!("{issuer}/protocol/openid-connect/certs"),
      "userinfo_endpoint":format!("{issuer}/protocol/openid-connect/userinfo"),
      "response_types_supported":["code"],
-     "grant_types_supported":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange"],
+     "grant_types_supported":["authorization_code","refresh_token","client_credentials","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange"],
      "subject_types_supported":["public"],
      "id_token_signing_alg_values_supported":["RS256"],
      "scopes_supported":scopes,

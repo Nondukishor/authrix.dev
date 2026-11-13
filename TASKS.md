@@ -269,10 +269,11 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Suggested command: `cargo test --workspace users`
   - Done when: user_metadata (user-editable) and app_metadata (admin-only) JSON with size/depth limits; exposed to protocol mappers and hooks; app_metadata is not writable from account console/self-service; SCIM mapping documented; privilege-escalation negative tests.
 
-- [ ] **GAP-RT-LIFETIME [P1]** Per-client refresh-token idle/absolute lifetimes, rotation leeway and ID token lifetime
+- [x] **GAP-RT-LIFETIME [P1]** Per-client refresh-token idle/absolute lifetimes, rotation leeway and ID token lifetime
   - Depends: OAUTH-01, TOKENS-01
   - Suggested command: `cargo test --workspace oauth`
   - Done when: Per-client idle and absolute RT expiry enforced server-side; bounded rotation overlap window still triggers family revocation on reuse outside the window; per-client ID token lifetime; admin API validation and audit; expiry and replay negative tests.
+  - 2026-11-14: Implemented migration `0080_oauth_client_lifetimes_and_cc.sql`, per-client lifetimes & rotation leeway in `oauth.rs`, `oidc.rs`, `buyer.rs`, and `main.rs`, plus `client_credentials` grant. Verified via Docker Compose build and `scripts/keycloak_gaps_regression.py`; evidence in `evidence/GAP-RT-LIFETIME/verification.json`.
 
 ## Auth0 dashboard reference roadmap
 

@@ -3,6 +3,7 @@
 mod actions;
 mod assurance;
 mod authz;
+mod authz_services;
 mod backchannel_logout;
 mod browser;
 mod buyer;
@@ -21,6 +22,7 @@ mod federation_ldap;
 mod federation_net;
 mod federation_oidc;
 mod federation_saml;
+mod federation_saml_idp;
 mod federation_saml_slo;
 mod first_broker_login;
 mod flows;
@@ -36,6 +38,7 @@ mod openapi;
 mod operations;
 mod paddle;
 mod passwordless;
+mod realm_export;
 mod recovery;
 mod recovery_codes;
 mod required_actions;
@@ -472,6 +475,18 @@ struct RegisterClient {
     device_authorization_enabled: bool,
     #[serde(default)]
     ciba_enabled: bool,
+    #[serde(default)]
+    client_credentials_enabled: bool,
+    #[serde(default)]
+    access_token_lifetime_seconds: Option<i32>,
+    #[serde(default)]
+    refresh_token_idle_seconds: Option<i32>,
+    #[serde(default)]
+    refresh_token_absolute_seconds: Option<i32>,
+    #[serde(default)]
+    refresh_token_leeway_seconds: Option<i32>,
+    #[serde(default)]
+    id_token_lifetime_seconds: Option<i32>,
 }
 #[derive(Serialize)]
 struct Client {
@@ -487,6 +502,16 @@ struct Client {
     device_authorization_enabled: bool,
     #[serde(default)]
     ciba_enabled: bool,
+    client_credentials_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_lifetime_seconds: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token_idle_seconds: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token_absolute_seconds: Option<i32>,
+    refresh_token_leeway_seconds: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id_token_lifetime_seconds: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_secret: Option<String>,
 }
@@ -500,7 +525,7 @@ async fn register_client(
         || req.post_logout_redirect_uris.iter().any(|u| {
             u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
         })
-        || req.redirect_uris.is_empty()
+        || (req.redirect_uris.is_empty() && !req.client_credentials_enabled)
         || req.redirect_uris.len() > 20
         || req.redirect_uris.iter().any(|u| {
             u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
@@ -514,9 +539,25 @@ async fn register_client(
         backchannel_logout::validate_optional_uri(req.backchannel_logout_uri.as_deref())?;
     let backchannel_logout_session_required =
         req.backchannel_logout_session_required.unwrap_or(true);
-    if req.ciba_enabled && !req.confidential.unwrap_or(false) {
-        return Err(invalid("CIBA requires a confidential client"));
+    if (req.ciba_enabled || req.client_credentials_enabled) && !req.confidential.unwrap_or(false) {
+        return Err(invalid("CIBA and client_credentials require a confidential client"));
     }
+    let check_opt = |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+        if let Some(n) = v
+            && !(min..=max).contains(&n)
+        {
+            return Err((StatusCode::BAD_REQUEST, format!("{name} must be between {min} and {max}").into()));
+        }
+        Ok(v)
+    };
+    let access_ttl = check_opt(req.access_token_lifetime_seconds, 60, 86_400, "access_token_lifetime_seconds")?;
+    let idle_ttl = check_opt(req.refresh_token_idle_seconds, 60, 2_592_000, "refresh_token_idle_seconds")?;
+    let abs_ttl = check_opt(req.refresh_token_absolute_seconds, 60, 31_536_000, "refresh_token_absolute_seconds")?;
+    let leeway_ttl = req.refresh_token_leeway_seconds.unwrap_or(0);
+    if !(0..=300).contains(&leeway_ttl) {
+        return Err(invalid("refresh_token_leeway_seconds must be between 0 and 300"));
+    }
+    let id_ttl = check_opt(req.id_token_lifetime_seconds, 60, 86_400, "id_token_lifetime_seconds")?;
     let id = Uuid::new_v4();
     let secret = if req.confidential.unwrap_or(false) {
         Some(format!(
@@ -548,8 +589,8 @@ async fn register_client(
     } else {
         "public"
     };
-    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
-        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
+        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).fetch_optional(&s.pool).await.map_err(db_error)?;
     if row.is_none() {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -573,6 +614,12 @@ async fn register_client(
             backchannel_logout_session_required,
             device_authorization_enabled: req.device_authorization_enabled,
             ciba_enabled: req.ciba_enabled,
+            client_credentials_enabled: req.client_credentials_enabled,
+            access_token_lifetime_seconds: access_ttl,
+            refresh_token_idle_seconds: idle_ttl,
+            refresh_token_absolute_seconds: abs_ttl,
+            refresh_token_leeway_seconds: leeway_ttl,
+            id_token_lifetime_seconds: id_ttl,
             client_secret: secret,
         }),
     ))
@@ -1128,6 +1175,8 @@ async fn main() {
             get(flows::get_policy).put(flows::put_policy),
         )
         .route("/v1/realms", post(create_realm))
+        .route("/v1/realms/{realm_id}/export", get(realm_export::operator_export))
+        .route("/v1/realms/{realm_id}/import", post(realm_export::operator_import))
         .route("/v1/clients", post(register_client))
         .route(
             "/v1/realms/{realm_id}/client-scopes",
@@ -1272,6 +1321,46 @@ async fn main() {
             get(buyer::login_branding)
                 .put(buyer::update_login_branding)
                 .delete(buyer::clear_realm_logo),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/realm/export",
+            get(realm_export::buyer_export),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/realm/import",
+            post(realm_export::buyer_import),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authz/resources",
+            get(authz_services::list_resources).post(authz_services::create_resource),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authz/scopes",
+            get(authz_services::list_scopes).post(authz_services::create_scope),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authz/policies",
+            get(authz_services::list_policies).post(authz_services::create_policy),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authz/permissions",
+            get(authz_services::list_permissions).post(authz_services::create_permission),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/authz/evaluate",
+            post(authz_services::evaluate),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/saml-idp/clients",
+            get(federation_saml_idp::list_clients).post(federation_saml_idp::create_client),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/saml/metadata",
+            get(federation_saml_idp::metadata),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/saml/sso",
+            get(federation_saml_idp::sso),
         )
         .route(
             "/realms/{realm_id}/buyer-api/branding/logo",

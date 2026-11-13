@@ -451,6 +451,14 @@ pub(super) async fn issue(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     grant: TokenGrant<'_>,
 ) -> Result<TokenResponse, ApiError> {
+    issue_with_absolute(tx, grant, None).await
+}
+
+pub(super) async fn issue_with_absolute(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    grant: TokenGrant<'_>,
+    existing_absolute_expires_at: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>>,
+) -> Result<TokenResponse, ApiError> {
     let TokenGrant {
         realm,
         client,
@@ -464,14 +472,54 @@ pub(super) async fn issue(
     } = grant;
     let access = opaque();
     let refresh = opaque();
-    let third_party: bool = sqlx::query_scalar("SELECT third_party FROM oauth_clients WHERE id=$1")
-        .bind(client)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(db_error)?;
-    let (access_seconds, refresh_seconds) = token_lifetimes(third_party);
-    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,hook_claims) VALUES ($1,$2,$3,$4,$5,$6,'access',$7,now()+make_interval(secs=>$11),$9,$10,$13),($8,$2,$3,$4,$5,$6,'refresh',$7,now()+make_interval(secs=>$12),$9,$10,$13)")
-  .bind(digest(&access)).bind(family).bind(realm).bind(client).bind(tenant).bind(user).bind(&scope).bind(digest(&refresh)).bind(session_hash).bind(dpop_jkt).bind(access_seconds as f64).bind(refresh_seconds as f64).bind(Value::Object(hook_claims.clone())).execute(&mut **tx).await.map_err(db_error)?;
+    let row = sqlx::query(
+        "SELECT third_party, access_token_lifetime_seconds, refresh_token_idle_seconds, refresh_token_absolute_seconds FROM oauth_clients WHERE id=$1",
+    )
+    .bind(client)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    let third_party: bool = row.try_get("third_party").map_err(db_error)?;
+    let (default_access, default_refresh) = token_lifetimes(third_party);
+    let access_seconds: i64 = row
+        .try_get::<Option<i32>, _>("access_token_lifetime_seconds")
+        .map_err(db_error)?
+        .map(i64::from)
+        .unwrap_or(default_access);
+    let idle_seconds: i64 = row
+        .try_get::<Option<i32>, _>("refresh_token_idle_seconds")
+        .map_err(db_error)?
+        .map(i64::from)
+        .unwrap_or(default_refresh);
+    let abs_seconds: i64 = row
+        .try_get::<Option<i32>, _>("refresh_token_absolute_seconds")
+        .map_err(db_error)?
+        .map(i64::from)
+        .unwrap_or(default_refresh.max(idle_seconds));
+    sqlx::query(
+        "INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,absolute_expires_at,session_hash,dpop_jkt,hook_claims)
+         VALUES
+           ($1,$2,$3,$4,$5,$6,'access',$7,now()+make_interval(secs=>$11),NULL,$9,$10,$13),
+           ($8,$2,$3,$4,$5,$6,'refresh',$7,LEAST(now()+make_interval(secs=>$12), COALESCE($14, now()+make_interval(secs=>$15))),COALESCE($14, now()+make_interval(secs=>$15)),$9,$10,$13)",
+    )
+    .bind(digest(&access))
+    .bind(family)
+    .bind(realm)
+    .bind(client)
+    .bind(tenant)
+    .bind(user)
+    .bind(&scope)
+    .bind(digest(&refresh))
+    .bind(session_hash)
+    .bind(dpop_jkt)
+    .bind(access_seconds as f64)
+    .bind(idle_seconds as f64)
+    .bind(Value::Object(hook_claims.clone()))
+    .bind(existing_absolute_expires_at)
+    .bind(abs_seconds as f64)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
     audit_user(
         tx,
         tenant,
@@ -519,7 +567,7 @@ pub(super) async fn token(
         )
         .await;
     }
-    let client=sqlx::query("SELECT c.id,r.tenant_id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let client=sqlx::query("SELECT c.id,r.tenant_id,c.client_type,c.secret_hash,c.third_party,c.client_credentials_enabled,c.refresh_token_leeway_seconds,c.access_token_lifetime_seconds FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
   .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
     verify_client(
         &client,
@@ -529,6 +577,11 @@ pub(super) async fn token(
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
     let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;
+    let client_type: String = client.try_get("client_type").map_err(db_error)?;
+    let cc_enabled: bool = client.try_get("client_credentials_enabled").map_err(db_error)?;
+    let leeway_seconds: i32 = client.try_get("refresh_token_leeway_seconds").map_err(db_error)?;
+    let cc_third_party: bool = client.try_get("third_party").map_err(db_error)?;
+    let cc_access_override: Option<i32> = client.try_get("access_token_lifetime_seconds").map_err(db_error)?;
     let response = match q.grant_type.as_str() {
         "authorization_code" => {
             let code = q
@@ -659,7 +712,7 @@ pub(super) async fn token(
                     telemetry::record_token_refreshed("invalid_grant");
                     oauth_error("invalid_grant")
                 })?;
-            let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.session_hash,t.hook_claims,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.realm_id=t.realm_id) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now()) FOR UPDATE OF t")
+            let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.absolute_expires_at,t.session_hash,t.hook_claims,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.realm_id=t.realm_id) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND (t.absolute_expires_at IS NULL OR t.absolute_expires_at>now()) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now()) FOR UPDATE OF t")
       .bind(digest(refresh)).bind(realm_id).bind(client_pk).bind(tenant).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
             dpop::require(
                 row.try_get::<Option<String>, _>("dpop_jkt")
@@ -672,9 +725,16 @@ pub(super) async fn token(
                 row.try_get("consumed_at").map_err(db_error)?;
             let revoked: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
                 row.try_get("revoked_at").map_err(db_error)?;
-            if consumed.is_some() {
-                sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
-                tx.commit().await.map_err(db_error)?;
+            let absolute_expires_at: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
+                row.try_get("absolute_expires_at").map_err(db_error)?;
+            if let Some(consumed_at) = consumed {
+                let within_leeway = leeway_seconds > 0
+                    && consumed_at + chrono::Duration::seconds(i64::from(leeway_seconds))
+                        >= chrono::Utc::now();
+                if !within_leeway {
+                    sqlx::query("UPDATE oauth_tokens SET revoked_at=now() WHERE family_id=$1 AND revoked_at IS NULL").bind(family).execute(&mut *tx).await.map_err(db_error)?;
+                    tx.commit().await.map_err(db_error)?;
+                }
                 return Err(oauth_error("invalid_grant"));
             }
             if revoked.is_some() {
@@ -708,7 +768,7 @@ pub(super) async fn token(
                 Value::Object(claims) => claims,
                 _ => serde_json::Map::new(),
             };
-            let res = issue(
+            let res = issue_with_absolute(
                 &mut tx,
                 TokenGrant {
                     realm: realm_id,
@@ -723,10 +783,70 @@ pub(super) async fn token(
                         .try_get::<Vec<u8>, _>("session_hash")
                         .map_err(db_error)?,
                 },
+                absolute_expires_at,
             )
             .await?;
             telemetry::record_token_refreshed("success");
             res
+        }
+        "client_credentials" => {
+            if client_type != "confidential" || !cc_enabled {
+                return Err(oauth_error("unauthorized_client"));
+            }
+            let raw_scope = q.scope.as_deref().unwrap_or("").trim();
+            let scopes: Vec<&str> = if raw_scope.is_empty() {
+                Vec::new()
+            } else {
+                raw_scope.split_whitespace().collect()
+            };
+            if scopes.contains(&"openid")
+                || scopes.iter().any(|s| {
+                    s.is_empty()
+                        || !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.' | b'/'))
+                })
+            {
+                return Err(oauth_error("invalid_scope"));
+            }
+            let scope = scopes.join(" ");
+            let access = opaque();
+            let access_seconds = cc_access_override
+                .map(i64::from)
+                .unwrap_or_else(|| token_lifetimes(cc_third_party).0);
+            let family = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,hook_claims)
+                 VALUES($1,$2,$3,$4,$5,NULL,'access',$6,now()+make_interval(secs=>$7),NULL,$8,'{}'::jsonb)",
+            )
+            .bind(digest(&access))
+            .bind(family)
+            .bind(realm_id)
+            .bind(client_pk)
+            .bind(tenant)
+            .bind(&scope)
+            .bind(access_seconds as f64)
+            .bind(proof.as_deref())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            sqlx::query(
+                "INSERT INTO audit_events(tenant_id,actor_kind,actor_id,action,resource_id,details)
+                 VALUES($1,'system',NULL,'token.client_credentials_issued',$2,$3)",
+            )
+            .bind(tenant)
+            .bind(client_pk)
+            .bind(serde_json::json!({ "realm_id": realm_id, "client_id": q.client_id, "scope": scope.clone() }))
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            TokenResponse {
+                access_token: access,
+                token_type: if proof.is_some() { "DPoP" } else { "Bearer" },
+                expires_in: access_seconds as u64,
+                refresh_token: None,
+                issued_token_type: None,
+                scope,
+                id_token: None,
+            }
         }
         _ => return Err(oauth_error("unsupported_grant_type")),
     };
@@ -875,7 +995,7 @@ pub(super) async fn introspect(
     }
     let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
     // Restricted to tokens issued to the authenticating client to avoid cross-client information leaks.
-    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.scope,t.kind,t.created_at,t.expires_at,t.client_pk,t.hook_claims FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())")
+    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.scope,t.kind,t.created_at,t.expires_at,t.client_pk,t.hook_claims FROM oauth_tokens t LEFT JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.client_pk=$3 AND t.revoked_at IS NULL AND t.consumed_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND (t.user_id IS NULL OR (u.enabled AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())))")
   .bind(digest(&q.token)).bind(realm_id).bind(client_pk).fetch_optional(&s.pool).await.map_err(db_error)?;
     if let Some(row) = row {
         let kind: String = row.try_get("kind").map_err(db_error)?;
@@ -888,10 +1008,11 @@ pub(super) async fn introspect(
             row.try_get("created_at").map_err(db_error)?;
         let expires: sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc> =
             row.try_get("expires_at").map_err(db_error)?;
-        let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+        let user: Option<Uuid> = row.try_get("user_id").map_err(db_error)?;
         let scope: String = row.try_get("scope").map_err(db_error)?;
         let jkt: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
-        let mut body = serde_json::json!({"active":true,"client_id":q.client_id,"sub":user.to_string(),"scope":scope,"token_type":"Bearer","iat":created.timestamp(),"exp":expires.timestamp(),"iss":s.oidc.issuer(realm_id),"token_kind":kind});
+        let sub = user.map(|u| u.to_string()).unwrap_or_else(|| q.client_id.clone());
+        let mut body = serde_json::json!({"active":true,"client_id":q.client_id,"sub":sub,"scope":scope,"token_type":"Bearer","iat":created.timestamp(),"exp":expires.timestamp(),"iss":s.oidc.issuer(realm_id),"token_kind":kind});
         if let Some(jkt) = jkt {
             body["cnf"] = serde_json::json!({"jkt":jkt});
             body["token_type"] = serde_json::json!("DPoP");

@@ -265,6 +265,12 @@ pub(crate) struct Application {
     post_logout_redirect_uris: Vec<String>,
     backchannel_logout_uri: Option<String>,
     backchannel_logout_session_required: bool,
+    access_token_lifetime_seconds: Option<i32>,
+    refresh_token_idle_seconds: Option<i32>,
+    refresh_token_absolute_seconds: Option<i32>,
+    refresh_token_leeway_seconds: i32,
+    id_token_lifetime_seconds: Option<i32>,
+    client_credentials_enabled: bool,
 }
 
 const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id) AS name, \
@@ -274,6 +280,9 @@ const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id
     to_char(oc.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS updated_at, \
     oc.redirect_uris, oc.post_logout_redirect_uris, \
     oc.backchannel_logout_uri, oc.backchannel_logout_session_required, \
+    oc.access_token_lifetime_seconds, oc.refresh_token_idle_seconds, \
+    oc.refresh_token_absolute_seconds, oc.refresh_token_leeway_seconds, \
+    oc.id_token_lifetime_seconds, oc.client_credentials_enabled, \
     COALESCE((SELECT jsonb_agg(jsonb_build_object('scope_id',a.scope_id,'kind',a.kind) \
       ORDER BY a.scope_id) FROM client_scope_assignments a WHERE a.client_pk=oc.id \
       AND a.realm_id=oc.realm_id AND a.tenant_id=r.tenant_id),'[]'::jsonb) AS scope_assignments";
@@ -306,6 +315,24 @@ fn application_row(r: sqlx::postgres::PgRow) -> Result<Application, ApiError> {
         backchannel_logout_uri: r.try_get("backchannel_logout_uri").map_err(db_error)?,
         backchannel_logout_session_required: r
             .try_get("backchannel_logout_session_required")
+            .map_err(db_error)?,
+        access_token_lifetime_seconds: r
+            .try_get("access_token_lifetime_seconds")
+            .map_err(db_error)?,
+        refresh_token_idle_seconds: r
+            .try_get("refresh_token_idle_seconds")
+            .map_err(db_error)?,
+        refresh_token_absolute_seconds: r
+            .try_get("refresh_token_absolute_seconds")
+            .map_err(db_error)?,
+        refresh_token_leeway_seconds: r
+            .try_get("refresh_token_leeway_seconds")
+            .map_err(db_error)?,
+        id_token_lifetime_seconds: r
+            .try_get("id_token_lifetime_seconds")
+            .map_err(db_error)?,
+        client_credentials_enabled: r
+            .try_get("client_credentials_enabled")
             .map_err(db_error)?,
     })
 }
@@ -1201,6 +1228,12 @@ pub(crate) struct EditApplication {
     #[serde(default, deserialize_with = "optional_nullable_string")]
     backchannel_logout_uri: Option<Option<String>>,
     backchannel_logout_session_required: Option<bool>,
+    access_token_lifetime_seconds: Option<i32>,
+    refresh_token_idle_seconds: Option<i32>,
+    refresh_token_absolute_seconds: Option<i32>,
+    refresh_token_leeway_seconds: Option<i32>,
+    id_token_lifetime_seconds: Option<i32>,
+    client_credentials_enabled: Option<bool>,
 }
 
 fn application_conflict() -> ApiError {
@@ -1235,7 +1268,10 @@ pub(crate) async fn edit_application(
     let current = sqlx::query(
         "SELECT c.application_type, c.client_type, c.third_party, c.redirect_uris,
                 c.post_logout_redirect_uris, c.backchannel_logout_uri,
-                c.backchannel_logout_session_required
+                c.backchannel_logout_session_required,
+                c.access_token_lifetime_seconds, c.refresh_token_idle_seconds,
+                c.refresh_token_absolute_seconds, c.refresh_token_leeway_seconds,
+                c.id_token_lifetime_seconds, c.client_credentials_enabled
          FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
            AND c.buyer_deleted_at IS NULL AND c.buyer_revision=$4
@@ -1292,10 +1328,59 @@ pub(crate) async fn edit_application(
     let backchannel_logout_session_required = req
         .backchannel_logout_session_required
         .unwrap_or(stored_bcl_session_req);
+    let client_type_str: String = current.try_get("client_type").map_err(db_error)?;
+    let stored_cc: bool = current
+        .try_get("client_credentials_enabled")
+        .map_err(db_error)?;
+    let client_credentials_enabled = req.client_credentials_enabled.unwrap_or(stored_cc);
+    if client_credentials_enabled && client_type_str != "confidential" {
+        return Err(invalid("client_credentials requires a confidential client"));
+    }
+    let check_range = |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+        if let Some(n) = v
+            && !(min..=max).contains(&n)
+        {
+            return Err((StatusCode::BAD_REQUEST, format!("{name} must be between {min} and {max} seconds").into()));
+        }
+        Ok(v)
+    };
+    let access_token_lifetime_seconds = check_range(
+        req.access_token_lifetime_seconds.or(current.try_get("access_token_lifetime_seconds").map_err(db_error)?),
+        60,
+        86_400,
+        "access_token_lifetime_seconds",
+    )?;
+    let refresh_token_idle_seconds = check_range(
+        req.refresh_token_idle_seconds.or(current.try_get("refresh_token_idle_seconds").map_err(db_error)?),
+        60,
+        2_592_000,
+        "refresh_token_idle_seconds",
+    )?;
+    let refresh_token_absolute_seconds = check_range(
+        req.refresh_token_absolute_seconds.or(current.try_get("refresh_token_absolute_seconds").map_err(db_error)?),
+        60,
+        31_536_000,
+        "refresh_token_absolute_seconds",
+    )?;
+    let refresh_token_leeway_seconds = req
+        .refresh_token_leeway_seconds
+        .unwrap_or(current.try_get("refresh_token_leeway_seconds").map_err(db_error)?);
+    if !(0..=300).contains(&refresh_token_leeway_seconds) {
+        return Err(invalid("refresh_token_leeway_seconds must be between 0 and 300 seconds"));
+    }
+    let id_token_lifetime_seconds = check_range(
+        req.id_token_lifetime_seconds.or(current.try_get("id_token_lifetime_seconds").map_err(db_error)?),
+        60,
+        86_400,
+        "id_token_lifetime_seconds",
+    )?;
     let revision: i32 = sqlx::query_scalar(
         "UPDATE oauth_clients SET display_name=COALESCE($2,display_name), third_party=$3,
             redirect_uris=$4, post_logout_redirect_uris=$5,
             backchannel_logout_uri=$6, backchannel_logout_session_required=$7,
+            access_token_lifetime_seconds=$8, refresh_token_idle_seconds=$9,
+            refresh_token_absolute_seconds=$10, refresh_token_leeway_seconds=$11,
+            id_token_lifetime_seconds=$12, client_credentials_enabled=$13,
             buyer_revision=buyer_revision+1
          WHERE id=$1 RETURNING buyer_revision",
     )
@@ -1306,6 +1391,12 @@ pub(crate) async fn edit_application(
     .bind(serde_json::json!(post_logout_redirect_uris))
     .bind(&backchannel_logout_uri)
     .bind(backchannel_logout_session_required)
+    .bind(access_token_lifetime_seconds)
+    .bind(refresh_token_idle_seconds)
+    .bind(refresh_token_absolute_seconds)
+    .bind(refresh_token_leeway_seconds)
+    .bind(id_token_lifetime_seconds)
+    .bind(client_credentials_enabled)
     .fetch_one(&mut *tx)
     .await
     .map_err(application_write_error)?;

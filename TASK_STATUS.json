@@ -862,10 +862,14 @@
         "TOKENS-01"
       ],
       "title": "Per-client refresh-token idle/absolute lifetimes, rotation leeway and ID token lifetime",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Per-client idle and absolute RT expiry enforced server-side; bounded rotation overlap window still triggers family revocation on reuse outside the window; per-client ID token lifetime; admin API validation and audit; expiry and replay negative tests.",
-      "evidence": [],
-      "source": "docs/AUTH0-FEATURE-GAP.md"
+      "evidence": [
+        "evidence/GAP-RT-LIFETIME/verification.json",
+        "scripts/keycloak_gaps_regression.py"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-14 (migration 0080, oauth.rs, oidc.rs, buyer.rs, main.rs). Enforces per-client access/idle/absolute/ID token lifetimes, bounded rotation leeway without family revocation inside window and full family revocation outside window, admin API validation, and client_credentials grant."
     },
     {
       "id": "ENV-ISO-01",

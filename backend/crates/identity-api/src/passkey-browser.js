@@ -70,5 +70,30 @@ async function enroll() {
  await request('/v1/passkeys/register/finish',{ceremony_id:ceremony.ceremony_id,credential:jsonCredential(credential)});
  msg('Passkey registered successfully.');
 }
+async function startConditionalUi() {
+ if (!config || !$('pk-user') || !window.PublicKeyCredential || !PublicKeyCredential.isConditionalMediationAvailable) return;
+ if (!(await PublicKeyCredential.isConditionalMediationAvailable())) return;
+ $('pk-user').setAttribute('autocomplete', 'username webauthn');
+ let activeController = null;
+ $('pk-user').addEventListener('change', async () => {
+  const username = $('pk-user').value.trim();
+  if (!username) return;
+  if (activeController) activeController.abort();
+  activeController = new AbortController();
+  try {
+   const ceremony = await request('/v1/passkeys/login/start', { tenant_id: config.tenantId, username });
+   const opts = authenticationOptions(ceremony.options);
+   opts.mediation = 'conditional';
+   opts.signal = activeController.signal;
+   const credential = await navigator.credentials.get(opts);
+   if (!credential) return;
+   await request('/browser/passkeys/login/finish', { ceremony_id: ceremony.ceremony_id, credential: jsonCredential(credential) });
+   location.assign(config.returnTo);
+  } catch {
+   // Conditional mediation aborted or unavailable; explicit sign-in button remains active.
+  }
+ });
+}
 if ($('pk-signin')) $('pk-signin').addEventListener('click', () => signIn().catch(e => msg(e.message)));
 if ($('pk-enroll')) $('pk-enroll').addEventListener('click', () => enroll().catch(e => msg(e.message)));
+void startConditionalUi();
