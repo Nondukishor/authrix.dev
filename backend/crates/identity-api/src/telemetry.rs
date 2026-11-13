@@ -47,7 +47,13 @@ impl TraceContext {
         let parent_span_id = parts[2];
         let flags = parts[3];
 
-        if trace_id.len() != 32 || parent_span_id.len() != 16 {
+        let lower_hex = |v: &str, len: usize| {
+            v.len() == len
+                && v.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        // W3C: lowercase hex only; anything else starts a new trace instead of being echoed.
+        if !lower_hex(trace_id, 32) || !lower_hex(parent_span_id, 16) || !lower_hex(flags, 2) {
             return None;
         }
         // Disallow all-zero IDs per W3C specification
@@ -55,8 +61,7 @@ impl TraceContext {
             return None;
         }
 
-        let sampled = flags == "01"
-            || (flags.len() == 2 && u8::from_str_radix(flags, 16).unwrap_or(0) & 1 == 1);
+        let sampled = u8::from_str_radix(flags, 16).unwrap_or(0) & 1 == 1;
         let new_span_bytes = rand::random::<[u8; 8]>();
         let span_id = hex::encode(new_span_bytes);
 
@@ -128,14 +133,18 @@ pub fn sampling_ratio() -> f64 {
     })
 }
 
-/// Initialize the OpenTelemetry background trace exporter.
+/// Initialize the OpenTelemetry background trace exporter (OTLP/HTTP JSON). Spans are exported
+/// only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; otherwise nothing leaves the process.
 pub fn init() {
     let _ = sampling_ratio();
+    let Some(otlp_endpoint) = env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    else {
+        return;
+    };
     let (tx, mut rx) = mpsc::channel::<SpanRecord>(4096);
     let _ = SPAN_SENDER.set(tx);
-
-    let otlp_endpoint = env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
-        .unwrap_or_else(|_| "http://otel-collector:4318".into());
     let service_name = env::var("OTEL_SERVICE_NAME").unwrap_or_else(|_| "identity-api".into());
 
     tokio::spawn(async move {
@@ -807,4 +816,32 @@ pub fn now_unix_nano() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_nanos() as u64
+}
+
+#[cfg(test)]
+mod traceparent_tests {
+    use super::*;
+
+    #[test]
+    fn traceparent_requires_lowercase_hex() {
+        let ok = TraceContext::parse_traceparent(
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        )
+        .unwrap();
+        assert!(ok.sampled && ok.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736");
+        let unsampled = TraceContext::parse_traceparent(
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+        )
+        .unwrap();
+        assert!(!unsampled.sampled);
+        for bad in [
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            "00-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-zz",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        ] {
+            assert!(TraceContext::parse_traceparent(bad).is_none(), "{bad}");
+        }
+    }
 }

@@ -440,9 +440,11 @@
       "keycloak": "OpenTelemetry Tracing",
       "kc_key": "OPENTELEMETRY",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Request logs are one JSON line and /v1/ops/metrics is a process-local counter. There is no OpenTelemetry export."
+      "status": "local",
+      "evidence": [
+        "evidence/OBS-OTEL/checks.json"
+      ],
+      "difference": "Request spans are exported as OTLP/HTTP JSON when OTEL_EXPORTER_OTLP_ENDPOINT is set, continue a valid W3C traceparent, honor its sampled flag, and carry route templates only. There is no OTLP gRPC, no database or outbound-call child spans, and no OpenTelemetry SDK."
     },
     {
       "id": "feature.DECLARATIVE_UI",
@@ -494,9 +496,11 @@
       "keycloak": "Collect metrics based on user events",
       "kc_key": "USER_EVENT_METRICS",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Metrics count HTTP status classes. They do not count user events."
+      "status": "local",
+      "evidence": [
+        "evidence/OBS-OTEL/checks.json"
+      ],
+      "difference": "Operator-only Prometheus counters count password and passkey sign-in success and failure, MFA attempts, token issue, refresh and validation, and session creation, refresh, expiry and logout. Counters are per process and have no realm or client labels."
     },
     {
       "id": "feature.IPA_TUURA_FEDERATION",

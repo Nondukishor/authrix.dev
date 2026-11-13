@@ -1180,6 +1180,7 @@ async fn logout(State(s): State<Shared>, headers: HeaderMap) -> Result<StatusCod
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_session_event("logout");
     telemetry::record_session_event("revoked");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1814,7 +1815,6 @@ async fn main() {
         .route_layer(middleware::from_fn(console::api_headers));
     let app = Router::new()
         .route("/health", get(health))
-        .route("/metrics", get(operations::metrics))
         .route("/v1/webhooks/paddle", post(paddle::webhook))
         .route("/v1/public/onboarding", post(onboarding::signup))
         .route("/v1/public/onboarding/resend", post(onboarding::resend))

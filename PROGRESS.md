@@ -885,3 +885,7 @@
 - Changes: Migration `0088_client_jwks_uri_and_secret_jwt.sql` (`jwks_uri`, `jwks_fetched_at`, `secret_jwt_encrypted`, shape constraints; policy method list adds `client_secret_jwt`). `client_assertion.rs` verifies HS256 with the decrypted secret or asymmetric keys (never crossed), fetches `jwks_uri` via `federation_net`, caches with 300 s refresh, 30 s unknown-key retry and one-day stale limit. `POST /v1/clients` accepts `token_endpoint_auth_method` and `jwks_uri`. Discovery updated.
 - Command and exit code: `runtime_regression.py --pkjwt` (0, 68/68); `--keycloak-gaps/--ext/--oauth` (0); `cargo test` (0, 135); `cargo clippy --all-targets` (0).
 - Note: SQLx embeds migrations at build time; touch `main.rs` after editing a migration.
+
+#### 2026-11-14 — OBS-OTEL
+- Changes: `telemetry.rs` accepts only lowercase-hex `traceparent` values and exports only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Browser sign-in failures (`browser.rs`) and logouts (`sessions.rs`, `/v1/logout`) are counted. The unauthenticated `/metrics` route is removed; `/v1/ops/metrics` stays operator-only. `docs/OBSERVABILITY.md`; matrix rows OpenTelemetry Tracing and user-event metrics now `local`.
+- Command and exit code: `runtime_regression.py --telemetry --port 18193` (0, 17/17); `cargo test` (0); `cargo clippy --all-targets` (0).

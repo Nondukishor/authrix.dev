@@ -987,6 +987,22 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: migration 0088, client_assertion.rs Keys/ClientKeys, token_endpoint_auth_method on POST /v1/clients. 68/68 checks via runtime_regression.py --pkjwt. Trade-off: client_secret_jwt requires reversible (encrypted) secret storage for those clients only."
+    },
+    {
+      "id": "OBS-OTEL",
+      "priority": "P2",
+      "dependencies": [
+        "OPER-01"
+      ],
+      "title": "Verify OpenTelemetry trace export and user-event metrics",
+      "status": "done",
+      "acceptance": "Sampled request spans reach an OTLP/HTTP receiver with W3C parent continuity and no concrete path values; invalid traceparent not echoed; unsampled not exported; metrics operator-only; sign-in success/failure and logout counted.",
+      "evidence": [
+        "evidence/OBS-OTEL/checks.json",
+        "scripts/telemetry_regression.py"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: traceparent hex validation, opt-in exporter, browser sign-in failure and logout counters, removed unauthenticated /metrics. 17/17 checks."
     }
   ]
 }

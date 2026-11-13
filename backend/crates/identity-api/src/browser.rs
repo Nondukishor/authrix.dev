@@ -620,7 +620,13 @@ pub(super) async fn login_post(
         .map_err(db_error)?
         .ok_or((StatusCode::UNAUTHORIZED, "invalid credentials".into()))?;
     let tenant: Uuid = tenant_row.try_get("tenant_id").map_err(db_error)?;
-    let identity = password_identity(&s, tenant, Some(realm), &q.username, &q.password).await?;
+    let identity = password_identity(&s, tenant, Some(realm), &q.username, &q.password)
+        .await
+        .inspect_err(|e| {
+            if e.0 == StatusCode::UNAUTHORIZED {
+                telemetry::record_auth("password", "failure", None);
+            }
+        })?;
     let user = identity.user;
     let enabled = sqlx::query(mfa::has_totp_query())
         .bind(tenant)

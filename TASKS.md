@@ -302,6 +302,10 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Depends: GAP-PKJWT
   - 2026-11-14: done. Migration 0088, `client_assertion.rs`, `docs/OAUTH-EXTENSIONS.md`; `runtime_regression.py --pkjwt` passes 68/68. `client_secret_jwt` secrets are stored encrypted (reversible) for those clients only.
 
+- [x] **OBS-OTEL [P2]** Verify OpenTelemetry trace export and user-event metrics
+  - Depends: OPER-01
+  - 2026-11-14: done. `scripts/runtime_regression.py --telemetry` passes 17/17 (`evidence/OBS-OTEL/checks.json`). Fixed: unvalidated traceparent IDs were echoed; exporter ran without configuration; browser sign-in failures and logouts were not counted; `/metrics` was public.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

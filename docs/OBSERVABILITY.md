@@ -39,7 +39,7 @@ This document describes the free, open-source, self-hosted observability stack i
         |  Node Exporter  | |    cAdvisor     | |   Identity SaaS   |             |   Next.js Apps    |
         |     v1.9.0      | |     v0.51.0     | |   (identity-api)  |             | (Dashboard/Landing|
         |  (Host/VM Stats)| |(Container Stats)| |(Tracing, Logs,    |             |  HTTP Ingress)    |
-        +-----------------+ +-----------------+ | Prometheus /metrics)            +-------------------+
+        +-----------------+ +-----------------+ |  /v1/ops/metrics)              +-------------------+
                                                 +-------------------+
 ```
 
@@ -77,13 +77,16 @@ The Rust backend (`crates/identity-api`) is instrumented via `telemetry.rs` and 
 
 ### 4.1 Distributed Tracing & W3C Trace Context
 - Inbound requests are checked for standard W3C `traceparent` headers (`00-{trace_id}-{span_id}-{flags}`).
-- If missing or invalid, a new cryptographic trace ID (16 bytes / 32 hex chars) and span ID (8 bytes / 16 hex chars) are generated.
+- If missing or invalid (only lowercase hex IDs and flags are accepted), a new cryptographic trace ID (16 bytes / 32 hex chars) and span ID (8 bytes / 16 hex chars) are generated. An invalid header is never echoed.
+- A valid incoming header's sampled flag decides whether the request span is exported.
 - The `traceparent` header is returned in HTTP responses alongside the existing `x-request-id` header.
 - Sampling is controlled via `OTEL_SAMPLING_RATIO` (default `1.0` in local development).
-- An asynchronous background worker batches completed spans and exports them via OTLP HTTP (`/v1/traces`) to the OpenTelemetry Collector with non-blocking fail-soft behavior.
+- An asynchronous background worker batches completed spans and exports them via OTLP HTTP JSON (`/v1/traces`) with non-blocking fail-soft behavior. Export runs only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (Compose sets it to the collector); otherwise no span leaves the process.
+- Span names and attributes use the route template, never concrete path values or query strings.
+- Verified by `scripts/runtime_regression.py --telemetry` against a local OTLP receiver (`evidence/OBS-OTEL/checks.json`).
 
 ### 4.2 Low-Cardinality Prometheus Metrics
-Metrics are recorded in memory and rendered on both `/v1/ops/metrics` (protected by operator token for Keycloak backwards compatibility) and `/metrics` (for Prometheus scraping).
+Metrics are recorded in memory and rendered only on `/v1/ops/metrics`, which requires the operator bearer. Prometheus reads that token from the `admin_api_token` Compose secret. There is no unauthenticated `/metrics` endpoint.
 
 **Metric Catalog:**
 - **HTTP Request Metrics:**

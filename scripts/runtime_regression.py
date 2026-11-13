@@ -43,6 +43,7 @@ def main():
     parser.add_argument('--forms', action='store_true')
     parser.add_argument('--keycloak-gaps', action='store_true')
     parser.add_argument('--pkjwt', action='store_true')
+    parser.add_argument('--telemetry', action='store_true')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     os.environ['IDENTITY_TEST_ORIGIN']=f'http://127.0.0.1:{args.port}'
@@ -66,6 +67,7 @@ def main():
     if args.tokens: OUT=ROOT/'evidence/TOKENS-01'
     if args.keycloak_gaps: OUT=ROOT/'evidence/KC-GAPS'
     if args.pkjwt: OUT=ROOT/'evidence/GAP-PKJWT'
+    if args.telemetry: OUT=ROOT/'evidence/OBS-OTEL'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -81,6 +83,11 @@ def main():
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
+    if args.telemetry:
+        import socket
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1',0));otel_port=probe.getsockname()[1]
+        env.update(OTEL_EXPORTER_OTLP_ENDPOINT=f'http://127.0.0.1:{otel_port}',OTEL_TEST_PORT=str(otel_port),OTEL_SAMPLING_RATIO='1.0')
     if args.pkjwt:
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
@@ -158,9 +165,10 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry) and iteration == 1:
 
-                    if args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
+                    if args.telemetry:scripts=["scripts/telemetry_regression.py"]
+                    elif args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
                     elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]
                     elif args.ext:scripts=["scripts/ext_regression.py","scripts/advanced_ext_regression.py"]
                     elif args.console:scripts=[["node_modules/.bin/playwright","test"]]

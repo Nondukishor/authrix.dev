@@ -97,6 +97,7 @@ pub(super) async fn browser_logout(
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_session_event("logout");
     let secure = if browser::secure_cookie() {
         "; Secure"
     } else {
