@@ -54,6 +54,21 @@ Remote `jwks_uri`, `client_secret_jwt`, mTLS client authentication and Keycloak'
 federated client assertions are not implemented. Evidence:
 `evidence/GAP-PKJWT/private-key-jwt.json` from `scripts/private_key_jwt_regression.py`.
 
+### Client secret rotation
+
+Owners rotate a confidential client secret with
+`POST /realms/{realm}/buyer-api/applications/{id}/rotate-secret` and the body
+`{"expected_revision": n, "confirmed": true, "grace_seconds": g}`. The new secret is
+returned once. `grace_seconds` is 0 to 604800 and defaults to 0. With 0, the previous
+secret stops working immediately. Otherwise the previous secret keeps working until
+`previous_secret_expires_at` in the response. Only the immediately previous secret is
+kept; a second rotation retires older ones. End the window early with
+`DELETE /realms/{realm}/buyer-api/applications/{id}/rotated-secret` and
+`{"expected_revision": n}`. Deletion clears both secrets. Both actions are audited
+(`application.secret_rotated` with `grace_seconds`, `application.rotated_secret_invalidated`).
+`private_key_jwt` clients rotate keys instead. The dashboard dialog still rotates with no
+grace period. Keycloak client policies and scheduled automatic rotation are not implemented.
+
 ## Device authorization
 
 The [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html) profile is disabled by

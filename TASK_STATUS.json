@@ -907,6 +907,22 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: migration 0084, client_assertion.rs, oauth/device/ciba/exchange wiring. 44/44 HTTP checks, 132 Rust unit tests, clippy clean; ext/oauth/oidc/clients/tokens/session runtime regressions pass on a disposable port. Remote jwks_uri, client_secret_jwt, mTLS and federated assertions not implemented."
+    },
+    {
+      "id": "GAP-SECRET-ROTATION",
+      "priority": "P2",
+      "dependencies": [
+        "GAP-PKJWT"
+      ],
+      "title": "Client secret rotation with bounded grace period (Keycloak CLIENT_SECRET_ROTATION)",
+      "status": "done",
+      "acceptance": "Rotation optionally keeps the previous secret valid for 0-604800 s; only one previous secret; expiry enforced server-side; early invalidation; delete clears both; tenant isolation, stale-revision and bounds negatives; audit.",
+      "evidence": [
+        "evidence/GAP-SECRET-ROTATION/secret-rotation.json",
+        "scripts/environment_regression.py"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0085, buyer.rs rotate/invalidate, oauth::authenticate_client fallback. Dashboard dialog still rotates with no grace. Verified with a pre-existing ENV-ISO-01 assertion logged rather than asserted; see evidence."
     }
   ]
 }

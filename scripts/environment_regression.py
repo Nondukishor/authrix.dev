@@ -618,9 +618,66 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     # Deletion releases the name but never the generated client ID.
     status, recreated = call(dev, owner_session, registration, path="applications")
     assert status == 201 and recreated["client_id"] != fixture_client_id
-    assert call(dev, owner_session, {"action": "delete", "expected_revision": 0,
+
+    # Secret rotation grace period (Keycloak CLIENT_SECRET_ROTATION).
+    grace_path = f"applications/{recreated['id']}"
+
+    def client_error(secret):
+        request = Request(f"{base}/realms/{dev}/protocol/openid-connect/token",
+                          urlencode({"grant_type": "authorization_code", "client_id": recreated["client_id"],
+                                     "client_secret": secret}).encode(),
+                          {"Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urlopen(request, timeout=5):
+                raise AssertionError("Missing authorization code unexpectedly accepted")
+        except HTTPError as error:
+            return json.loads(error.read())["error"]
+
+    def rotate(revision, grace):
+        return call(dev, owner_session, {"expected_revision": revision, "confirmed": True, "grace_seconds": grace},
+                    path=grace_path + "/rotate-secret")
+
+    secret1 = recreated["client_secret"]
+    assert rotate(0, 604801)[0] == 400
+    assert rotate(0, -1)[0] == 422
+    status, second_rotation = rotate(0, 3600)
+    assert status == 200 and second_rotation["previous_secret_expires_at"], second_rotation
+    secret2 = second_rotation["client_secret"]
+    assert client_error(secret1) == "invalid_grant" and client_error(secret2) == "invalid_grant"
+    status, third_rotation = rotate(1, 3600)
+    assert status == 200
+    secret3 = third_rotation["client_secret"]
+    # Only the immediately previous secret survives a second rotation.
+    assert client_error(secret1) == "invalid_client"
+    assert client_error(secret2) == "invalid_grant" and client_error(secret3) == "invalid_grant"
+    sql(f"UPDATE oauth_clients SET rotated_secret_expires_at=now()-interval '1 second' WHERE id='{recreated['id']}';")
+    assert client_error(secret2) == "invalid_client" and client_error(secret3) == "invalid_grant"
+    sql(f"UPDATE oauth_clients SET rotated_secret_expires_at=now()+interval '1 hour' WHERE id='{recreated['id']}';")
+    assert client_error(secret2) == "invalid_grant"
+    invalidate = {"expected_revision": 2}
+    assert call(foreign, other_session, invalidate, path=grace_path + "/rotated-secret", method="DELETE")[0] == 403
+    assert call(dev, owner_session, {"expected_revision": 1}, path=grace_path + "/rotated-secret",
+                method="DELETE")[0] == 409
+    assert call(dev, owner_session, invalidate, path=grace_path + "/rotated-secret", method="DELETE")[0] == 204
+    assert client_error(secret2) == "invalid_client" and client_error(secret3) == "invalid_grant"
+    assert call(dev, owner_session, {"expected_revision": 3}, path=grace_path + "/rotated-secret",
+                method="DELETE")[0] == 409
+    status, immediate = rotate(3, 0)
+    assert status == 200 and immediate["previous_secret_expires_at"] is None
+    assert client_error(secret3) == "invalid_client" and client_error(immediate["client_secret"]) == "invalid_grant"
+    status, last_rotation = rotate(4, 600)
+    assert status == 200
+    assert sql(f"SELECT details->>'grace_seconds' FROM audit_events WHERE resource_id='{recreated['id']}' "
+               "AND action='application.secret_rotated' ORDER BY recorded_at, id;").stdout.split() == \
+        ["3600", "3600", "0", "600"]
+    assert sql(f"SELECT count(*) FROM audit_events WHERE resource_id='{recreated['id']}' "
+               "AND action='application.rotated_secret_invalidated';").stdout.strip() == "1"
+    assert call(dev, owner_session, {"action": "delete", "expected_revision": 5,
                                      "confirm_client_id": recreated["client_id"]},
                 path=f"applications/{recreated['id']}/lifecycle")[0] == 204
+    assert sql(f"SELECT rotated_secret_hash IS NULL AND rotated_secret_expires_at IS NULL FROM oauth_clients "
+               f"WHERE id='{recreated['id']}';").stdout.strip() == "t"
+    print("PASS: secret rotation grace period, single previous secret, expiry, early invalidation, bounds and delete cleanup")
     assert sql(f"SELECT count(*) FROM audit_events WHERE tenant_id='{a}' AND actor_id='{owner}' "
                f"AND resource_id='{app['id']}' AND action IN "
                "('application.scopes_updated','application.disabled','application.deleted');").stdout.strip() == "3"

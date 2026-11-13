@@ -1446,11 +1446,19 @@ pub(crate) async fn edit_application(
 pub(crate) struct RotateApplicationSecret {
     expected_revision: i32,
     confirmed: bool,
+    /// Seconds the previous secret keeps working. 0 (the default) retires it immediately.
+    #[serde(default)]
+    grace_seconds: u32,
 }
+
+/// Upper bound for how long a rotated secret may stay valid (7 days).
+const MAX_SECRET_GRACE_SECONDS: u32 = 604_800;
 
 #[derive(Serialize)]
 pub(crate) struct RotatedApplicationSecret {
     client_secret: String,
+    /// RFC 3339 time at which the previous secret stops working, when a grace period applies.
+    previous_secret_expires_at: Option<String>,
 }
 
 pub(crate) async fn rotate_application_secret(
@@ -1466,6 +1474,9 @@ pub(crate) async fn rotate_application_secret(
             "explicit rotation confirmation and a valid revision are required",
         ));
     }
+    if req.grace_seconds > MAX_SECRET_GRACE_SECONDS {
+        return Err(invalid("grace_seconds must be between 0 and 604800"));
+    }
     let (client_secret, hash) = tokio::task::spawn_blocking(application_secret)
         .await
         .map_err(|_| {
@@ -1475,17 +1486,75 @@ pub(crate) async fn rotate_application_secret(
             )
         })??;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let revision: i32 = sqlx::query_scalar(
-        "UPDATE oauth_clients c SET secret_hash=$5, buyer_revision=c.buyer_revision+1 FROM realms r
+    // Only a secret client rotates; the right-hand side reads the pre-update secret_hash, so the
+    // current secret becomes the rotated one and any older rotated secret is dropped.
+    let row = sqlx::query(
+        "UPDATE oauth_clients c SET secret_hash=$5, buyer_revision=c.buyer_revision+1,
+            rotated_secret_hash=CASE WHEN $6>0 THEN c.secret_hash END,
+            rotated_secret_expires_at=CASE WHEN $6>0 THEN now()+make_interval(secs=>$6) END
+         FROM realms r
          WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
-           AND r.enabled AND c.enabled AND c.client_type='confidential' AND c.buyer_revision=$4
-         RETURNING c.buyer_revision",
+           AND r.enabled AND c.enabled AND c.client_type='confidential' AND c.secret_hash IS NOT NULL
+           AND c.buyer_revision=$4
+         RETURNING c.buyer_revision, c.rotated_secret_expires_at",
     )
     .bind(application)
     .bind(realm)
     .bind(c.tenant)
     .bind(req.expected_revision)
     .bind(hash)
+    .bind(f64::from(req.grace_seconds))
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(application_conflict)?;
+    let revision: i32 = row.try_get("buyer_revision").map_err(db_error)?;
+    let previous_expires: Option<chrono::DateTime<chrono::Utc>> =
+        row.try_get("rotated_secret_expires_at").map_err(db_error)?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "application.secret_rotated",
+        application,
+        serde_json::json!({"realm_id": realm, "revision": revision, "grace_seconds": req.grace_seconds}),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(RotatedApplicationSecret {
+        client_secret,
+        previous_secret_expires_at: previous_expires.map(|t| t.to_rfc3339()),
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InvalidateRotatedSecret {
+    expected_revision: i32,
+}
+
+/// Ends a rotation grace period early: the previous secret stops working now.
+pub(crate) async fn invalidate_rotated_application_secret(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, application)): Path<(Uuid, Uuid)>,
+    Json(req): Json<InvalidateRotatedSecret>,
+) -> Result<StatusCode, ApiError> {
+    let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let revision: i32 = sqlx::query_scalar(
+        "UPDATE oauth_clients c SET rotated_secret_hash=NULL, rotated_secret_expires_at=NULL,
+            buyer_revision=c.buyer_revision+1
+         FROM realms r
+         WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
+           AND r.enabled AND c.buyer_revision=$4 AND c.rotated_secret_hash IS NOT NULL
+         RETURNING c.buyer_revision",
+    )
+    .bind(application)
+    .bind(realm)
+    .bind(c.tenant)
+    .bind(req.expected_revision)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?
@@ -1494,13 +1563,13 @@ pub(crate) async fn rotate_application_secret(
         &mut tx,
         c.tenant,
         c.user,
-        "application.secret_rotated",
+        "application.rotated_secret_invalidated",
         application,
         serde_json::json!({"realm_id": realm, "revision": revision}),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
-    Ok(Json(RotatedApplicationSecret { client_secret }))
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -1534,7 +1603,9 @@ pub(crate) async fn application_lifecycle(
     let revision: i32 = sqlx::query_scalar(
         "UPDATE oauth_clients c SET enabled=false, buyer_revision=c.buyer_revision+1,
             buyer_deleted_at=CASE WHEN $6 THEN now() ELSE NULL END,
-            secret_hash=CASE WHEN $6 THEN NULL ELSE c.secret_hash END
+            secret_hash=CASE WHEN $6 THEN NULL ELSE c.secret_hash END,
+            rotated_secret_hash=CASE WHEN $6 THEN NULL ELSE c.rotated_secret_hash END,
+            rotated_secret_expires_at=CASE WHEN $6 THEN NULL ELSE c.rotated_secret_expires_at END
          FROM realms r
          WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
            AND r.enabled AND c.buyer_revision=$4 AND c.client_id=$5

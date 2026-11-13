@@ -238,9 +238,11 @@
       "keycloak": "Client Secret Rotation",
       "kc_key": "CLIENT_SECRET_ROTATION",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "A confidential client secret is returned once at registration. There is no scheduled secret rotation."
+      "status": "local",
+      "evidence": [
+        "evidence/GAP-SECRET-ROTATION/secret-rotation.json"
+      ],
+      "difference": "An owner rotates a client secret from the buyer API and may keep the previous secret valid for up to 7 days, or end that window early. Only one previous secret is kept. There are no Keycloak client policies, executors, or scheduled automatic rotation."
     },
     {
       "id": "feature.STEP_UP_AUTHENTICATION",

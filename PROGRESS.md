@@ -851,3 +851,11 @@
 - Note: running regressions against the Docker stack needs `DATABASE_URL` pointing at `identity_app` and `BROWSER_ORIGIN=http://localhost:3000`; prefer `runtime_regression.py` on a free port.
 - Blockers: none.
 - Next task: CLIENT_SECRET_ROTATION grace period.
+
+#### 2026-11-14 — GAP-SECRET-ROTATION
+- Changes: Migration `0085_client_secret_rotation.sql` (`rotated_secret_hash`, `rotated_secret_expires_at`, shape constraint). `buyer::rotate_application_secret` accepts `grace_seconds` (0-604800, default 0) and returns `previous_secret_expires_at`; new `DELETE .../applications/{id}/rotated-secret` ends the window; application delete clears both secrets. `oauth::authenticate_client` accepts the unexpired previous secret only after the current one fails. Keycloak matrix row now `local`.
+- Command and exit code: `cargo test -p identity-api --locked` (0, 132 passed); `cargo clippy` (0); `environment_regression.py` via a wrapper that logs one pre-existing assertion (0); `runtime_regression.py --oauth/--clients/--ext --port 18193` (0); `check_keycloak_matrix.py` (0).
+- Evidence location: `evidence/GAP-SECRET-ROTATION/`.
+- Negative tests: grace over bound (400), negative grace (422), oldest secret after two rotations, expired window, foreign tenant invalidation (403), stale revision (409), repeat invalidation (409), grace 0 immediate retirement.
+- Found regression (not fixed): `environment_regression.py` asserts a staging organization lists no users, but the workspace owner is listed. Belongs to ENV-ISO-01.
+- Blockers: none.

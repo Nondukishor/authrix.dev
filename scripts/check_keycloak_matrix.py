@@ -140,7 +140,7 @@ ROWS = [
     row(FEATURES[18], "local", "CIBA is poll-only. The user approves in this server's browser with password and TOTP. There is no ping or push backchannel.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[19], "local", "PAR stores the authorize request for a confidential client. Request-object JWTs and remote request URIs are rejected.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[20], "absent", ABSENT),
-    row(FEATURES[21], "absent", "A confidential client secret is returned once at registration. There is no scheduled secret rotation."),
+    row(FEATURES[21], "local", "An owner rotates a client secret from the buyer API and may keep the previous secret valid for up to 7 days, or end that window early. Only one previous secret is kept. There are no Keycloak client policies, executors, or scheduled automatic rotation.", ("evidence/GAP-SECRET-ROTATION/secret-rotation.json",)),
     row(FEATURES[22], "local", "Step-up raises ACR to loa:2 with an enrolled factor and, in the browser, retires that browser's lower-assurance session. Keycloak's step-up condition API is not implemented.", ("evidence/MFA-01/regressions.json",)),
     row(FEATURES[23], "absent", "Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."),
     row(FEATURES[24], "absent", ABSENT),

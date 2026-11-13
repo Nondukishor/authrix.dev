@@ -1670,6 +1670,10 @@ async fn main() {
             post(buyer::rotate_application_secret),
         )
         .route(
+            "/realms/{realm_id}/buyer-api/applications/{application_id}/rotated-secret",
+            axum::routing::delete(buyer::invalidate_rotated_application_secret),
+        )
+        .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/transfer",
             post(console_admin::transfer_membership),
         )

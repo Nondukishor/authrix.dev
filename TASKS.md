@@ -280,6 +280,11 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Done when: inline public JWK set registration; signed assertions accepted at token, PAR, device, CIBA, introspection, revocation and exchange; iss/sub/aud/exp/jti checks; single-use jti; no secret/assertion mixing; operator-only key rotation; positive and negative checks.
   - 2026-11-14: done. Migration 0084, `client_assertion.rs`, `docs/OAUTH-EXTENSIONS.md`; `scripts/private_key_jwt_regression.py` passes 44/44 (`evidence/GAP-PKJWT/private-key-jwt.json`). Remote `jwks_uri`, `client_secret_jwt` and mTLS are not implemented.
 
+- [x] **GAP-SECRET-ROTATION [P2]** Client secret rotation with a bounded grace period (Keycloak CLIENT_SECRET_ROTATION)
+  - Depends: GAP-PKJWT
+  - Done when: optional 0-604800 s grace keeps only the previous secret valid; early invalidation; delete clears both; isolation, stale revision and bounds negatives; audit.
+  - 2026-11-14: done. Migration 0085, `buyer.rs`, `oauth.rs`, `docs/OAUTH-EXTENSIONS.md`; `scripts/environment_regression.py` rotation block passes (`evidence/GAP-SECRET-ROTATION/secret-rotation.json`). The suite's ENV-ISO-01 staging-users assertion currently fails independently; see evidence.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

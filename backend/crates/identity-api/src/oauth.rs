@@ -1000,10 +1000,15 @@ pub(super) async fn authenticate_client(
     let jwks: Option<Value> = row.try_get("jwks").map_err(db_error)?;
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
         // A key-registered client has no secret, so this path always rejects it.
-        return verify_client(
-            row,
-            client_auth_secret(headers, client_id, auth.secret)?.as_deref(),
-        );
+        let secret = client_auth_secret(headers, client_id, auth.secret)?;
+        return match verify_client(row, secret.as_deref()) {
+            Err((StatusCode::UNAUTHORIZED, _))
+                if rotated_secret_matches(s, row, secret.as_deref()).await? =>
+            {
+                Ok(())
+            }
+            result => result,
+        };
     }
     if auth.secret.is_some() || headers.contains_key(AUTHORIZATION) {
         return Err(oauth_error("invalid_request"));
@@ -1036,19 +1041,45 @@ pub(super) fn verify_client(
     let Some(secret) = secret.filter(|v| v.len() >= 32 && v.len() <= 4096) else {
         return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
     };
-    let parsed = PasswordHash::new(&saved).map_err(|_| {
+    if !secret_matches(&saved, secret)? {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    }
+    Ok(())
+}
+fn secret_matches(saved: &str, secret: &str) -> Result<bool, ApiError> {
+    let parsed = PasswordHash::new(saved).map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "client secret error".into(),
         )
     })?;
-    if Argon2::default()
+    Ok(Argon2::default()
         .verify_password(secret.as_bytes(), &parsed)
-        .is_err()
-    {
-        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+        .is_ok())
+}
+/// During a rotation grace period the previous secret of a confidential client still works.
+async fn rotated_secret_matches(
+    s: &AppState,
+    row: &sqlx::postgres::PgRow,
+    secret: Option<&str>,
+) -> Result<bool, ApiError> {
+    let Some(secret) = secret.filter(|v| v.len() >= 32 && v.len() <= 4096) else {
+        return Ok(false);
+    };
+    let pk: Uuid = row.try_get("id").map_err(db_error)?;
+    let saved: Option<String> = sqlx::query_scalar(
+        "SELECT rotated_secret_hash FROM oauth_clients
+         WHERE id=$1 AND client_type='confidential' AND rotated_secret_expires_at>now()",
+    )
+    .bind(pk)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .flatten();
+    match saved {
+        Some(saved) => secret_matches(&saved, secret),
+        None => Ok(false),
     }
-    Ok(())
 }
 
 #[derive(Deserialize)]
