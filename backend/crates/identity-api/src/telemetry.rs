@@ -55,7 +55,8 @@ impl TraceContext {
             return None;
         }
 
-        let sampled = flags == "01" || (flags.len() == 2 && u8::from_str_radix(flags, 16).unwrap_or(0) & 1 == 1);
+        let sampled = flags == "01"
+            || (flags.len() == 2 && u8::from_str_radix(flags, 16).unwrap_or(0) & 1 == 1);
         let new_span_bytes = rand::random::<[u8; 8]>();
         let span_id = hex::encode(new_span_bytes);
 
@@ -329,7 +330,9 @@ pub static REGISTRY: LazyLock<MetricsRegistry> = LazyLock::new(MetricsRegistry::
 
 pub fn record_http(method: &str, route: &str, status: u16, duration_secs: f64) {
     let micros = (duration_secs * 1_000_000.0).min(u64::MAX as f64) as u64;
-    REGISTRY.http_duration_sum.fetch_add(micros, Ordering::Relaxed);
+    REGISTRY
+        .http_duration_sum
+        .fetch_add(micros, Ordering::Relaxed);
     REGISTRY.http_duration_count.fetch_add(1, Ordering::Relaxed);
 
     for (i, &le) in HISTOGRAM_BUCKETS.iter().enumerate() {
@@ -422,7 +425,9 @@ pub fn record_rate_limit(endpoint: &str) {
 
 pub fn record_db_query(operation: &str, duration_secs: f64, success: bool) {
     let micros = (duration_secs * 1_000_000.0).min(u64::MAX as f64) as u64;
-    REGISTRY.db_duration_sum.fetch_add(micros, Ordering::Relaxed);
+    REGISTRY
+        .db_duration_sum
+        .fetch_add(micros, Ordering::Relaxed);
     REGISTRY.db_duration_count.fetch_add(1, Ordering::Relaxed);
 
     if let Ok(mut map) = REGISTRY.db_queries.write() {
@@ -463,10 +468,22 @@ pub fn render_prometheus_metrics(
     // 1. Original process-local counters (preserves existing regression checks)
     out.push_str("# HELP identity_http_requests_total Completed HTTP requests by status class.\n");
     out.push_str("# TYPE identity_http_requests_total counter\n");
-    out.push_str(&format!("identity_http_requests_total{{class=\"success\"}} {}\n", success));
-    out.push_str(&format!("identity_http_requests_total{{class=\"denied\"}} {}\n", denied));
-    out.push_str(&format!("identity_http_requests_total{{class=\"failed\"}} {}\n", failed));
-    out.push_str(&format!("identity_http_requests_total{{class=\"other\"}} {}\n", other));
+    out.push_str(&format!(
+        "identity_http_requests_total{{class=\"success\"}} {}\n",
+        success
+    ));
+    out.push_str(&format!(
+        "identity_http_requests_total{{class=\"denied\"}} {}\n",
+        denied
+    ));
+    out.push_str(&format!(
+        "identity_http_requests_total{{class=\"failed\"}} {}\n",
+        failed
+    ));
+    out.push_str(&format!(
+        "identity_http_requests_total{{class=\"other\"}} {}\n",
+        other
+    ));
 
     out.push_str("# HELP identity_http_duration_seconds_sum Total completed request duration.\n");
     out.push_str("# TYPE identity_http_duration_seconds_sum counter\n");
@@ -497,10 +514,16 @@ pub fn render_prometheus_metrics(
     let mut cum: u64 = 0;
     for (i, &le) in HISTOGRAM_BUCKETS.iter().enumerate() {
         cum += REGISTRY.http_buckets[i].load(Ordering::Relaxed);
-        out.push_str(&format!("identity_http_duration_seconds_bucket{{le=\"{:.3}\"}} {}\n", le, cum));
+        out.push_str(&format!(
+            "identity_http_duration_seconds_bucket{{le=\"{:.3}\"}} {}\n",
+            le, cum
+        ));
     }
     cum += REGISTRY.http_buckets[11].load(Ordering::Relaxed);
-    out.push_str(&format!("identity_http_duration_seconds_bucket{{le=\"+Inf\"}} {}\n", cum));
+    out.push_str(&format!(
+        "identity_http_duration_seconds_bucket{{le=\"+Inf\"}} {}\n",
+        cum
+    ));
     out.push_str(&format!(
         "identity_http_duration_seconds_sum {:.6}\n",
         REGISTRY.http_duration_sum.load(Ordering::Relaxed) as f64 / 1_000_000.0
@@ -511,7 +534,9 @@ pub fn render_prometheus_metrics(
     ));
 
     // 4. Authentication Metrics
-    out.push_str("# HELP identity_auth_requests_total Authentication requests by flow and status.\n");
+    out.push_str(
+        "# HELP identity_auth_requests_total Authentication requests by flow and status.\n",
+    );
     out.push_str("# TYPE identity_auth_requests_total counter\n");
     if let Ok(map) = REGISTRY.auth_requests.read() {
         for ((flow, status), count) in map.iter() {
@@ -528,12 +553,15 @@ pub fn render_prometheus_metrics(
         for (flow, sum_micros) in map.iter() {
             out.push_str(&format!(
                 "identity_auth_duration_seconds_sum{{flow=\"{}\"}} {:.6}\n",
-                flow, *sum_micros as f64 / 1_000_000.0
+                flow,
+                *sum_micros as f64 / 1_000_000.0
             ));
         }
     }
 
-    out.push_str("# HELP identity_mfa_attempts_total MFA verification attempts by method and status.\n");
+    out.push_str(
+        "# HELP identity_mfa_attempts_total MFA verification attempts by method and status.\n",
+    );
     out.push_str("# TYPE identity_mfa_attempts_total counter\n");
     if let Ok(map) = REGISTRY.mfa_attempts.read() {
         for ((method, status), count) in map.iter() {
@@ -567,7 +595,9 @@ pub fn render_prometheus_metrics(
         }
     }
 
-    out.push_str("# HELP identity_pkce_failures_total Total PKCE code challenge verification failures.\n");
+    out.push_str(
+        "# HELP identity_pkce_failures_total Total PKCE code challenge verification failures.\n",
+    );
     out.push_str("# TYPE identity_pkce_failures_total counter\n");
     out.push_str(&format!(
         "identity_pkce_failures_total {}\n",
@@ -579,7 +609,10 @@ pub fn render_prometheus_metrics(
     out.push_str("# TYPE identity_tokens_issued_total counter\n");
     if let Ok(map) = REGISTRY.tokens_issued.read() {
         for (tt, count) in map.iter() {
-            out.push_str(&format!("identity_tokens_issued_total{{token_type=\"{}\"}} {}\n", tt, count));
+            out.push_str(&format!(
+                "identity_tokens_issued_total{{token_type=\"{}\"}} {}\n",
+                tt, count
+            ));
         }
     }
 
@@ -587,7 +620,10 @@ pub fn render_prometheus_metrics(
     out.push_str("# TYPE identity_tokens_refreshed_total counter\n");
     if let Ok(map) = REGISTRY.tokens_refreshed.read() {
         for (status, count) in map.iter() {
-            out.push_str(&format!("identity_tokens_refreshed_total{{status=\"{}\"}} {}\n", status, count));
+            out.push_str(&format!(
+                "identity_tokens_refreshed_total{{status=\"{}\"}} {}\n",
+                status, count
+            ));
         }
     }
 
@@ -595,7 +631,10 @@ pub fn render_prometheus_metrics(
     out.push_str("# TYPE identity_tokens_validated_total counter\n");
     if let Ok(map) = REGISTRY.tokens_validated.read() {
         for (status, count) in map.iter() {
-            out.push_str(&format!("identity_tokens_validated_total{{status=\"{}\"}} {}\n", status, count));
+            out.push_str(&format!(
+                "identity_tokens_validated_total{{status=\"{}\"}} {}\n",
+                status, count
+            ));
         }
     }
 
@@ -611,7 +650,10 @@ pub fn render_prometheus_metrics(
     out.push_str("# TYPE identity_session_events_total counter\n");
     if let Ok(map) = REGISTRY.session_events.read() {
         for (event, count) in map.iter() {
-            out.push_str(&format!("identity_session_events_total{{event=\"{}\"}} {}\n", event, count));
+            out.push_str(&format!(
+                "identity_session_events_total{{event=\"{}\"}} {}\n",
+                event, count
+            ));
         }
     }
 
@@ -656,12 +698,17 @@ pub fn render_prometheus_metrics(
     out.push_str("# TYPE identity_db_errors_total counter\n");
     if let Ok(map) = REGISTRY.db_errors.read() {
         for (op, count) in map.iter() {
-            out.push_str(&format!("identity_db_errors_total{{operation=\"{}\"}} {}\n", op, count));
+            out.push_str(&format!(
+                "identity_db_errors_total{{operation=\"{}\"}} {}\n",
+                op, count
+            ));
         }
     }
 
     // 10. Background Jobs
-    out.push_str("# HELP identity_background_jobs_total Background jobs executed by job name and status.\n");
+    out.push_str(
+        "# HELP identity_background_jobs_total Background jobs executed by job name and status.\n",
+    );
     out.push_str("# TYPE identity_background_jobs_total counter\n");
     if let Ok(map) = REGISTRY.background_jobs.read() {
         for ((job, status), count) in map.iter() {
@@ -744,9 +791,11 @@ fn sanitize_field(key: &str, value: serde_json::Value) -> serde_json::Value {
                 }
                 serde_json::Value::Object(out)
             }
-            serde_json::Value::Array(arr) => {
-                serde_json::Value::Array(arr.into_iter().map(|item| sanitize_field(key, item)).collect())
-            }
+            serde_json::Value::Array(arr) => serde_json::Value::Array(
+                arr.into_iter()
+                    .map(|item| sanitize_field(key, item))
+                    .collect(),
+            ),
             other => other,
         }
     }

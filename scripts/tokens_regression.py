@@ -93,7 +93,7 @@ def main():
     password = secrets.token_urlsafe(32)
     expect(call('POST', '/v1/credentials/password', {'tenant_id': tenant, 'user_id': user, 'password': password}, admin), 204, 'password fixture')
     login = expect(call('POST', '/v1/login', {'tenant_id': tenant, 'username': 'synthetic-user', 'password': password}), 200, 'login')[1]
-    browser = {'Cookie': 'identity_session=' + login['access_token'], 'Origin': 'http://localhost:8080'}
+    browser = {'Cookie': 'identity_session=' + login['access_token'], 'Origin': os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')}
     prefix = f'/realms/{realm}/protocol/openid-connect/'
     issuer = os.environ['OIDC_ISSUER_BASE'] + '/realms/' + realm
     redirect = 'https://client.example/callback'

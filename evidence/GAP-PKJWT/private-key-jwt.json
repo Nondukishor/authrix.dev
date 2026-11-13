@@ -1,0 +1,273 @@
+{
+  "task": "GAP-PKJWT",
+  "command": "python3 scripts/private_key_jwt_regression.py",
+  "api": "http://127.0.0.1:8080",
+  "environment": "disposable docker compose stack; per-run openssl P-256 keys",
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "discovery",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "reject jwks on public client",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject private key material",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject symmetric key",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject weak RSA key",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject registration without admin",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "register private_key_jwt client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "client_credentials with assertion aud=issuer",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "client_credentials with assertion aud=token_endpoint",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "first use",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "replayed jti rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject wrong audience",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject iss/sub mismatch",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject iss is another client",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject expired",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject lifetime over 300 s",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject missing jti",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject not yet valid",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject unregistered key",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject unregistered key with registered kid",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject alg none",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject garbage",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject unknown assertion type",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject assertion plus client_secret",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject assertion plus Basic",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject secret for key client",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject no credentials for key client",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "register secret client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "reject assertion for secret client",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "create second realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "reject assertion at another realm",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "introspect with assertion",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "revoke with assertion",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "introspect after revoke",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "PAR with assertion",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "rotate without admin",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "rotate rejects private key",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "rotate refuses secret client",
+      "expected": 404,
+      "received": 404,
+      "pass": true
+    },
+    {
+      "check": "rotate to new key",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "old key rejected after rotation",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "new key accepted after rotation",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "DB rejects secret plus jwks",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    }
+  ],
+  "passed": true
+}

@@ -355,7 +355,10 @@ pub(crate) async fn send_pending_email_verification(
     let Some(token) = issue_token(s, "verify_pending", owner, email, return_to, 60.0).await? else {
         return Ok(());
     };
-    if crate::email::require_tenant_delivery(s, owner.0).await.is_err() {
+    if crate::email::require_tenant_delivery(s, owner.0)
+        .await
+        .is_err()
+    {
         return Ok(());
     }
     if let Ok(base) = crate::federation_oidc::browser_base() {
@@ -372,7 +375,8 @@ pub(crate) async fn send_pending_email_verification(
             ]),
         )
         .await
-            && let Ok(prepared) = crate::email::prepare_tenant_email(s, owner.0, email, rendered).await
+            && let Ok(prepared) =
+                crate::email::prepare_tenant_email(s, owner.0, email, rendered).await
         {
             let _ = prepared.send().await;
         }

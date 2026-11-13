@@ -615,6 +615,18 @@
       "difference": "Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not."
     },
     {
+      "id": "core.client-auth",
+      "area": "product",
+      "keycloak": "Client authentication",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/GAP-PKJWT/private-key-jwt.json"
+      ],
+      "difference": "Clients authenticate with a secret (Basic or post) or private_key_jwt against an inline JWK set of RS256, PS256 or ES256 keys. Each assertion jti is single-use. Remote jwks_uri, client_secret_jwt, X.509 mTLS, and Keycloak's federated client assertions are not implemented."
+    },
+    {
       "id": "core.oidc-provider",
       "area": "product",
       "keycloak": "OIDC provider",

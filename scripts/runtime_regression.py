@@ -146,7 +146,7 @@ def main():
                     r=subprocess.run(PREFIX+['-d',db],input=source,capture_output=True,text=True,cwd=ROOT)
                     assert r.returncode==0, 'legacy fixture insertion failed'
                 if args.oidc and iteration == 1:
-                    with urllib.request.urlopen(f'http://127.0.0.1:8080/realms/{legacy_realm}/protocol/openid-connect/certs') as response:
+                    with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/realms/{legacy_realm}/protocol/openid-connect/certs') as response:
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))

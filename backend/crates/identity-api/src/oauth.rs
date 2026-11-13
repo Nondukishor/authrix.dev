@@ -233,13 +233,24 @@ pub(super) async fn pushed_authorization(
         return Err(oauth_error("invalid_request"));
     }
     let secret = p.remove("client_secret");
+    let assertion_type = p.remove("client_assertion_type");
+    let assertion = p.remove("client_assertion");
     let q = decode_authorize(&p)?;
-    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.redirect_uris FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,c.redirect_uris FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
         .bind(realm).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
-    verify_client(
+    authenticate_client(
+        &s,
+        realm,
         &row,
-        client_auth_secret(&headers, &q.client_id, secret.as_deref())?.as_deref(),
-    )?;
+        &headers,
+        &q.client_id,
+        ClientAuth {
+            secret: secret.as_deref(),
+            assertion_type: assertion_type.as_deref(),
+            assertion: assertion.as_deref(),
+        },
+    )
+    .await?;
     if !redirect_allowed(
         &row.try_get("redirect_uris").map_err(db_error)?,
         &q.redirect_uri,
@@ -398,6 +409,8 @@ pub(super) struct TokenRequest {
     grant_type: String,
     pub client_id: String,
     pub client_secret: Option<String>,
+    pub client_assertion_type: Option<String>,
+    pub client_assertion: Option<String>,
     code: Option<String>,
     redirect_uri: Option<String>,
     code_verifier: Option<String>,
@@ -557,7 +570,11 @@ pub(super) async fn token(
             realm_id,
             &headers,
             &q.client_id,
-            q.client_secret.as_deref(),
+            ClientAuth {
+                secret: q.client_secret.as_deref(),
+                assertion_type: q.client_assertion_type.as_deref(),
+                assertion: q.client_assertion.as_deref(),
+            },
             if q.grant_type == "urn:openid:params:grant-type:ciba" {
                 q.auth_req_id.as_deref()
             } else {
@@ -567,21 +584,36 @@ pub(super) async fn token(
         )
         .await;
     }
-    let client=sqlx::query("SELECT c.id,r.tenant_id,c.client_type,c.secret_hash,c.third_party,c.client_credentials_enabled,c.refresh_token_leeway_seconds,c.access_token_lifetime_seconds FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let client=sqlx::query("SELECT c.id,r.tenant_id,c.client_type,c.secret_hash,c.jwks,c.third_party,c.client_credentials_enabled,c.refresh_token_leeway_seconds,c.access_token_lifetime_seconds FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
   .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
-    verify_client(
+    authenticate_client(
+        &s,
+        realm_id,
         &client,
-        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
-    )?;
+        &headers,
+        &q.client_id,
+        ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await?;
     let proof = dpop::check(&s, realm_id, &headers, "POST", "token", None).await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let client_pk: Uuid = client.try_get("id").map_err(db_error)?;
     let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;
     let client_type: String = client.try_get("client_type").map_err(db_error)?;
-    let cc_enabled: bool = client.try_get("client_credentials_enabled").map_err(db_error)?;
-    let leeway_seconds: i32 = client.try_get("refresh_token_leeway_seconds").map_err(db_error)?;
+    let cc_enabled: bool = client
+        .try_get("client_credentials_enabled")
+        .map_err(db_error)?;
+    let leeway_seconds: i32 = client
+        .try_get("refresh_token_leeway_seconds")
+        .map_err(db_error)?;
     let cc_third_party: bool = client.try_get("third_party").map_err(db_error)?;
-    let cc_access_override: Option<i32> = client.try_get("access_token_lifetime_seconds").map_err(db_error)?;
+    let cc_access_override: Option<i32> = client
+        .try_get("access_token_lifetime_seconds")
+        .map_err(db_error)?;
     let response = match q.grant_type.as_str() {
         "authorization_code" => {
             let code = q
@@ -725,8 +757,9 @@ pub(super) async fn token(
                 row.try_get("consumed_at").map_err(db_error)?;
             let revoked: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
                 row.try_get("revoked_at").map_err(db_error)?;
-            let absolute_expires_at: Option<sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>> =
-                row.try_get("absolute_expires_at").map_err(db_error)?;
+            let absolute_expires_at: Option<
+                sqlx::types::chrono::DateTime<sqlx::types::chrono::Utc>,
+            > = row.try_get("absolute_expires_at").map_err(db_error)?;
             if let Some(consumed_at) = consumed {
                 let within_leeway = leeway_seconds > 0
                     && consumed_at + chrono::Duration::seconds(i64::from(leeway_seconds))
@@ -802,7 +835,10 @@ pub(super) async fn token(
             if scopes.contains(&"openid")
                 || scopes.iter().any(|s| {
                     s.is_empty()
-                        || !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.' | b'/'))
+                        || !s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric()
+                                || matches!(b, b'_' | b'-' | b':' | b'.' | b'/')
+                        })
                 })
             {
                 return Err(oauth_error("invalid_scope"));
@@ -865,6 +901,8 @@ pub(super) async fn token(
 pub(super) struct RevokeRequest {
     client_id: String,
     client_secret: Option<String>,
+    client_assertion_type: Option<String>,
+    client_assertion: Option<String>,
     token: String,
 }
 pub(super) async fn revoke(
@@ -873,12 +911,21 @@ pub(super) async fn revoke(
     headers: HeaderMap,
     Form(q): Form<RevokeRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
   .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
-    verify_client(
+    authenticate_client(
+        &s,
+        realm_id,
         &client,
-        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
-    )?;
+        &headers,
+        &q.client_id,
+        ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await?;
     let pk: Uuid = client.try_get("id").map_err(db_error)?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let row=sqlx::query("SELECT family_id,kind FROM oauth_tokens WHERE token_hash=$1 AND client_pk=$2 AND realm_id=$3 FOR UPDATE")
@@ -933,6 +980,44 @@ pub(super) fn client_auth_secret(
     }
     Ok(body_secret.map(str::to_string))
 }
+/// Credentials a client presented in the request body; `Authorization` is read separately.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ClientAuth<'a> {
+    pub secret: Option<&'a str>,
+    pub assertion_type: Option<&'a str>,
+    pub assertion: Option<&'a str>,
+}
+/// Authenticates a client by exactly one method: none (public), client secret (Basic or post),
+/// or `private_key_jwt`. `row` must carry `id`, `client_type`, `secret_hash` and `jwks`.
+pub(super) async fn authenticate_client(
+    s: &AppState,
+    realm: Uuid,
+    row: &sqlx::postgres::PgRow,
+    headers: &HeaderMap,
+    client_id: &str,
+    auth: ClientAuth<'_>,
+) -> Result<(), ApiError> {
+    let jwks: Option<Value> = row.try_get("jwks").map_err(db_error)?;
+    if auth.assertion_type.is_none() && auth.assertion.is_none() {
+        // A key-registered client has no secret, so this path always rejects it.
+        return verify_client(
+            row,
+            client_auth_secret(headers, client_id, auth.secret)?.as_deref(),
+        );
+    }
+    if auth.secret.is_some() || headers.contains_key(AUTHORIZATION) {
+        return Err(oauth_error("invalid_request"));
+    }
+    let invalid_client = || (StatusCode::UNAUTHORIZED, "invalid_client".into());
+    if auth.assertion_type != Some(client_assertion::ASSERTION_TYPE) {
+        return Err(invalid_client());
+    }
+    let (Some(assertion), Some(jwks)) = (auth.assertion, jwks) else {
+        return Err(invalid_client());
+    };
+    let pk: Uuid = row.try_get("id").map_err(db_error)?;
+    client_assertion::verify(s, realm, pk, client_id, &jwks, assertion).await
+}
 pub(super) fn verify_client(
     row: &sqlx::postgres::PgRow,
     secret: Option<&str>,
@@ -971,6 +1056,8 @@ pub(super) struct IntrospectRequest {
     token: String,
     client_id: String,
     client_secret: Option<String>,
+    client_assertion_type: Option<String>,
+    client_assertion: Option<String>,
     token_type_hint: Option<String>,
 }
 pub(super) async fn introspect(
@@ -979,17 +1066,26 @@ pub(super) async fn introspect(
     headers: HeaderMap,
     Form(q): Form<IntrospectRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
   .bind(realm_id).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
     // Introspection requires a confidential caller even if public clients can use the token endpoint.
     let kind: String = client.try_get("client_type").map_err(db_error)?;
     if kind != "confidential" {
         return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
     }
-    verify_client(
+    authenticate_client(
+        &s,
+        realm_id,
         &client,
-        client_auth_secret(&headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
-    )?;
+        &headers,
+        &q.client_id,
+        ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await?;
     if q.token.len() > 4096 {
         return Ok(Json(serde_json::json!({"active":false})));
     }
@@ -1011,7 +1107,9 @@ pub(super) async fn introspect(
         let user: Option<Uuid> = row.try_get("user_id").map_err(db_error)?;
         let scope: String = row.try_get("scope").map_err(db_error)?;
         let jkt: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
-        let sub = user.map(|u| u.to_string()).unwrap_or_else(|| q.client_id.clone());
+        let sub = user
+            .map(|u| u.to_string())
+            .unwrap_or_else(|| q.client_id.clone());
         let mut body = serde_json::json!({"active":true,"client_id":q.client_id,"sub":sub,"scope":scope,"token_type":"Bearer","iat":created.timestamp(),"exp":expires.timestamp(),"iss":s.oidc.issuer(realm_id),"token_kind":kind});
         if let Some(jkt) = jkt {
             body["cnf"] = serde_json::json!({"jkt":jkt});

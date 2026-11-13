@@ -47,12 +47,21 @@ pub(super) async fn token(
     {
         return Err(error("invalid_request"));
     }
-    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash,r.tenant_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND c.client_type='confidential'")
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,r.tenant_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND c.client_type='confidential'")
         .bind(realm).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(error("invalid_client"))?;
-    oauth::verify_client(
+    oauth::authenticate_client(
+        s,
+        realm,
         &client,
-        oauth::client_auth_secret(headers, &q.client_id, q.client_secret.as_deref())?.as_deref(),
-    )?;
+        headers,
+        &q.client_id,
+        oauth::ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await?;
     let proof = dpop::check(s, realm, headers, "POST", "token", None).await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let source: Uuid = client.try_get("id").map_err(db_error)?;

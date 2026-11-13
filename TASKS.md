@@ -275,6 +275,11 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Done when: Per-client idle and absolute RT expiry enforced server-side; bounded rotation overlap window still triggers family revocation on reuse outside the window; per-client ID token lifetime; admin API validation and audit; expiry and replay negative tests.
   - 2026-11-14: Implemented migration `0080_oauth_client_lifetimes_and_cc.sql`, per-client lifetimes & rotation leeway in `oauth.rs`, `oidc.rs`, `buyer.rs`, and `main.rs`, plus `client_credentials` grant. Verified via Docker Compose build and `scripts/keycloak_gaps_regression.py`; evidence in `evidence/GAP-RT-LIFETIME/verification.json`.
 
+- [x] **GAP-PKJWT [P1]** `private_key_jwt` client authentication (RFC 7523 / OIDC Core 9)
+  - Depends: OAUTH-01, EXT-01
+  - Done when: inline public JWK set registration; signed assertions accepted at token, PAR, device, CIBA, introspection, revocation and exchange; iss/sub/aud/exp/jti checks; single-use jti; no secret/assertion mixing; operator-only key rotation; positive and negative checks.
+  - 2026-11-14: done. Migration 0084, `client_assertion.rs`, `docs/OAUTH-EXTENSIONS.md`; `scripts/private_key_jwt_regression.py` passes 44/44 (`evidence/GAP-PKJWT/private-key-jwt.json`). Remote `jwks_uri`, `client_secret_jwt` and mTLS are not implemented.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

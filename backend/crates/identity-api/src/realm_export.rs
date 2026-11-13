@@ -85,13 +85,17 @@ pub(crate) struct RealmImportResult {
     generated_client_secrets: Vec<GeneratedClientSecret>,
 }
 
-async fn export_realm_bundle(pool: &PgPool, realm: Uuid) -> Result<(Uuid, RealmExportBundle), ApiError> {
-    let realm_row = sqlx::query("SELECT tenant_id, name, environment FROM realms WHERE id=$1 AND enabled")
-        .bind(realm)
-        .fetch_optional(pool)
-        .await
-        .map_err(db_error)?
-        .ok_or((StatusCode::NOT_FOUND, "realm not found".into()))?;
+async fn export_realm_bundle(
+    pool: &PgPool,
+    realm: Uuid,
+) -> Result<(Uuid, RealmExportBundle), ApiError> {
+    let realm_row =
+        sqlx::query("SELECT tenant_id, name, environment FROM realms WHERE id=$1 AND enabled")
+            .bind(realm)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)?
+            .ok_or((StatusCode::NOT_FOUND, "realm not found".into()))?;
     let tenant: Uuid = realm_row.try_get("tenant_id").map_err(db_error)?;
     let realm_name: String = realm_row.try_get("name").map_err(db_error)?;
     let environment: String = realm_row.try_get("environment").map_err(db_error)?;
@@ -243,7 +247,9 @@ async fn import_realm_bundle(
         return Err(invalid("unsupported realm export schema_version"));
     }
     if bundle.roles.len() > 100 || bundle.client_scopes.len() > 100 || bundle.clients.len() > 100 {
-        return Err(invalid("realm import exceeds maximum collection size (100)"));
+        return Err(invalid(
+            "realm import exceeds maximum collection size (100)",
+        ));
     }
     let mut tx = pool.begin().await.map_err(db_error)?;
     let tenant: Uuid = sqlx::query_scalar("SELECT tenant_id FROM realms WHERE id=$1 AND enabled")
@@ -357,24 +363,26 @@ async fn import_realm_bundle(
             })
             || (client.redirect_uris.is_empty() && !client.client_credentials_enabled)
         {
-            return Err(invalid("invalid redirect_uris in import (HTTPS exact URIs required)"));
+            return Err(invalid(
+                "invalid redirect_uris in import (HTTPS exact URIs required)",
+            ));
         }
         if (client.ciba_enabled || client.client_credentials_enabled)
             && client.client_type != "confidential"
         {
-            return Err(invalid("CIBA and client_credentials require a confidential client"));
+            return Err(invalid(
+                "CIBA and client_credentials require a confidential client",
+            ));
         }
-        let bcl_uri = backchannel_logout::validate_optional_uri(
-            client.backchannel_logout_uri.as_deref(),
-        )?;
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM oauth_clients WHERE realm_id=$1 AND client_id=$2",
-        )
-        .bind(realm)
-        .bind(cid)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let bcl_uri =
+            backchannel_logout::validate_optional_uri(client.backchannel_logout_uri.as_deref())?;
+        let existing: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND client_id=$2")
+                .bind(realm)
+                .bind(cid)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
         if existing.is_none() {
             let (secret, secret_hash) = if client.client_type == "confidential" {
                 let s = format!(
@@ -496,7 +504,9 @@ pub(crate) async fn operator_import(
     Path(realm): Path<Uuid>,
     Json(bundle): Json<RealmExportBundle>,
 ) -> Result<Json<RealmImportResult>, ApiError> {
-    Ok(Json(import_realm_bundle(&s.pool, realm, None, bundle).await?))
+    Ok(Json(
+        import_realm_bundle(&s.pool, realm, None, bundle).await?,
+    ))
 }
 
 pub(crate) async fn buyer_export(

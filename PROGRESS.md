@@ -841,3 +841,13 @@
 - Negative tests: bad primary color hex (400), bad background color hex (400), custom CSS injection attacks (`<script>`, `@import`, `javascript:`, `expression(`, `-moz-binding`, `behavior:`) (400), oversized custom CSS > 8 KiB (400), non-PNG logo (400), non-PNG/non-ICO favicon (400), oversized dimensions > 512x512 favicon (400), unauthenticated access (401), viewer lacking `admin:branding:manage` (403), cross-tenant access denial (403), and public asset 404 after unlinking/deletion.
 - Blockers: none.
 - Next task: GAP-RT-LIFETIME.
+
+#### 2026-11-14 — GAP-PKJWT
+- Changes: Migration `0084_client_private_key_jwt.sql` (inline `jwks` on confidential clients, one auth method per client, `oauth_client_assertion_replays`). `client_assertion.rs` validates registered JWK sets and RS256/PS256/ES256 assertions; `oauth::authenticate_client` dispatches secret vs assertion for token, PAR, device, CIBA, introspection, revocation and exchange. Operator key rotation at `PUT /v1/realms/{realm}/clients/{client_id}/jwks`. Discovery advertises `private_key_jwt`. Docs in `docs/OAUTH-EXTENSIONS.md`; Keycloak matrix row "Client authentication" added.
+- Test harness fixes: `scripts/runtime_regression.py` legacy JWKS check and `scripts/tokens_regression.py` Origin were hardcoded to port 8080; both now follow the disposable test port.
+- Command and exit code: `cargo test -p identity-api --locked` (0, 132 passed); `cargo clippy -p identity-api --locked` (0); `scripts/private_key_jwt_regression.py` (0, 44/44); `scripts/runtime_regression.py --{ext,oauth,oidc,clients,tokens,session} --port 18193` (0 each); `scripts/check_keycloak_matrix.py` (0).
+- Evidence location: `evidence/GAP-PKJWT/`.
+- Negative tests: replayed jti, wrong audience, iss/sub mismatch, another client's iss, expired, lifetime over 300 s, missing jti, nbf in future, unregistered key/kid, alg none, garbage, unknown assertion type, assertion plus secret or Basic, secret for key client, assertion for secret client, cross-realm assertion, private/symmetric/weak keys, unauthenticated rotation, DB constraint on secret plus jwks.
+- Note: running regressions against the Docker stack needs `DATABASE_URL` pointing at `identity_app` and `BROWSER_ORIGIN=http://localhost:3000`; prefer `runtime_regression.py` on a free port.
+- Blockers: none.
+- Next task: CLIENT_SECRET_ROTATION grace period.

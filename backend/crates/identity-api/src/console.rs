@@ -280,12 +280,13 @@ pub(crate) async fn update_profile(
     }
     let first = flows::clean_name(p.first_name.as_deref())?;
     let last = flows::clean_name(p.last_name.as_deref())?;
-    let current = sqlx::query("SELECT email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
-        .bind(c.tenant)
-        .bind(c.user)
-        .fetch_one(&s.pool)
-        .await
-        .map_err(db_error)?;
+    let current =
+        sqlx::query("SELECT email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
+            .bind(c.tenant)
+            .bind(c.user)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?;
     let current_email: Option<String> = current.try_get("email").map_err(db_error)?;
     let current_verified: bool = current.try_get("email_verified").map_err(db_error)?;
     let email_changed = match (email, current_email.as_deref()) {
@@ -293,7 +294,10 @@ pub(crate) async fn update_profile(
         (Some(_), None) => true,
         _ => false,
     };
-    if email_changed && current_verified && let Some(next_email) = email {
+    if email_changed
+        && current_verified
+        && let Some(next_email) = email
+    {
         let taken: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id=$1 AND realm_id=$2 AND lower(email)=lower($3) AND id<>$4)",
         )
@@ -319,8 +323,13 @@ pub(crate) async fn update_profile(
         .await
         .map_err(db_error)?;
         let return_to = format!("/realms/{}/console/account", c.realm);
-        recovery::send_pending_email_verification(&s, (c.tenant, c.user, c.realm), next_email, &return_to)
-            .await?;
+        recovery::send_pending_email_verification(
+            &s,
+            (c.tenant, c.user, c.realm),
+            next_email,
+            &return_to,
+        )
+        .await?;
     } else {
         flows::store_profile(&s.pool, c.tenant, c.user, email, first, last).await?;
     }

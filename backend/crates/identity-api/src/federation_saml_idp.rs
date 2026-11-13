@@ -76,18 +76,39 @@ async fn realm_signing_cert_and_key(
         .map_err(|_| invalid("x509 cn error"))?;
     let name = name.build();
     let mut builder = X509Builder::new().map_err(|_| invalid("x509 builder error"))?;
-    builder.set_version(2).map_err(|_| invalid("x509 version error"))?;
-    let serial = BigNum::from_u32(1).and_then(|n| n.to_asn1_integer()).map_err(|_| invalid("serial error"))?;
-    builder.set_serial_number(&serial).map_err(|_| invalid("serial error"))?;
-    builder.set_subject_name(&name).map_err(|_| invalid("subject error"))?;
-    builder.set_issuer_name(&name).map_err(|_| invalid("issuer error"))?;
-    builder.set_pubkey(&pkey).map_err(|_| invalid("pubkey error"))?;
+    builder
+        .set_version(2)
+        .map_err(|_| invalid("x509 version error"))?;
+    let serial = BigNum::from_u32(1)
+        .and_then(|n| n.to_asn1_integer())
+        .map_err(|_| invalid("serial error"))?;
+    builder
+        .set_serial_number(&serial)
+        .map_err(|_| invalid("serial error"))?;
+    builder
+        .set_subject_name(&name)
+        .map_err(|_| invalid("subject error"))?;
+    builder
+        .set_issuer_name(&name)
+        .map_err(|_| invalid("issuer error"))?;
+    builder
+        .set_pubkey(&pkey)
+        .map_err(|_| invalid("pubkey error"))?;
     let not_before = Asn1Time::days_from_now(0).map_err(|_| invalid("time error"))?;
     let not_after = Asn1Time::days_from_now(365).map_err(|_| invalid("time error"))?;
-    builder.set_not_before(&not_before).map_err(|_| invalid("time error"))?;
-    builder.set_not_after(&not_after).map_err(|_| invalid("time error"))?;
-    builder.sign(&pkey, MessageDigest::sha256()).map_err(|_| invalid("cert sign error"))?;
-    let cert_der = builder.build().to_der().map_err(|_| invalid("cert der error"))?;
+    builder
+        .set_not_before(&not_before)
+        .map_err(|_| invalid("time error"))?;
+    builder
+        .set_not_after(&not_after)
+        .map_err(|_| invalid("time error"))?;
+    builder
+        .sign(&pkey, MessageDigest::sha256())
+        .map_err(|_| invalid("cert sign error"))?;
+    let cert_der = builder
+        .build()
+        .to_der()
+        .map_err(|_| invalid("cert der error"))?;
     Ok((pkey, STANDARD.encode(cert_der)))
 }
 
@@ -183,11 +204,12 @@ pub(crate) async fn metadata(
     State(s): State<Shared>,
     Path(realm): Path<Uuid>,
 ) -> Result<Response, ApiError> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id=$1 AND enabled)")
-        .bind(realm)
-        .fetch_one(&s.pool)
-        .await
-        .map_err(db_error)?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id=$1 AND enabled)")
+            .bind(realm)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?;
     if !exists {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -211,7 +233,14 @@ pub(crate) async fn metadata(
         cert_b64 = cert_b64,
         sso_url = xml_escape(&sso_url),
     );
-    Ok(([(header::CONTENT_TYPE, "application/samlmetadata+xml; charset=utf-8")], xml).into_response())
+    Ok((
+        [(
+            header::CONTENT_TYPE,
+            "application/samlmetadata+xml; charset=utf-8",
+        )],
+        xml,
+    )
+        .into_response())
 }
 
 pub(crate) async fn sso(
@@ -229,7 +258,8 @@ pub(crate) async fn sso(
         xml_bytes = raw;
     }
     let xml_str = String::from_utf8(xml_bytes).map_err(|_| invalid("invalid SAMLRequest UTF-8"))?;
-    let doc = roxmltree::Document::parse(&xml_str).map_err(|_| invalid("invalid SAMLRequest XML"))?;
+    let doc =
+        roxmltree::Document::parse(&xml_str).map_err(|_| invalid("invalid SAMLRequest XML"))?;
     let root = doc.root_element();
     if root.tag_name().name() != "AuthnRequest" {
         return Err(invalid("expected AuthnRequest"));
@@ -260,7 +290,10 @@ pub(crate) async fn sso(
     if let Some(acs) = claimed_acs
         && acs != registered_acs
     {
-        return Err((StatusCode::FORBIDDEN, "AssertionConsumerServiceURL mismatch".into()));
+        return Err((
+            StatusCode::FORBIDDEN,
+            "AssertionConsumerServiceURL mismatch".into(),
+        ));
     }
 
     let (tenant, user, _, _) = browser::browser_identity(&s, &headers).await?;
@@ -280,7 +313,8 @@ pub(crate) async fn sso(
 
     let now = chrono::Utc::now();
     let issue_instant = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let not_on_or_after = (now + chrono::Duration::minutes(5)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let not_on_or_after =
+        (now + chrono::Duration::minutes(5)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let response_id = format!("_resp_{}", Uuid::new_v4().simple());
     let assertion_id = format!("_assert_{}", Uuid::new_v4().simple());
     let issuer = s.oidc.issuer(realm);
@@ -315,8 +349,11 @@ pub(crate) async fn sso(
 <ds:DigestValue>{assertion_digest}</ds:DigestValue>\
 </ds:Reference></ds:SignedInfo>"
     );
-    let mut signer = Signer::new(MessageDigest::sha256(), &pkey).map_err(|_| invalid("signer error"))?;
-    signer.update(signed_info.as_bytes()).map_err(|_| invalid("signer update error"))?;
+    let mut signer =
+        Signer::new(MessageDigest::sha256(), &pkey).map_err(|_| invalid("signer error"))?;
+    signer
+        .update(signed_info.as_bytes())
+        .map_err(|_| invalid("signer update error"))?;
     let sig_b64 = STANDARD.encode(signer.sign_to_vec().map_err(|_| invalid("sign error"))?);
     let signature_xml = format!(
         "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">{signed_info}<ds:SignatureValue>{sig_b64}</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert_b64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>"
@@ -342,7 +379,12 @@ pub(crate) async fn sso(
     let relay_input = q
         .relay_state
         .as_deref()
-        .map(|rs| format!("<input type=\"hidden\" name=\"RelayState\" value=\"{}\"/>", xml_escape(rs)))
+        .map(|rs| {
+            format!(
+                "<input type=\"hidden\" name=\"RelayState\" value=\"{}\"/>",
+                xml_escape(rs)
+            )
+        })
         .unwrap_or_default();
     let html = format!(
         "<!doctype html><html><body onload=\"document.forms[0].submit()\"><form method=\"post\" action=\"{acs}\"><input type=\"hidden\" name=\"SAMLResponse\" value=\"{resp}\"/>{relay}<noscript><button type=\"submit\">Continue</button></noscript></form></body></html>",

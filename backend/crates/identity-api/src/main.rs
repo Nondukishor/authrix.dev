@@ -8,6 +8,7 @@ mod backchannel_logout;
 mod browser;
 mod buyer;
 mod ciba;
+mod client_assertion;
 mod client_scopes;
 mod console;
 mod console_admin;
@@ -487,6 +488,9 @@ struct RegisterClient {
     refresh_token_leeway_seconds: Option<i32>,
     #[serde(default)]
     id_token_lifetime_seconds: Option<i32>,
+    /// Public JWK set for `private_key_jwt`. Replaces the generated secret.
+    #[serde(default)]
+    jwks: Option<serde_json::Value>,
 }
 #[derive(Serialize)]
 struct Client {
@@ -540,26 +544,60 @@ async fn register_client(
     let backchannel_logout_session_required =
         req.backchannel_logout_session_required.unwrap_or(true);
     if (req.ciba_enabled || req.client_credentials_enabled) && !req.confidential.unwrap_or(false) {
-        return Err(invalid("CIBA and client_credentials require a confidential client"));
+        return Err(invalid(
+            "CIBA and client_credentials require a confidential client",
+        ));
     }
-    let check_opt = |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
-        if let Some(n) = v
-            && !(min..=max).contains(&n)
-        {
-            return Err((StatusCode::BAD_REQUEST, format!("{name} must be between {min} and {max}").into()));
-        }
-        Ok(v)
-    };
-    let access_ttl = check_opt(req.access_token_lifetime_seconds, 60, 86_400, "access_token_lifetime_seconds")?;
-    let idle_ttl = check_opt(req.refresh_token_idle_seconds, 60, 2_592_000, "refresh_token_idle_seconds")?;
-    let abs_ttl = check_opt(req.refresh_token_absolute_seconds, 60, 31_536_000, "refresh_token_absolute_seconds")?;
+    let check_opt =
+        |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+            if let Some(n) = v
+                && !(min..=max).contains(&n)
+            {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("{name} must be between {min} and {max}"),
+                ));
+            }
+            Ok(v)
+        };
+    let access_ttl = check_opt(
+        req.access_token_lifetime_seconds,
+        60,
+        86_400,
+        "access_token_lifetime_seconds",
+    )?;
+    let idle_ttl = check_opt(
+        req.refresh_token_idle_seconds,
+        60,
+        2_592_000,
+        "refresh_token_idle_seconds",
+    )?;
+    let abs_ttl = check_opt(
+        req.refresh_token_absolute_seconds,
+        60,
+        31_536_000,
+        "refresh_token_absolute_seconds",
+    )?;
     let leeway_ttl = req.refresh_token_leeway_seconds.unwrap_or(0);
     if !(0..=300).contains(&leeway_ttl) {
-        return Err(invalid("refresh_token_leeway_seconds must be between 0 and 300"));
+        return Err(invalid(
+            "refresh_token_leeway_seconds must be between 0 and 300",
+        ));
     }
-    let id_ttl = check_opt(req.id_token_lifetime_seconds, 60, 86_400, "id_token_lifetime_seconds")?;
+    let id_ttl = check_opt(
+        req.id_token_lifetime_seconds,
+        60,
+        86_400,
+        "id_token_lifetime_seconds",
+    )?;
+    if let Some(jwks) = &req.jwks {
+        if !req.confidential.unwrap_or(false) {
+            return Err(invalid("jwks requires a confidential client"));
+        }
+        client_assertion::validate_jwks(jwks)?;
+    }
     let id = Uuid::new_v4();
-    let secret = if req.confidential.unwrap_or(false) {
+    let secret = if req.confidential.unwrap_or(false) && req.jwks.is_none() {
         Some(format!(
             "{}{}{}",
             Uuid::new_v4().simple(),
@@ -584,13 +622,13 @@ async fn register_client(
     } else {
         None
     };
-    let kind = if secret.is_some() {
+    let kind = if req.confidential.unwrap_or(false) {
         "confidential"
     } else {
         "public"
     };
-    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
-        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
+        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).bind(&req.jwks).fetch_optional(&s.pool).await.map_err(db_error)?;
     if row.is_none() {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -623,6 +661,39 @@ async fn register_client(
             client_secret: secret,
         }),
     ))
+}
+#[derive(Deserialize)]
+struct ClientJwks {
+    jwks: serde_json::Value,
+}
+/// Replaces the public keys of a `private_key_jwt` client (key rotation). Secret clients cannot
+/// switch method here, so a leaked operator call cannot silently downgrade or upgrade auth.
+async fn replace_client_jwks(
+    State(s): State<Shared>,
+    Path((realm_id, client_id)): Path<(Uuid, String)>,
+    Json(req): Json<ClientJwks>,
+) -> Result<StatusCode, ApiError> {
+    client_assertion::validate_jwks(&req.jwks)?;
+    let row = sqlx::query(
+        "UPDATE oauth_clients c SET jwks=$3 FROM realms r
+         WHERE r.id=c.realm_id AND c.realm_id=$1 AND c.client_id=$2 AND c.jwks IS NOT NULL AND c.enabled
+         RETURNING c.id, r.tenant_id",
+    )
+    .bind(realm_id)
+    .bind(&client_id)
+    .bind(&req.jwks)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::NOT_FOUND, "private_key_jwt client not found".into()))?;
+    audit(
+        &s.pool,
+        row.try_get("tenant_id").map_err(db_error)?,
+        "client.jwks_rotated",
+        row.try_get("id").map_err(db_error)?,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 async fn audit(pool: &PgPool, tenant: Uuid, action: &str, resource: Uuid) -> Result<(), ApiError> {
     sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id) VALUES($1,'operator',$2,$3)")
@@ -963,13 +1034,15 @@ async fn login(
             }
         },
     };
-    let identity = match password_identity(&s, req.tenant_id, Some(realm), &req.username, &req.password).await {
-        Ok(id) => id,
-        Err(e) => {
-            telemetry::record_auth("password", "failure", None);
-            return Err(e);
-        }
-    };
+    let identity =
+        match password_identity(&s, req.tenant_id, Some(realm), &req.username, &req.password).await
+        {
+            Ok(id) => id,
+            Err(e) => {
+                telemetry::record_auth("password", "failure", None);
+                return Err(e);
+            }
+        };
     let user = identity.user;
     let enabled = sqlx::query(mfa::has_totp_query())
         .bind(req.tenant_id)
@@ -1175,9 +1248,19 @@ async fn main() {
             get(flows::get_policy).put(flows::put_policy),
         )
         .route("/v1/realms", post(create_realm))
-        .route("/v1/realms/{realm_id}/export", get(realm_export::operator_export))
-        .route("/v1/realms/{realm_id}/import", post(realm_export::operator_import))
+        .route(
+            "/v1/realms/{realm_id}/export",
+            get(realm_export::operator_export),
+        )
+        .route(
+            "/v1/realms/{realm_id}/import",
+            post(realm_export::operator_import),
+        )
         .route("/v1/clients", post(register_client))
+        .route(
+            "/v1/realms/{realm_id}/clients/{client_id}/jwks",
+            axum::routing::put(replace_client_jwks),
+        )
         .route(
             "/v1/realms/{realm_id}/client-scopes",
             post(client_scopes::create_scope),

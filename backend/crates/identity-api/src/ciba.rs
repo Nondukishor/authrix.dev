@@ -6,6 +6,8 @@ use serde_json::json;
 pub(super) struct Start {
     client_id: String,
     client_secret: Option<String>,
+    client_assertion_type: Option<String>,
+    client_assertion: Option<String>,
     scope: String,
     login_hint: Option<String>,
     login_hint_token: Option<String>,
@@ -30,7 +32,11 @@ pub(super) async fn start(
         realm,
         &q.client_id,
         &headers,
-        q.client_secret.as_deref(),
+        oauth::ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
         true,
     )
     .await?;

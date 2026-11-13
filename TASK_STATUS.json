@@ -890,6 +890,23 @@
       ],
       "source": "docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md",
       "notes": "Owner confirmed the legacy mapping on 2026-11-08: existing tenant-wide directory data goes to Development only; other environments start empty; workspace owner remains able to manage all environments. 2026-11-10: implementation completed. Migration 0070 fixes defects found when 0069 first ran on disposable databases (trigger order, onboarding role provisioning, error codes, default-realm ordering) and widens the flagged operator role to every project workspace of its tenant, because a per-workspace operator was locked out of any workspace it created; this scope is an owner-reversible decision recorded in the design document. Console, buyer, sign-in lookup, authorize and operator API paths are bound to the request environment. Verified on disposable databases: environment and upgrade regressions, smoke, authz, SCIM, tokens, OAuth, security, clients, session, recovery-code, OIDC federation, invitation, passwordless, password-policy, social and hooks suites; 0070 applied to the local Compose database. Not done: browser-driven regressions and the LDAP/SAML/Kerberos/flows/email-MFA suites were not run against this build. Evidence: evidence/ENV-ISO-01/verification.json."
+    },
+    {
+      "id": "GAP-PKJWT",
+      "priority": "P1",
+      "dependencies": [
+        "OAUTH-01",
+        "EXT-01"
+      ],
+      "title": "private_key_jwt client authentication (RFC 7523 / OIDC Core 9)",
+      "status": "done",
+      "acceptance": "Confidential clients register an inline public JWK set and authenticate with signed assertions at every client-authenticating endpoint; iss/sub/aud/exp/jti validated; jti single-use; private/symmetric/weak keys rejected; no method mixing or downgrade; key rotation is operator-only; positive and negative HTTP checks.",
+      "evidence": [
+        "evidence/GAP-PKJWT/private-key-jwt.json",
+        "scripts/private_key_jwt_regression.py"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0084, client_assertion.rs, oauth/device/ciba/exchange wiring. 44/44 HTTP checks, 132 Rust unit tests, clippy clean; ext/oauth/oidc/clients/tokens/session runtime regressions pass on a disposable port. Remote jwks_uri, client_secret_jwt, mTLS and federated assertions not implemented."
     }
   ]
 }

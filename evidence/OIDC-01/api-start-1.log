@@ -1,4 +1,5 @@
+code-action runtime unavailable: ACTION_RUNNER_PATH is not set
 SAML XML security runtime: /opt/homebrew/bin/xmlsec1
 email delivery: not configured; password recovery and email verification are unavailable
 kerberos: disabled (kerberos is not configured)
-{"duration_us":37,"event":"http.request","method":"GET","request_id":"0b03eee4-0d6f-4f02-95ee-7a116df7a1d1","route":"/health","status":200}
+{"duration_us":671,"event":"http.request","level":"INFO","method":"GET","request_id":"01c2e247-396a-45e0-958a-53e1e94778cb","route":"/health","service":"identity-api","span_id":"b358a46853dc5e40","status":200,"timestamp":"2026-11-13T19:57:31.677657Z","trace_id":"5a097a197d64cd49187f687152e38006"}

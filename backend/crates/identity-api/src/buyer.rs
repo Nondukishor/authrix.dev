@@ -319,21 +319,15 @@ fn application_row(r: sqlx::postgres::PgRow) -> Result<Application, ApiError> {
         access_token_lifetime_seconds: r
             .try_get("access_token_lifetime_seconds")
             .map_err(db_error)?,
-        refresh_token_idle_seconds: r
-            .try_get("refresh_token_idle_seconds")
-            .map_err(db_error)?,
+        refresh_token_idle_seconds: r.try_get("refresh_token_idle_seconds").map_err(db_error)?,
         refresh_token_absolute_seconds: r
             .try_get("refresh_token_absolute_seconds")
             .map_err(db_error)?,
         refresh_token_leeway_seconds: r
             .try_get("refresh_token_leeway_seconds")
             .map_err(db_error)?,
-        id_token_lifetime_seconds: r
-            .try_get("id_token_lifetime_seconds")
-            .map_err(db_error)?,
-        client_credentials_enabled: r
-            .try_get("client_credentials_enabled")
-            .map_err(db_error)?,
+        id_token_lifetime_seconds: r.try_get("id_token_lifetime_seconds").map_err(db_error)?,
+        client_credentials_enabled: r.try_get("client_credentials_enabled").map_err(db_error)?,
     })
 }
 
@@ -1336,40 +1330,56 @@ pub(crate) async fn edit_application(
     if client_credentials_enabled && client_type_str != "confidential" {
         return Err(invalid("client_credentials requires a confidential client"));
     }
-    let check_range = |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
-        if let Some(n) = v
-            && !(min..=max).contains(&n)
-        {
-            return Err((StatusCode::BAD_REQUEST, format!("{name} must be between {min} and {max} seconds").into()));
-        }
-        Ok(v)
-    };
+    let check_range =
+        |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+            if let Some(n) = v
+                && !(min..=max).contains(&n)
+            {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("{name} must be between {min} and {max} seconds"),
+                ));
+            }
+            Ok(v)
+        };
     let access_token_lifetime_seconds = check_range(
-        req.access_token_lifetime_seconds.or(current.try_get("access_token_lifetime_seconds").map_err(db_error)?),
+        req.access_token_lifetime_seconds.or(current
+            .try_get("access_token_lifetime_seconds")
+            .map_err(db_error)?),
         60,
         86_400,
         "access_token_lifetime_seconds",
     )?;
     let refresh_token_idle_seconds = check_range(
-        req.refresh_token_idle_seconds.or(current.try_get("refresh_token_idle_seconds").map_err(db_error)?),
+        req.refresh_token_idle_seconds.or(current
+            .try_get("refresh_token_idle_seconds")
+            .map_err(db_error)?),
         60,
         2_592_000,
         "refresh_token_idle_seconds",
     )?;
     let refresh_token_absolute_seconds = check_range(
-        req.refresh_token_absolute_seconds.or(current.try_get("refresh_token_absolute_seconds").map_err(db_error)?),
+        req.refresh_token_absolute_seconds.or(current
+            .try_get("refresh_token_absolute_seconds")
+            .map_err(db_error)?),
         60,
         31_536_000,
         "refresh_token_absolute_seconds",
     )?;
-    let refresh_token_leeway_seconds = req
-        .refresh_token_leeway_seconds
-        .unwrap_or(current.try_get("refresh_token_leeway_seconds").map_err(db_error)?);
+    let refresh_token_leeway_seconds = req.refresh_token_leeway_seconds.unwrap_or(
+        current
+            .try_get("refresh_token_leeway_seconds")
+            .map_err(db_error)?,
+    );
     if !(0..=300).contains(&refresh_token_leeway_seconds) {
-        return Err(invalid("refresh_token_leeway_seconds must be between 0 and 300 seconds"));
+        return Err(invalid(
+            "refresh_token_leeway_seconds must be between 0 and 300 seconds",
+        ));
     }
     let id_token_lifetime_seconds = check_range(
-        req.id_token_lifetime_seconds.or(current.try_get("id_token_lifetime_seconds").map_err(db_error)?),
+        req.id_token_lifetime_seconds.or(current
+            .try_get("id_token_lifetime_seconds")
+            .map_err(db_error)?),
         60,
         86_400,
         "id_token_lifetime_seconds",
@@ -2460,8 +2470,13 @@ pub(crate) async fn upload_scoped_logo(
                  JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
                  WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
             )
-            .bind(target).bind(c.tenant).bind(realm)
-            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+            .bind(target)
+            .bind(c.tenant)
+            .bind(realm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
+            .flatten();
 
             sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,'image/png','logo')")
                 .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height)
@@ -2531,8 +2546,12 @@ pub(crate) async fn clear_scoped_logo(
                  JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
                  WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
             )
-            .bind(target).bind(c.tenant).bind(realm)
-            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .bind(target)
+            .bind(c.tenant)
+            .bind(realm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
             .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
             .ok_or((StatusCode::NOT_FOUND, "logo not configured".into()))?;
 
@@ -2543,8 +2562,15 @@ pub(crate) async fn clear_scoped_logo(
         _ => return Err(invalid("unknown branding scope")),
     };
 
-    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_logo_cleared"), target,
-        serde_json::json!({"asset_id":asset})).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        &format!("realm.login_branding.{scope}_logo_cleared"),
+        target,
+        serde_json::json!({"asset_id":asset}),
+    )
+    .await?;
 
     delete_asset_if_unused(&mut tx, asset).await?;
     tx.commit().await.map_err(db_error)?;
@@ -2602,8 +2628,13 @@ pub(crate) async fn upload_scoped_favicon(
                  JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
                  WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
             )
-            .bind(target).bind(c.tenant).bind(realm)
-            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+            .bind(target)
+            .bind(c.tenant)
+            .bind(realm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
+            .flatten();
 
             sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,$7,'favicon')")
                 .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height).bind(content_type)
@@ -2673,8 +2704,12 @@ pub(crate) async fn clear_scoped_favicon(
                  JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
                  WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
             )
-            .bind(target).bind(c.tenant).bind(realm)
-            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .bind(target)
+            .bind(c.tenant)
+            .bind(realm)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
             .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
             .ok_or((StatusCode::NOT_FOUND, "favicon not configured".into()))?;
 
@@ -2685,8 +2720,15 @@ pub(crate) async fn clear_scoped_favicon(
         _ => return Err(invalid("unknown branding scope")),
     };
 
-    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_favicon_cleared"), target,
-        serde_json::json!({"asset_id":asset})).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        &format!("realm.login_branding.{scope}_favicon_cleared"),
+        target,
+        serde_json::json!({"asset_id":asset}),
+    )
+    .await?;
 
     delete_asset_if_unused(&mut tx, asset).await?;
     tx.commit().await.map_err(db_error)?;
@@ -2712,7 +2754,11 @@ pub(crate) async fn serve_realm_logo(
     .map_err(db_error)?
     .ok_or((StatusCode::NOT_FOUND, "asset not found".into()))?;
 
-    let content_type = if row.1.is_empty() { "image/png" } else { &row.1 };
+    let content_type = if row.1.is_empty() {
+        "image/png"
+    } else {
+        &row.1
+    };
 
     Response::builder()
         .status(StatusCode::OK)
@@ -2992,7 +3038,18 @@ pub(crate) async fn read_login_branding(
     tenant: Uuid,
     realm: Uuid,
 ) -> Result<LoginBranding, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
         "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
                 b.favicon_asset_id, b.background_color, b.custom_css
          FROM realm_login_branding b JOIN realms r ON r.id=b.realm_id
@@ -3005,7 +3062,15 @@ pub(crate) async fn read_login_branding(
     .map_err(db_error)?;
     Ok(row
         .map(
-            |(brand_name, welcome_message, primary_color, logo_asset_id, favicon_asset_id, background_color, custom_css)| LoginBranding {
+            |(
+                brand_name,
+                welcome_message,
+                primary_color,
+                logo_asset_id,
+                favicon_asset_id,
+                background_color,
+                custom_css,
+            )| LoginBranding {
                 brand_name,
                 welcome_message,
                 primary_color,
@@ -3075,7 +3140,18 @@ async fn read_branding_override(
     target: Uuid,
 ) -> Result<Option<LoginBranding>, ApiError> {
     let row = match scope {
-        "application" => sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+        "application" => sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                Option<Uuid>,
+                Option<Uuid>,
+                Option<String>,
+                Option<String>,
+            ),
+        >(
             "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
                     b.favicon_asset_id, b.background_color, b.custom_css
              FROM application_login_branding b JOIN oauth_clients c ON c.id=b.application_id
@@ -3089,7 +3165,18 @@ async fn read_branding_override(
         .fetch_optional(&s.pool)
         .await
         .map_err(db_error)?,
-        "organization" => sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+        "organization" => sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                String,
+                Option<Uuid>,
+                Option<Uuid>,
+                Option<String>,
+                Option<String>,
+            ),
+        >(
             "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
                     b.favicon_asset_id, b.background_color, b.custom_css
              FROM organization_login_branding b JOIN organizations o
@@ -3106,7 +3193,15 @@ async fn read_branding_override(
         _ => return Err(invalid("unknown branding scope")),
     };
     Ok(row.map(
-        |(brand_name, welcome_message, primary_color, logo_asset_id, favicon_asset_id, background_color, custom_css)| LoginBranding {
+        |(
+            brand_name,
+            welcome_message,
+            primary_color,
+            logo_asset_id,
+            favicon_asset_id,
+            background_color,
+            custom_css,
+        )| LoginBranding {
             brand_name,
             welcome_message,
             primary_color,
@@ -3150,7 +3245,10 @@ fn normalize_branding(mut branding: LoginBranding) -> Result<LoginBranding, ApiE
         let trimmed = bg.trim().to_ascii_uppercase();
         if trimmed.is_empty() {
             branding.background_color = None;
-        } else if trimmed.len() != 7 || !trimmed.starts_with('#') || !trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        } else if trimmed.len() != 7
+            || !trimmed.starts_with('#')
+            || !trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
             return Err(invalid("invalid background color hex value"));
         } else {
             branding.background_color = Some(trimmed);
@@ -3173,7 +3271,9 @@ fn normalize_branding(mut branding: LoginBranding) -> Result<LoginBranding, ApiE
                 || lower.contains("behavior:")
                 || lower.contains("-moz-binding")
             {
-                return Err(invalid("custom CSS contains disallowed content or directives"));
+                return Err(invalid(
+                    "custom CSS contains disallowed content or directives",
+                ));
             }
             branding.custom_css = Some(trimmed);
         }
@@ -3388,10 +3488,22 @@ pub(crate) async fn resolve_login_branding(
             brand_name: org.brand_name,
             welcome_message: org.welcome_message,
             primary_color: org.primary_color,
-            background_color: org.background_color.or_else(|| app.and_then(|a| a.background_color.clone())).or(base.background_color),
-            custom_css: org.custom_css.or_else(|| app.and_then(|a| a.custom_css.clone())).or(base.custom_css),
-            logo_url: org.logo_url.or_else(|| app.and_then(|a| a.logo_url.clone())).or(base.logo_url),
-            favicon_url: org.favicon_url.or_else(|| app.and_then(|a| a.favicon_url.clone())).or(base.favicon_url),
+            background_color: org
+                .background_color
+                .or_else(|| app.and_then(|a| a.background_color.clone()))
+                .or(base.background_color),
+            custom_css: org
+                .custom_css
+                .or_else(|| app.and_then(|a| a.custom_css.clone()))
+                .or(base.custom_css),
+            logo_url: org
+                .logo_url
+                .or_else(|| app.and_then(|a| a.logo_url.clone()))
+                .or(base.logo_url),
+            favicon_url: org
+                .favicon_url
+                .or_else(|| app.and_then(|a| a.favicon_url.clone()))
+                .or(base.favicon_url),
         };
         return Ok((effective, "organization".into()));
     }

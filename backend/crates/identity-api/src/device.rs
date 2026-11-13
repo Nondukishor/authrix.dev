@@ -35,15 +35,12 @@ pub(super) async fn client(
     realm: Uuid,
     id: &str,
     headers: &HeaderMap,
-    secret: Option<&str>,
+    auth: oauth::ClientAuth<'_>,
     ciba: bool,
 ) -> Result<sqlx::postgres::PgRow, ApiError> {
-    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.device_authorization_enabled,c.ciba_enabled,r.tenant_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,c.device_authorization_enabled,c.ciba_enabled,r.tenant_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
         .bind(realm).bind(id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(error("invalid_client"))?;
-    oauth::verify_client(
-        &row,
-        oauth::client_auth_secret(headers, id, secret)?.as_deref(),
-    )?;
+    oauth::authenticate_client(s, realm, &row, headers, id, auth).await?;
     if ciba && row.try_get::<String, _>("client_type").map_err(db_error)? != "confidential" {
         return Err(error("unauthorized_client"));
     }
@@ -65,6 +62,8 @@ pub(super) async fn client(
 pub(super) struct Start {
     client_id: String,
     client_secret: Option<String>,
+    client_assertion_type: Option<String>,
+    client_assertion: Option<String>,
     scope: Option<String>,
 }
 pub(super) async fn start(
@@ -78,7 +77,11 @@ pub(super) async fn start(
         realm,
         &q.client_id,
         &headers,
-        q.client_secret.as_deref(),
+        oauth::ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
         false,
     )
     .await?;
@@ -341,11 +344,11 @@ pub(super) async fn token(
     realm: Uuid,
     headers: &HeaderMap,
     id: &str,
-    secret: Option<&str>,
+    auth: oauth::ClientAuth<'_>,
     code: Option<&str>,
     ciba: bool,
 ) -> Result<Json<oauth::TokenResponse>, ApiError> {
-    let client = client(s, realm, id, headers, secret, ciba).await?;
+    let client = client(s, realm, id, headers, auth, ciba).await?;
     let proof = dpop::check(s, realm, headers, "POST", "token", None).await?;
     let pk: Uuid = client.try_get("id").map_err(db_error)?;
     let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;

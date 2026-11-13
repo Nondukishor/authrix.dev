@@ -165,7 +165,15 @@ pub(crate) async fn create_resource(
     .execute(&mut *tx)
     .await
     .map_err(db_error)?;
-    audit_user(&mut tx, c.tenant, c.user, "authz.resource_created", id, serde_json::json!({ "realm_id": realm, "name": name })).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "authz.resource_created",
+        id,
+        serde_json::json!({ "realm_id": realm, "name": name }),
+    )
+    .await?;
     tx.commit().await.map_err(db_error)?;
     Ok((
         StatusCode::CREATED,
@@ -227,7 +235,15 @@ pub(crate) async fn create_scope(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    audit_user(&mut tx, c.tenant, c.user, "authz.scope_created", id, serde_json::json!({ "realm_id": realm, "name": name })).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "authz.scope_created",
+        id,
+        serde_json::json!({ "realm_id": realm, "name": name }),
+    )
+    .await?;
     tx.commit().await.map_err(db_error)?;
     Ok((
         StatusCode::CREATED,
@@ -302,7 +318,15 @@ pub(crate) async fn create_policy(
     .execute(&mut *tx)
     .await
     .map_err(db_error)?;
-    audit_user(&mut tx, c.tenant, c.user, "authz.policy_created", id, serde_json::json!({ "realm_id": realm, "name": name })).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "authz.policy_created",
+        id,
+        serde_json::json!({ "realm_id": realm, "name": name }),
+    )
+    .await?;
     tx.commit().await.map_err(db_error)?;
     Ok((
         StatusCode::CREATED,
@@ -356,8 +380,13 @@ pub(crate) async fn create_permission(
 ) -> Result<(StatusCode, Json<AuthzPermission>), ApiError> {
     let c = owner(&s, &headers, &method, realm, "admin:roles:assign").await?;
     let name = valid_name(&req.name)?;
-    if !matches!(req.decision_strategy.as_str(), "unanimous" | "affirmative" | "consensus") {
-        return Err(invalid("decision_strategy must be unanimous, affirmative, or consensus"));
+    if !matches!(
+        req.decision_strategy.as_str(),
+        "unanimous" | "affirmative" | "consensus"
+    ) {
+        return Err(invalid(
+            "decision_strategy must be unanimous, affirmative, or consensus",
+        ));
     }
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     if let Some(res_id) = req.resource_id {
@@ -374,8 +403,15 @@ pub(crate) async fn create_permission(
             return Err((StatusCode::NOT_FOUND, "scope not found".into()));
         }
     }
-    let policy_ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM authz_policies WHERE id=$1 AND tenant_id=$2 AND realm_id=$3)")
-        .bind(req.policy_id).bind(c.tenant).bind(realm).fetch_one(&mut *tx).await.map_err(db_error)?;
+    let policy_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM authz_policies WHERE id=$1 AND tenant_id=$2 AND realm_id=$3)",
+    )
+    .bind(req.policy_id)
+    .bind(c.tenant)
+    .bind(realm)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
     if !policy_ok {
         return Err((StatusCode::NOT_FOUND, "policy not found".into()));
     }
@@ -394,7 +430,15 @@ pub(crate) async fn create_permission(
     .execute(&mut *tx)
     .await
     .map_err(db_error)?;
-    audit_user(&mut tx, c.tenant, c.user, "authz.permission_created", id, serde_json::json!({ "realm_id": realm, "name": name })).await?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "authz.permission_created",
+        id,
+        serde_json::json!({ "realm_id": realm, "name": name }),
+    )
+    .await?;
     tx.commit().await.map_err(db_error)?;
     Ok((
         StatusCode::CREATED,
@@ -423,7 +467,10 @@ fn eval_attribute_policy(
         return false;
     }
     rules.iter().all(|rule| {
-        let source = rule.get("source").and_then(|v| v.as_str()).unwrap_or("context");
+        let source = rule
+            .get("source")
+            .and_then(|v| v.as_str())
+            .unwrap_or("context");
         let key = rule.get("key").and_then(|v| v.as_str()).unwrap_or("");
         let op = rule.get("op").and_then(|v| v.as_str()).unwrap_or("eq");
         let expected = rule.get("value");
@@ -495,7 +542,12 @@ pub(crate) async fn evaluate(
     let resource_id: Uuid = res_row.try_get("id").map_err(db_error)?;
     let resource_attrs: serde_json::Value = res_row.try_get("attributes").map_err(db_error)?;
 
-    let scope_id: Option<Uuid> = if let Some(scope_name) = req.scope.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+    let scope_id: Option<Uuid> = if let Some(scope_name) = req
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
         sqlx::query_scalar(
             "SELECT id FROM authz_scopes WHERE tenant_id=$1 AND realm_id=$2 AND name=$3",
         )
@@ -545,10 +597,20 @@ pub(crate) async fn evaluate(
                         .filter_map(|v| v.as_str())
                         .any(|r| user_roles.contains(r))
                 }),
-            "attribute" => eval_attribute_policy(&config, &user_meta, &app_meta, &resource_attrs, &req.context_attributes),
+            "attribute" => eval_attribute_policy(
+                &config,
+                &user_meta,
+                &app_meta,
+                &resource_attrs,
+                &req.context_attributes,
+            ),
             _ => false,
         };
-        let granted = if logic == "negative" { !raw_match } else { raw_match };
+        let granted = if logic == "negative" {
+            !raw_match
+        } else {
+            raw_match
+        };
         if granted {
             any_permit = true;
             matched.push(perm_name);
