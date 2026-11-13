@@ -956,6 +956,22 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: migration 0086, impersonation.rs, guards in console::caller, webauthn, mfa, sessions and authz. Policy choices (explicit permission, loa:2, read-only, 30 min) documented in docs/IMPERSONATION.md for owner review."
+    },
+    {
+      "id": "GAP-CLIENT-POLICIES",
+      "priority": "P2",
+      "dependencies": [
+        "GAP-PKJWT",
+        "EXT-01"
+      ],
+      "title": "Realm client policies (Keycloak CLIENT_POLICIES subset)",
+      "status": "done",
+      "acceptance": "Operator policy with require_confidential, client_auth_methods, require_par, require_dpop; enforced at registration (operator, buyer, import) and runtime; non-compliant clients reported; validation and audit.",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0087, client_policy.rs, hooks in oauth::authenticate_client, resolve_authorize, dpop::check, create_client, buyer create_application, realm import. docs/CLIENT-POLICIES.md."
     }
   ]
 }

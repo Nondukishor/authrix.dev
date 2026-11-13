@@ -529,6 +529,93 @@ try:
         f"SELECT count(*) FROM audit_events WHERE action='user.impersonated' AND actor_id='{support}' "
         f"AND resource_id='{alice}';") == "1")
     print("PASS 6: Administrator impersonation")
+
+    # 7. Realm client policies
+    import time
+    import jwt as pyjwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    st, r3 = req("POST", "/v1/realms", {"tenant_id": tenant_id, "name": "policy"}, admin_hdr)
+    realm3 = r3["id"]
+    policy_path = f"/v1/realms/{realm3}/client-policies"
+    st, pub = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "pub-app",
+                                          "redirect_uris": ["https://app.example.com/cb"]}, admin_hdr)
+    check("public client registered before any policy", st == 201, (st, pub))
+    st, sec = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "svc", "redirect_uris": [],
+                                          "confidential": True, "client_credentials_enabled": True}, admin_hdr)
+    check("secret client registered before any policy", st == 201, (st, sec))
+    st, _ = req("GET", policy_path)
+    check("client policy needs the operator bearer", st == 401, st)
+    st, pol = req("GET", policy_path, headers=admin_hdr)
+    check("default policy allows every method", st == 200 and pol["require_par"] is False
+          and sorted(pol["client_auth_methods"]) == ["client_secret", "none", "private_key_jwt"], (st, pol))
+    base_policy = {"require_confidential": False, "client_auth_methods": ["none", "client_secret", "private_key_jwt"],
+                   "require_par": False, "require_dpop": False}
+    for bad, label in ((dict(base_policy, client_auth_methods=["mtls"]), "unknown method"),
+                       (dict(base_policy, client_auth_methods=[]), "empty methods"),
+                       (dict(base_policy, require_confidential=True, client_auth_methods=["none"]), "contradiction")):
+        st, _ = req("PUT", policy_path, bad, admin_hdr)
+        check(f"invalid policy rejected: {label}", st == 400, st)
+    st, _ = req("PUT", policy_path, dict(base_policy, extra=True), admin_hdr)
+    check("unknown policy fields rejected", st == 422, st)
+    token_url = f"/realms/{realm3}/protocol/openid-connect/token"
+    cc = {"grant_type": "client_credentials", "client_id": "svc", "client_secret": sec["client_secret"], "scope": "api:read"}
+
+    st, pol = req("PUT", policy_path, dict(base_policy, require_confidential=True,
+                                           client_auth_methods=["client_secret", "private_key_jwt"]), admin_hdr)
+    check("confidential-only policy reports the existing public client", st == 200
+          and pol["noncompliant_clients"] == ["pub-app"], (st, pol))
+    st, _ = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "pub-2",
+                                        "redirect_uris": ["https://app.example.com/cb"]}, admin_hdr)
+    check("policy blocks registering a public client", st == 400, st)
+    st, body = req("POST", token_url, {"grant_type": "authorization_code", "client_id": "pub-app", "code": "x" * 43,
+                                       "redirect_uri": "https://app.example.com/cb", "code_verifier": "v" * 43}, form=True)
+    check("policy stops an existing public client at the token endpoint", st == 401, (st, body))
+    st, _ = req("POST", token_url, cc, form=True)
+    check("secret client still authenticates", st == 200, st)
+
+    st, pol = req("PUT", policy_path, dict(base_policy, require_confidential=True,
+                                           client_auth_methods=["private_key_jwt"]), admin_hdr)
+    check("key-only policy reports secret clients", st == 200 and "svc" in pol["noncompliant_clients"], (st, pol))
+    st, _ = req("POST", token_url, cc, form=True)
+    check("key-only policy rejects client_secret authentication", st == 401, st)
+    st, _ = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "svc-2", "redirect_uris": [],
+                                        "confidential": True, "client_credentials_enabled": True}, admin_hdr)
+    check("key-only policy blocks registering a secret client", st == 400, st)
+
+    st, _ = req("PUT", policy_path, dict(base_policy, require_par=True), admin_hdr)
+    auth_q = urllib.parse.urlencode({"client_id": "pub-app", "redirect_uri": "https://app.example.com/cb",
+                                     "response_type": "code", "scope": "openid", "state": "s" * 16,
+                                     "code_challenge": "c" * 43, "code_challenge_method": "S256"})
+    st, body = req("GET", f"/realms/{realm3}/protocol/openid-connect/auth?{auth_q}")
+    check("PAR policy rejects a plain authorization request", st == 400 and "invalid_request" in str(body), (st, body))
+    st, sec2 = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "web", "confidential": True,
+                                           "redirect_uris": ["https://app.example.com/cb"]}, admin_hdr)
+    st, pushed = req("POST", f"/realms/{realm3}/protocol/openid-connect/ext/par/request",
+                     dict(urllib.parse.parse_qsl(auth_q), client_id="web", client_secret=sec2["client_secret"]),
+                     form=True)
+    check("PAR policy accepts a pushed request", st == 201 and pushed["request_uri"].startswith("urn:"), (st, pushed))
+    st, _ = req("GET", f"/realms/{realm3}/protocol/openid-connect/auth?" +
+                urllib.parse.urlencode({"client_id": "web", "request_uri": pushed["request_uri"]}))
+    check("pushed request continues to sign-in", st in (302, 303), st)
+
+    st, _ = req("PUT", policy_path, dict(base_policy, require_dpop=True), admin_hdr)
+    st, body = req("POST", token_url, cc, form=True)
+    check("DPoP policy rejects a token request without a proof", st == 400 and "dpop" in str(body).lower(), (st, body))
+    key = ec.generate_private_key(ec.SECP256R1())
+    jwk = json.loads(pyjwt.algorithms.ECAlgorithm.to_jwk(key.public_key()))
+    issuer = os.environ["OIDC_ISSUER_BASE"] + "/realms/" + realm3
+    proof = pyjwt.encode({"htm": "POST", "htu": issuer + "/protocol/openid-connect/token", "iat": int(time.time()),
+                          "jti": secrets.token_urlsafe(24)}, key, algorithm="ES256",
+                         headers={"typ": "dpop+jwt", "jwk": jwk})
+    st, tok = req("POST", token_url, cc, {"DPoP": proof}, form=True)
+    check("DPoP policy issues a bound token with a proof", st == 200 and tok["token_type"].lower() == "dpop", (st, tok))
+    st, _ = req("PUT", policy_path, base_policy, admin_hdr)
+    st, _ = req("POST", token_url, cc, form=True)
+    check("relaxing the policy restores ordinary bearer tokens", st == 200, st)
+    check("policy changes are audited", int(sql(
+        f"SELECT count(*) FROM audit_events WHERE action='realm.client_policy_updated' AND resource_id='{realm3}';")) >= 5)
+    print("PASS 7: Realm client policies")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

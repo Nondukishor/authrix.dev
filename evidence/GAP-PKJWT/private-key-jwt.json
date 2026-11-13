@@ -1,7 +1,7 @@
 {
   "task": "GAP-PKJWT",
   "command": "python3 scripts/private_key_jwt_regression.py",
-  "api": "http://127.0.0.1:8080",
+  "api": "http://127.0.0.1:18193",
   "environment": "disposable docker compose stack; per-run openssl P-256 keys",
   "checks": [
     {

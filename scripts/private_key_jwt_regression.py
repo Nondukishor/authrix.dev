@@ -20,7 +20,8 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-API = os.environ.get("API_BASE", "http://127.0.0.1:8080").rstrip("/")
+API = os.environ.get("API_URL", os.environ.get("API_BASE", "http://127.0.0.1:8080")).rstrip("/")
+DB = urllib.parse.urlsplit(os.environ.get("DATABASE_URL", "postgres://x/identity_app")).path.lstrip("/") or "identity_app"
 
 
 def admin_token():
@@ -226,7 +227,7 @@ check("new key accepted after rotation", req("POST", f"{base}/token", assertion_
 
 # Database constraint: a client cannot hold both a secret and keys.
 r = subprocess.run(
-    ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "identity", "-d", "identity_app", "-v", "ON_ERROR_STOP=1", "-At", "-c",
+    ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "identity", "-d", DB, "-v", "ON_ERROR_STOP=1", "-At", "-c",
      f"UPDATE oauth_clients SET secret_hash='x' WHERE id='{client['id']}'"],
     cwd=ROOT, capture_output=True, text=True,
 )
@@ -238,7 +239,7 @@ out.mkdir(parents=True, exist_ok=True)
     "task": "GAP-PKJWT",
     "command": "python3 scripts/private_key_jwt_regression.py",
     "api": API,
-    "environment": "disposable docker compose stack; per-run openssl P-256 keys",
+    "environment": "disposable database via scripts/runtime_regression.py --pkjwt; per-run openssl P-256 keys",
     "checks": RESULTS,
     "passed": all(x["pass"] for x in RESULTS),
 }, indent=2) + "\n")

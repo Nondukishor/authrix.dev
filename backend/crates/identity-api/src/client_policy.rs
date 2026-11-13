@@ -1,0 +1,214 @@
+//! Realm client policies: a fixed subset of Keycloak client-policy executors applied to every
+//! client of a realm (the "any client" condition).
+//!
+//! - `require_confidential`: public clients cannot be registered or authenticate.
+//! - `client_auth_methods`: which of `none`, `client_secret`, `private_key_jwt` may be used.
+//! - `require_par`: authorization requests must come through a pushed request.
+//! - `require_dpop`: token requests must carry a DPoP proof.
+//!
+//! Policies are checked when a client is registered and again on every request, so a client
+//! registered before a policy change stops working rather than bypassing it.
+use super::*;
+
+pub(crate) const AUTH_METHODS: [&str; 3] = ["none", "client_secret", "private_key_jwt"];
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Policy {
+    pub require_confidential: bool,
+    pub client_auth_methods: Vec<String>,
+    pub require_par: bool,
+    pub require_dpop: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            require_confidential: false,
+            client_auth_methods: AUTH_METHODS.iter().map(|m| m.to_string()).collect(),
+            require_par: false,
+            require_dpop: false,
+        }
+    }
+}
+
+impl Policy {
+    fn validate(&self) -> Result<(), ApiError> {
+        let methods = &self.client_auth_methods;
+        let unique: std::collections::HashSet<_> = methods.iter().collect();
+        if methods.is_empty()
+            || unique.len() != methods.len()
+            || methods.iter().any(|m| !AUTH_METHODS.contains(&m.as_str()))
+        {
+            return Err(invalid(
+                "client_auth_methods must be distinct values of none, client_secret, private_key_jwt",
+            ));
+        }
+        if self.require_confidential && methods.iter().all(|m| m == "none") {
+            return Err(invalid(
+                "require_confidential needs client_secret or private_key_jwt",
+            ));
+        }
+        Ok(())
+    }
+    fn allows(&self, method: &str) -> bool {
+        self.client_auth_methods.iter().any(|m| m == method)
+    }
+    /// Whether a client of this shape could ever authenticate under the policy.
+    pub(crate) fn admits(&self, confidential: bool, uses_keys: bool) -> Result<(), ApiError> {
+        let method = match (confidential, uses_keys) {
+            (false, _) => "none",
+            (true, false) => "client_secret",
+            (true, true) => "private_key_jwt",
+        };
+        if (!confidential && self.require_confidential) || !self.allows(method) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("realm client policy does not allow {method} clients"),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn load(pool: &PgPool, realm: Uuid) -> Result<Policy, ApiError> {
+    let row = sqlx::query(
+        "SELECT require_confidential,client_auth_methods,require_par,require_dpop
+         FROM realm_client_policies WHERE realm_id=$1",
+    )
+    .bind(realm)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?;
+    let Some(row) = row else {
+        return Ok(Policy::default());
+    };
+    Ok(Policy {
+        require_confidential: row.try_get("require_confidential").map_err(db_error)?,
+        client_auth_methods: row.try_get("client_auth_methods").map_err(db_error)?,
+        require_par: row.try_get("require_par").map_err(db_error)?,
+        require_dpop: row.try_get("require_dpop").map_err(db_error)?,
+    })
+}
+
+/// Runtime check of the method a client just authenticated with.
+pub(crate) async fn check_auth_method(
+    s: &AppState,
+    realm: Uuid,
+    method: &str,
+) -> Result<(), ApiError> {
+    let policy = load(&s.pool, realm).await?;
+    if (method == "none" && policy.require_confidential) || !policy.allows(method) {
+        telemetry::record_oauth_error("client_auth", "client_policy");
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(crate) struct PolicyView {
+    #[serde(flatten)]
+    policy: Policy,
+    /// Enabled clients that cannot authenticate under this policy.
+    noncompliant_clients: Vec<String>,
+}
+
+async fn view(pool: &PgPool, realm: Uuid, policy: Policy) -> Result<PolicyView, ApiError> {
+    let rows = sqlx::query(
+        "SELECT client_id, client_type, jwks IS NOT NULL AS uses_keys FROM oauth_clients
+         WHERE realm_id=$1 AND enabled ORDER BY client_id",
+    )
+    .bind(realm)
+    .fetch_all(pool)
+    .await
+    .map_err(db_error)?;
+    let mut noncompliant = Vec::new();
+    for r in rows {
+        let kind: String = r.try_get("client_type").map_err(db_error)?;
+        let uses_keys: bool = r.try_get("uses_keys").map_err(db_error)?;
+        if policy.admits(kind == "confidential", uses_keys).is_err() {
+            noncompliant.push(r.try_get("client_id").map_err(db_error)?);
+        }
+    }
+    Ok(PolicyView {
+        policy,
+        noncompliant_clients: noncompliant,
+    })
+}
+
+pub(crate) async fn get(
+    State(s): State<Shared>,
+    Path(realm): Path<Uuid>,
+) -> Result<Json<PolicyView>, ApiError> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id=$1)")
+        .bind(realm)
+        .fetch_one(&s.pool)
+        .await
+        .map_err(db_error)?;
+    if !exists {
+        return Err((StatusCode::NOT_FOUND, "realm not found".into()));
+    }
+    let policy = load(&s.pool, realm).await?;
+    Ok(Json(view(&s.pool, realm, policy).await?))
+}
+
+pub(crate) async fn put(
+    State(s): State<Shared>,
+    Path(realm): Path<Uuid>,
+    Json(policy): Json<Policy>,
+) -> Result<Json<PolicyView>, ApiError> {
+    policy.validate()?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let tenant: Uuid = sqlx::query_scalar(
+        "INSERT INTO realm_client_policies(realm_id,tenant_id,require_confidential,client_auth_methods,require_par,require_dpop)
+         SELECT r.id,r.tenant_id,$2,$3,$4,$5 FROM realms r WHERE r.id=$1
+         ON CONFLICT (realm_id) DO UPDATE SET require_confidential=EXCLUDED.require_confidential,
+           client_auth_methods=EXCLUDED.client_auth_methods, require_par=EXCLUDED.require_par,
+           require_dpop=EXCLUDED.require_dpop, updated_at=now()
+         RETURNING tenant_id",
+    )
+    .bind(realm)
+    .bind(policy.require_confidential)
+    .bind(&policy.client_auth_methods)
+    .bind(policy.require_par)
+    .bind(policy.require_dpop)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::NOT_FOUND, "realm not found".into()))?;
+    sqlx::query("INSERT INTO audit_events(tenant_id,actor_kind,action,resource_id,details) VALUES($1,'operator','realm.client_policy_updated',$2,$3)")
+        .bind(tenant)
+        .bind(realm)
+        .bind(serde_json::to_value(&policy).map_err(|_| invalid("invalid policy"))?)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(view(&s.pool, realm, policy).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validation_and_admission() {
+        let mut p = Policy::default();
+        assert!(p.validate().is_ok());
+        assert!(p.admits(false, false).is_ok());
+        p.client_auth_methods = vec!["private_key_jwt".into()];
+        p.require_confidential = true;
+        assert!(p.validate().is_ok());
+        assert!(p.admits(true, true).is_ok());
+        assert!(p.admits(true, false).is_err());
+        assert!(p.admits(false, false).is_err());
+        p.client_auth_methods = vec!["none".into()];
+        assert!(p.validate().is_err());
+        p.client_auth_methods = vec!["client_secret".into(), "client_secret".into()];
+        assert!(p.validate().is_err());
+        p.client_auth_methods = vec!["mtls".into()];
+        assert!(p.validate().is_err());
+        p.client_auth_methods = vec![];
+        assert!(p.validate().is_err());
+    }
+}

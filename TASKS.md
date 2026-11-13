@@ -294,6 +294,10 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Depends: ADMIN-01, KC-GAPS-VERIFY
   - 2026-11-14: done. Migration 0086, `impersonation.rs`, `docs/IMPERSONATION.md`; track 6 of `runtime_regression.py --keycloak-gaps` passes. Security policy choices (explicit permission, loa:2 administrator, read-only 30-minute session) need owner confirmation.
 
+- [x] **GAP-CLIENT-POLICIES [P2]** Realm client policies (Keycloak CLIENT_POLICIES subset)
+  - Depends: GAP-PKJWT, EXT-01
+  - 2026-11-14: done. Migration 0087, `client_policy.rs`, `docs/CLIENT-POLICIES.md`; track 7 of `runtime_regression.py --keycloak-gaps` passes. Only the "any client" condition; no FAPI profiles.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

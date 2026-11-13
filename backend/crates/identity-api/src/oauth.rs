@@ -168,6 +168,9 @@ pub(super) async fn resolve_authorize(
         return Err(oauth_error("request_not_supported"));
     }
     let Some(uri) = p.get("request_uri") else {
+        if client_policy::load(&s.pool, realm).await?.require_par {
+            return Err(oauth_error("invalid_request"));
+        }
         return Ok((decode_authorize(&p)?, None));
     };
     if p.len() != 2 || !p.contains_key("client_id") {
@@ -1001,14 +1004,18 @@ pub(super) async fn authenticate_client(
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
         // A key-registered client has no secret, so this path always rejects it.
         let secret = client_auth_secret(headers, client_id, auth.secret)?;
-        return match verify_client(row, secret.as_deref()) {
+        match verify_client(row, secret.as_deref()) {
             Err((StatusCode::UNAUTHORIZED, _))
-                if rotated_secret_matches(s, row, secret.as_deref()).await? =>
-            {
-                Ok(())
-            }
-            result => result,
+                if rotated_secret_matches(s, row, secret.as_deref()).await? => {}
+            result => result?,
+        }
+        let kind: String = row.try_get("client_type").map_err(db_error)?;
+        let method = if kind == "public" {
+            "none"
+        } else {
+            "client_secret"
         };
+        return client_policy::check_auth_method(s, realm, method).await;
     }
     if auth.secret.is_some() || headers.contains_key(AUTHORIZATION) {
         return Err(oauth_error("invalid_request"));
@@ -1021,7 +1028,8 @@ pub(super) async fn authenticate_client(
         return Err(invalid_client());
     };
     let pk: Uuid = row.try_get("id").map_err(db_error)?;
-    client_assertion::verify(s, realm, pk, client_id, &jwks, assertion).await
+    client_assertion::verify(s, realm, pk, client_id, &jwks, assertion).await?;
+    client_policy::check_auth_method(s, realm, "private_key_jwt").await
 }
 pub(super) fn verify_client(
     row: &sqlx::postgres::PgRow,

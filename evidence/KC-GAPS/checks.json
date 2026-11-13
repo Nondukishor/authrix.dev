@@ -250,6 +250,94 @@
     {
       "check": "impersonation is audited with the administrator as actor",
       "pass": true
+    },
+    {
+      "check": "public client registered before any policy",
+      "pass": true
+    },
+    {
+      "check": "secret client registered before any policy",
+      "pass": true
+    },
+    {
+      "check": "client policy needs the operator bearer",
+      "pass": true
+    },
+    {
+      "check": "default policy allows every method",
+      "pass": true
+    },
+    {
+      "check": "invalid policy rejected: unknown method",
+      "pass": true
+    },
+    {
+      "check": "invalid policy rejected: empty methods",
+      "pass": true
+    },
+    {
+      "check": "invalid policy rejected: contradiction",
+      "pass": true
+    },
+    {
+      "check": "unknown policy fields rejected",
+      "pass": true
+    },
+    {
+      "check": "confidential-only policy reports the existing public client",
+      "pass": true
+    },
+    {
+      "check": "policy blocks registering a public client",
+      "pass": true
+    },
+    {
+      "check": "policy stops an existing public client at the token endpoint",
+      "pass": true
+    },
+    {
+      "check": "secret client still authenticates",
+      "pass": true
+    },
+    {
+      "check": "key-only policy reports secret clients",
+      "pass": true
+    },
+    {
+      "check": "key-only policy rejects client_secret authentication",
+      "pass": true
+    },
+    {
+      "check": "key-only policy blocks registering a secret client",
+      "pass": true
+    },
+    {
+      "check": "PAR policy rejects a plain authorization request",
+      "pass": true
+    },
+    {
+      "check": "PAR policy accepts a pushed request",
+      "pass": true
+    },
+    {
+      "check": "pushed request continues to sign-in",
+      "pass": true
+    },
+    {
+      "check": "DPoP policy rejects a token request without a proof",
+      "pass": true
+    },
+    {
+      "check": "DPoP policy issues a bound token with a proof",
+      "pass": true
+    },
+    {
+      "check": "relaxing the policy restores ordinary bearer tokens",
+      "pass": true
+    },
+    {
+      "check": "policy changes are audited",
+      "pass": true
     }
   ]
 }

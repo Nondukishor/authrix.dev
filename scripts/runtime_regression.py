@@ -42,6 +42,7 @@ def main():
     parser.add_argument('--ext', action='store_true')
     parser.add_argument('--forms', action='store_true')
     parser.add_argument('--keycloak-gaps', action='store_true')
+    parser.add_argument('--pkjwt', action='store_true')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     os.environ['IDENTITY_TEST_ORIGIN']=f'http://127.0.0.1:{args.port}'
@@ -64,6 +65,7 @@ def main():
     if args.oidc: OUT=ROOT/'evidence/OIDC-01'
     if args.tokens: OUT=ROOT/'evidence/TOKENS-01'
     if args.keycloak_gaps: OUT=ROOT/'evidence/KC-GAPS'
+    if args.pkjwt: OUT=ROOT/'evidence/GAP-PKJWT'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -152,9 +154,10 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt) and iteration == 1:
 
-                    if args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]
+                    if args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
+                    elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]
                     elif args.ext:scripts=["scripts/ext_regression.py","scripts/advanced_ext_regression.py"]
                     elif args.console:scripts=[["node_modules/.bin/playwright","test"]]
                     elif args.scim:scripts=["scripts/scim_regression.py"]

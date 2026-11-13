@@ -198,9 +198,11 @@
       "keycloak": "Client configuration policies",
       "kc_key": "CLIENT_POLICIES",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "A scope can require a role. That is not Keycloak client policies, executors, or profiles."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "A realm policy can require confidential clients, restrict client authentication methods, require PAR, and require DPoP. It applies to every client at registration and on each request, and lists clients that no longer comply. There are no conditions, profiles, PKCE or redirect executors, or FAPI profiles."
     },
     {
       "id": "feature.CIBA",

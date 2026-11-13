@@ -607,6 +607,9 @@ pub(crate) async fn create_application(
     )?;
     let backchannel_logout_session_required =
         req.backchannel_logout_session_required.unwrap_or(true);
+    crate::client_policy::load(&s.pool, realm)
+        .await?
+        .admits(kind.confidential(), false)?;
     let (secret, hash) = if kind.confidential() {
         let (secret, hash) = tokio::task::spawn_blocking(application_secret)
             .await

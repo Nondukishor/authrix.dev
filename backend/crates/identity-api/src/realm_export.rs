@@ -369,6 +369,7 @@ async fn import_realm_bundle(
         scopes_imported += 1;
     }
 
+    let policy = crate::client_policy::load(pool, realm).await?;
     let mut clients_imported = 0usize;
     let mut generated_client_secrets = Vec::new();
     for client in &bundle.clients {
@@ -402,6 +403,7 @@ async fn import_realm_bundle(
         }
         let bcl_uri =
             backchannel_logout::validate_optional_uri(client.backchannel_logout_uri.as_deref())?;
+        policy.admits(client.client_type == "confidential", false)?;
         let existing: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND client_id=$2")
                 .bind(realm)

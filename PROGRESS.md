@@ -875,3 +875,8 @@
 - Harness: `security_regression.py` origin follows the test port.
 - Command and exit code: `cargo test -p identity-api --locked` (0, 134); `cargo clippy --all-targets` (0); `runtime_regression.py --keycloak-gaps/--mfa/--authz/--session/--security --port 18193` (0).
 - Risks: policy choices need owner confirmation; no impersonator token claim.
+
+#### 2026-11-14 — GAP-CLIENT-POLICIES
+- Changes: Migration `0087_realm_client_policies.sql`; `client_policy.rs` (operator `GET/PUT /v1/realms/{realm}/client-policies`, validation, `noncompliant_clients`, audit). Enforcement in `oauth::authenticate_client` (method), `resolve_authorize` (PAR), `dpop::check` (token endpoint), operator/buyer/import registration. `docs/CLIENT-POLICIES.md`; matrix row `local`.
+- Harness: `runtime_regression.py --pkjwt` reruns the private_key_jwt suite on a disposable database.
+- Command and exit code: `runtime_regression.py --keycloak-gaps/--pkjwt/--ext/--oauth/--clients/--tokens --port 18193` (0); `environment_regression.py` via wrapper (0); `cargo clippy --all-targets` (0).

@@ -1,0 +1,45 @@
+PASS create tenant 201
+PASS create realm 201
+PASS discovery 200
+PASS reject jwks on public client 400
+PASS reject private key material 400
+PASS reject symmetric key 400
+PASS reject weak RSA key 400
+PASS reject registration without admin 401
+PASS register private_key_jwt client 201
+PASS client_credentials with assertion aud=issuer 200
+PASS client_credentials with assertion aud=token_endpoint 200
+PASS first use 200
+PASS replayed jti rejected 401
+PASS reject wrong audience 401
+PASS reject iss/sub mismatch 401
+PASS reject iss is another client 401
+PASS reject expired 401
+PASS reject lifetime over 300 s 401
+PASS reject missing jti 401
+PASS reject not yet valid 401
+PASS reject unregistered key 401
+PASS reject unregistered key with registered kid 401
+PASS reject alg none 401
+PASS reject garbage 401
+PASS reject unknown assertion type 401
+PASS reject assertion plus client_secret 400
+PASS reject assertion plus Basic 400
+PASS reject secret for key client 401
+PASS reject no credentials for key client 401
+PASS register secret client 201
+PASS reject assertion for secret client 401
+PASS create second realm 201
+PASS reject assertion at another realm 400
+PASS introspect with assertion 200
+PASS revoke with assertion 200
+PASS introspect after revoke 200
+PASS PAR with assertion 201
+PASS rotate without admin 401
+PASS rotate rejects private key 400
+PASS rotate refuses secret client 404
+PASS rotate to new key 204
+PASS old key rejected after rotation 401
+PASS new key accepted after rotation 200
+PASS DB rejects secret plus jwks 0
+ALL 44 CHECKS PASSED

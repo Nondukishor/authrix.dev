@@ -24,6 +24,14 @@ pub(super) async fn check(
     access: Option<&str>,
 ) -> Result<Option<String>, ApiError> {
     let Some(header) = headers.get("dpop") else {
+        // A realm client policy can make proof-of-possession mandatory at the token endpoint.
+        if endpoint == "token"
+            && crate::client_policy::load(&s.pool, realm)
+                .await?
+                .require_dpop
+        {
+            return Err(error());
+        }
         return Ok(None);
     };
     if headers.get_all("dpop").iter().count() != 1 {

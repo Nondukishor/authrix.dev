@@ -136,7 +136,7 @@ ROWS = [
     row(FEATURES[14], "local", "Exchange is one hop between allowlisted confidential clients in the same realm and tenant. It cannot expand scope, impersonate, accept an external token, or chain.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[15], "absent", ABSENT),
     row(FEATURES[16], "local", "WebAuthn registration and assertion were tested locally with a software authenticator. A Keycloak WebAuthn ceremony was not part of the suite.", ("evidence/MFA-01/regressions.json",)),
-    row(FEATURES[17], "absent", "A scope can require a role. That is not Keycloak client policies, executors, or profiles."),
+    row(FEATURES[17], "local", "A realm policy can require confidential clients, restrict client authentication methods, require PAR, and require DPoP. It applies to every client at registration and on each request, and lists clients that no longer comply. There are no conditions, profiles, PKCE or redirect executors, or FAPI profiles.", ("evidence/KC-GAPS/checks.json",)),
     row(FEATURES[18], "local", "CIBA is poll-only. The user approves in this server's browser with password and TOTP. There is no ping or push backchannel.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[19], "local", "PAR stores the authorize request for a confidential client. Request-object JWTs and remote request URIs are rejected.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[20], "absent", ABSENT),

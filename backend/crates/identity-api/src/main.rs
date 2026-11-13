@@ -9,6 +9,7 @@ mod browser;
 mod buyer;
 mod ciba;
 mod client_assertion;
+mod client_policy;
 mod client_scopes;
 mod console;
 mod console_admin;
@@ -597,6 +598,9 @@ async fn register_client(
         }
         client_assertion::validate_jwks(jwks)?;
     }
+    client_policy::load(&s.pool, req.realm_id)
+        .await?
+        .admits(req.confidential.unwrap_or(false), req.jwks.is_some())?;
     let id = Uuid::new_v4();
     let secret = if req.confidential.unwrap_or(false) && req.jwks.is_none() {
         Some(format!(
@@ -1261,6 +1265,10 @@ async fn main() {
         .route(
             "/v1/realms/{realm_id}/clients/{client_id}/jwks",
             axum::routing::put(replace_client_jwks),
+        )
+        .route(
+            "/v1/realms/{realm_id}/client-policies",
+            get(client_policy::get).put(client_policy::put),
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes",
