@@ -2167,7 +2167,7 @@ fn png_crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-fn validate_branding_png(bytes: &[u8]) -> Result<(i32, i32), ApiError> {
+pub(crate) fn validate_branding_png(bytes: &[u8]) -> Result<(i32, i32), ApiError> {
     const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if bytes.len() < 45 || bytes.len() > 1_048_576 || !bytes.starts_with(SIGNATURE) {
         return Err(invalid("logo must be a PNG image no larger than 1 MiB"));
@@ -2253,7 +2253,9 @@ fn validate_branding_png(bytes: &[u8]) -> Result<(i32, i32), ApiError> {
     Ok((width, height))
 }
 
-fn validate_branding_favicon(bytes: &[u8]) -> Result<(i32, i32, &'static str), ApiError> {
+pub(crate) fn validate_branding_favicon(
+    bytes: &[u8],
+) -> Result<(i32, i32, &'static str), ApiError> {
     const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if bytes.len() < 45 || bytes.len() > 262_144 {
         return Err(invalid("favicon must be between 45 B and 256 KiB"));
@@ -3340,23 +3342,30 @@ fn normalize_branding(mut branding: LoginBranding) -> Result<LoginBranding, ApiE
             if trimmed.len() > 8192 {
                 return Err(invalid("custom CSS exceeds 8192 characters"));
             }
-            let lower = trimmed.to_ascii_lowercase();
-            if lower.contains("<script")
-                || lower.contains("</style")
-                || lower.contains("javascript:")
-                || lower.contains("expression(")
-                || lower.contains("@import")
-                || lower.contains("behavior:")
-                || lower.contains("-moz-binding")
-            {
-                return Err(invalid(
-                    "custom CSS contains disallowed content or directives",
-                ));
-            }
+            check_login_css(&trimmed)?;
             branding.custom_css = Some(trimmed);
         }
     }
     Ok(branding)
+}
+
+/// Content rules for CSS injected into login pages (realm branding and installed themes). The
+/// page CSP (`img-src 'self' data:`, no external fonts or connections) is the second layer.
+pub(crate) fn check_login_css(css: &str) -> Result<(), ApiError> {
+    let lower = css.to_ascii_lowercase();
+    if lower.contains("<script")
+        || lower.contains("</style")
+        || lower.contains("javascript:")
+        || lower.contains("expression(")
+        || lower.contains("@import")
+        || lower.contains("behavior:")
+        || lower.contains("-moz-binding")
+    {
+        return Err(invalid(
+            "custom CSS contains disallowed content or directives",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) async fn save_branding_override(
@@ -3504,7 +3513,7 @@ pub(crate) async fn resolve_login_branding(
     tenant: Uuid,
     realm: Uuid,
     return_to: &str,
-) -> Result<(LoginBranding, String), ApiError> {
+) -> Result<(LoginBranding, String, serde_json::Value), ApiError> {
     let mut client_id = None;
     let mut organization_id = None;
     if let Some((path, query)) = return_to.split_once('?')
@@ -3521,7 +3530,13 @@ pub(crate) async fn resolve_login_branding(
             }
         }
     }
-    let base = read_login_branding(s, tenant, realm).await?;
+    let (base, messages) = crate::themes::apply(
+        s,
+        tenant,
+        realm,
+        read_login_branding(s, tenant, realm).await?,
+    )
+    .await?;
 
     let mut app_branding = None;
     if let Some(client_id_val) = client_id {
@@ -3583,7 +3598,7 @@ pub(crate) async fn resolve_login_branding(
                 .or_else(|| app.and_then(|a| a.favicon_url.clone()))
                 .or(base.favicon_url),
         };
-        return Ok((effective, "organization".into()));
+        return Ok((effective, "organization".into(), messages));
     }
 
     if let Some(app) = app_branding {
@@ -3596,10 +3611,10 @@ pub(crate) async fn resolve_login_branding(
             logo_url: app.logo_url.or(base.logo_url),
             favicon_url: app.favicon_url.or(base.favicon_url),
         };
-        return Ok((effective, "application".into()));
+        return Ok((effective, "application".into(), messages));
     }
 
-    Ok((base, "realm".into()))
+    Ok((base, "realm".into(), messages))
 }
 
 #[derive(Deserialize)]

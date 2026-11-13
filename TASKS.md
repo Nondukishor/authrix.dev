@@ -306,6 +306,10 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Depends: OPER-01
   - 2026-11-14: done. `scripts/runtime_regression.py --telemetry` passes 17/17 (`evidence/OBS-OTEL/checks.json`). Fixed: unvalidated traceparent IDs were echoed; exporter ran without configuration; browser sign-in failures and logouts were not counted; `/metrics` was public.
 
+- [x] **GAP-THEMES [P2]** Installable login themes
+  - Depends: SAAS-01
+  - 2026-11-14: done. Migration 0089, `themes.rs`, `login-themes.tsx`, `docs/THEMES.md`; track 8 of `runtime_regression.py --keycloak-gaps` passes. No templates, scripts or inheritance by design.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

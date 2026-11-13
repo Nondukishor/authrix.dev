@@ -1,4 +1,5 @@
 import { getText } from "@identity/i18n/server";
+import { withOverrides } from "@identity/i18n/text";
 import { landingUrl } from "@identity/ui/utils/urls";
 import { identityColors } from "@identity/ui/tokens";
 import { Alert, Box, Button } from "@mui/material";
@@ -15,7 +16,7 @@ type Props = {
 };
 
 export default async function LoginPage({ searchParams }: Props) {
-  const tx = await getText();
+  const baseText = await getText();
   const query = await searchParams;
   const hasReturnTo = Object.hasOwn(query, "return_to");
   const returnTo = typeof query.return_to === "string" ? query.return_to : "";
@@ -31,6 +32,7 @@ export default async function LoginPage({ searchParams }: Props) {
     }
   }
 
+  const tx = withOverrides(baseText, config?.messages);
   const buyerLogin = !hasReturnTo;
   return (
     <>

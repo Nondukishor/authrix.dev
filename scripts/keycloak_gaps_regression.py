@@ -65,8 +65,11 @@ def req(method, path, body=None, headers=None, form=False, full=False):
         resp = HTTP.open(r, timeout=15)
     except urllib.error.HTTPError as e:
         resp = e
-    raw = resp.read().decode()
+    body = resp.read()
     ct = resp.headers.get("Content-Type", "")
+    if ct.startswith("image/"):
+        return (resp.code, body, resp.headers) if full else (resp.code, body)
+    raw = body.decode()
     parsed = json.loads(raw) if "json" in ct and raw else raw
     return (resp.code, parsed, resp.headers) if full else (resp.code, parsed)
 
@@ -616,6 +619,92 @@ try:
     check("policy changes are audited", int(sql(
         f"SELECT count(*) FROM audit_events WHERE action='realm.client_policy_updated' AND resource_id='{realm3}';")) >= 5)
     print("PASS 7: Realm client policies")
+
+    # 8. Installable login themes
+    import binascii
+    import struct
+
+    def png(width=4, height=4):
+        def chunk(kind, data):
+            payload = kind + data
+            return struct.pack(">I", len(data)) + payload + struct.pack(">I", binascii.crc32(payload) & 0xffffffff)
+        header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+        pixels = zlib.compress((b"\x00" + b"\x20\x80\xc0\xff" * width) * height)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+
+    image = base64.b64encode(png()).decode()
+    sql(f"INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission) VALUES "
+        f"('{tenant_id}','{realm1}','{role_id}','admin:branding:manage');")
+    theme_pkg = {
+        "name": "acme", "version": "1.0.0", "type": "login",
+        "properties": {"primary_color": "#123456", "background_color": "#fafafa"},
+        "css": ".acme-theme-marker { border-radius: 4px }",
+        "messages": {"en": {"Sign in": "Log in to Acme"}, "fr": {"Sign in": "Connexion Acme"}},
+        "logo": image, "favicon": image,
+    }
+    themes_path = f"/realms/{realm1}/buyer-api/themes"
+    st, _ = req("POST", themes_path, theme_pkg, {"Origin": ORIGIN})
+    check("theme install requires a session", st == 401, st)
+    for label, bad, want in (
+        ("templates are rejected", dict(theme_pkg, template="<#import 'x'>"), 422),
+        ("script URLs in CSS are rejected", dict(theme_pkg, css="a{background:url(javascript:alert(1))}"), 400),
+        ("@import is rejected", dict(theme_pkg, css="@import url(https://evil.example/x.css);"), 400),
+        ("closing the style element is rejected", dict(theme_pkg, css="</style><script>alert(1)</script>"), 400),
+        ("only login themes are accepted", dict(theme_pkg, type="account"), 400),
+        ("a logo must be a valid PNG", dict(theme_pkg, logo=base64.b64encode(b"<svg onload=alert(1)>" * 4).decode()), 400),
+        ("message values must be plain text", dict(theme_pkg, messages={"en": {"Sign in": "a\u0000b"}}), 400),
+        ("versions must be MAJOR.MINOR.PATCH", dict(theme_pkg, version="latest"), 400),
+    ):
+        st, _ = req("POST", themes_path, bad, owner_hdr)
+        check(f"theme package: {label}", st == want, (st, _))
+    st, installed = req("POST", themes_path, theme_pkg, owner_hdr)
+    check("install a theme", st == 201 and installed["has_logo"] and installed["has_favicon"]
+          and installed["locales"] == ["en", "fr"] and installed["selected_by"] == [], (st, installed))
+    theme_id = installed["id"]
+    st, _ = req("POST", themes_path, theme_pkg, owner_hdr)
+    check("the same version cannot be installed twice", st == 409, st)
+    st, exported = req("GET", f"{themes_path}/{theme_id}/package", headers=owner_hdr)
+    check("export returns the installed package", st == 200 and exported == theme_pkg, (st, str(exported)[:200]))
+    st, _ = req("GET", f"/browser/theme-assets/{theme_id}/logo")
+    check("assets of an unselected theme are not served", st == 404, st)
+
+    return_to = urllib.parse.quote(f"/realms/{realm1}/console/account", safe="")
+    st, before = req("GET", f"/browser/login-config?return_to={return_to}")
+    check("login config without a theme has no overrides", st == 200 and before["messages"] == {}
+          and ".acme-theme-marker" not in (before["branding"].get("custom_css") or ""), (st, before))
+    foreign_theme = str(uuid.uuid4())
+    st, foreign_tenant = req("POST", "/v1/tenants", {"slug": "theme-other-" + uuid.uuid4().hex[:8]}, admin_hdr)
+    sql(f"INSERT INTO login_themes(id, tenant_id, name, version) VALUES "
+        f"('{foreign_theme}', '{foreign_tenant['id']}', 'foreign', '1.0.0');")
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": foreign_theme}, owner_hdr)
+    check("a realm cannot select another tenant's theme", st == 404, st)
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": theme_id}, owner_hdr)
+    check("select the theme for the realm", st == 204, st)
+    st, after = req("GET", f"/browser/login-config?return_to={return_to}")
+    b = after["branding"]
+    check("login config applies theme colors, assets, CSS and messages", st == 200
+          and b["primary_color"] == "#123456"
+          and b["logo_url"] == f"/browser/theme-assets/{theme_id}/logo"
+          and b["favicon_url"] == f"/browser/theme-assets/{theme_id}/favicon"
+          and ".acme-theme-marker" in b["custom_css"]
+          and after["messages"]["en"]["Sign in"] == "Log in to Acme", (st, after))
+    st, logo, h = req("GET", f"/browser/theme-assets/{theme_id}/logo", full=True)
+    check("theme logo is served sandboxed as PNG", st == 200 and h.get("Content-Type") == "image/png"
+          and "sandbox" in h.get("Content-Security-Policy", "") and h.get("X-Content-Type-Options") == "nosniff", (st, dict(h)))
+    st, _ = req("GET", f"/browser/theme-assets/{theme_id}/css")
+    check("unknown asset kinds are not served", st == 404, st)
+    st, _ = req("DELETE", f"{themes_path}/{theme_id}", headers=owner_hdr)
+    check("a selected theme cannot be uninstalled", st == 409, st)
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": None}, owner_hdr)
+    st, cleared = req("GET", f"/browser/login-config?return_to={return_to}")
+    check("clearing the selection restores the default look", cleared["messages"] == {}
+          and cleared["branding"]["primary_color"] != "#123456", cleared)
+    st, _ = req("DELETE", f"{themes_path}/{theme_id}", headers=owner_hdr)
+    check("an unselected theme can be uninstalled", st == 204, st)
+    check("theme actions are audited", sql(
+        f"SELECT count(*) FROM audit_events WHERE tenant_id='{tenant_id}' AND action IN "
+        "('theme.installed','theme.removed','realm.login_theme_selected');") == "4")
+    print("PASS 8: Installable login themes")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

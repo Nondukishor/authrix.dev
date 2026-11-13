@@ -847,9 +847,11 @@
       "keycloak": "Themes",
       "kc_key": "core",
       "kc_type": "core",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Pages use this server's fixed markup. Keycloak themes cannot be installed."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Owners install versioned login theme packages (CSS, colors, logo, favicon, per-locale text) and select one per realm. Templates, scripts, inheritance, and account, admin or email theme types are not supported, and Keycloak theme JARs cannot be imported."
     },
     {
       "id": "core.import-export",

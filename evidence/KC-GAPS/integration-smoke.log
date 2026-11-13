@@ -5,3 +5,4 @@ PASS 4: Pending-email verification + Passkeys Conditional UI
 PASS 5: Authorization Services (RBAC/ABAC)
 PASS 6: Administrator impersonation
 PASS 7: Realm client policies
+PASS 8: Installable login themes

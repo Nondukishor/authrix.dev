@@ -114,7 +114,7 @@ These are product areas that Keycloak provides without a feature flag in that fi
 | Account console | local | `evidence/ADMIN-01/regressions.json` | The account console edits the signed-in user's profile, password, sessions, passkeys, and links. It is not the Keycloak account console. |
 | Events and auditing | local | `evidence/SEC-01/regressions.json`<br>`evidence/OPER-01/audit-checks.json` | New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser. |
 | Brute-force protection | local | `evidence/BASE-04/regressions.json` | Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode. |
-| Themes | absent |  | Pages use this server's fixed markup. Keycloak themes cannot be installed. |
+| Themes | local | `evidence/KC-GAPS/checks.json` | Owners install versioned login theme packages (CSS, colors, logo, favicon, per-locale text) and select one per realm. Templates, scripts, inheritance, and account, admin or email theme types are not supported, and Keycloak theme JARs cannot be imported. |
 | Realm import and export | local | `evidence/KC-GAPS/checks.json` | A versioned JSON bundle carries roles, client scopes with mappers, and clients without secrets. Import only creates missing objects and generates new client secrets. Workspace-operator roles are operator-only. Users, credentials, and the Keycloak realm JSON format are not supported. |
 | SCIM | local | `evidence/SCIM-01/regressions.json` | Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification. |
 

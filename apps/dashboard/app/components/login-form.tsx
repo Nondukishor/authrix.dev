@@ -1,6 +1,6 @@
 "use client";
 
-import { useText } from "@identity/i18n/text";
+import { useText, withOverrides } from "@identity/i18n/text";
 
 
 import { identityColors } from "@identity/ui/tokens";
@@ -19,7 +19,7 @@ export function LoginForm({
   returnTo: string;
   config: LoginConfig;
 }) {
-  const tx = useText();
+  const tx = withOverrides(useText(), config.messages);
 
   return (
     <>

@@ -338,6 +338,98 @@
     {
       "check": "policy changes are audited",
       "pass": true
+    },
+    {
+      "check": "theme install requires a session",
+      "pass": true
+    },
+    {
+      "check": "theme package: templates are rejected",
+      "pass": true
+    },
+    {
+      "check": "theme package: script URLs in CSS are rejected",
+      "pass": true
+    },
+    {
+      "check": "theme package: @import is rejected",
+      "pass": true
+    },
+    {
+      "check": "theme package: closing the style element is rejected",
+      "pass": true
+    },
+    {
+      "check": "theme package: only login themes are accepted",
+      "pass": true
+    },
+    {
+      "check": "theme package: a logo must be a valid PNG",
+      "pass": true
+    },
+    {
+      "check": "theme package: message values must be plain text",
+      "pass": true
+    },
+    {
+      "check": "theme package: versions must be MAJOR.MINOR.PATCH",
+      "pass": true
+    },
+    {
+      "check": "install a theme",
+      "pass": true
+    },
+    {
+      "check": "the same version cannot be installed twice",
+      "pass": true
+    },
+    {
+      "check": "export returns the installed package",
+      "pass": true
+    },
+    {
+      "check": "assets of an unselected theme are not served",
+      "pass": true
+    },
+    {
+      "check": "login config without a theme has no overrides",
+      "pass": true
+    },
+    {
+      "check": "a realm cannot select another tenant's theme",
+      "pass": true
+    },
+    {
+      "check": "select the theme for the realm",
+      "pass": true
+    },
+    {
+      "check": "login config applies theme colors, assets, CSS and messages",
+      "pass": true
+    },
+    {
+      "check": "theme logo is served sandboxed as PNG",
+      "pass": true
+    },
+    {
+      "check": "unknown asset kinds are not served",
+      "pass": true
+    },
+    {
+      "check": "a selected theme cannot be uninstalled",
+      "pass": true
+    },
+    {
+      "check": "clearing the selection restores the default look",
+      "pass": true
+    },
+    {
+      "check": "an unselected theme can be uninstalled",
+      "pass": true
+    },
+    {
+      "check": "theme actions are audited",
+      "pass": true
     }
   ]
 }

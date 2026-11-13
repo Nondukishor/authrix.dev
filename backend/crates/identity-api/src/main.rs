@@ -55,6 +55,7 @@ mod sessions;
 mod social;
 mod streams;
 mod telemetry;
+mod themes;
 mod user_metadata;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -1716,6 +1717,22 @@ async fn main() {
             post(buyer::rotate_application_secret),
         )
         .route(
+            "/realms/{realm_id}/buyer-api/themes",
+            get(themes::list).post(themes::install),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/themes/{theme_id}",
+            axum::routing::delete(themes::remove),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/themes/{theme_id}/package",
+            get(themes::export),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/login-theme",
+            axum::routing::put(themes::select),
+        )
+        .route(
             "/realms/{realm_id}/buyer-api/applications/{application_id}/rotated-secret",
             axum::routing::delete(buyer::invalidate_rotated_application_secret),
         )
@@ -1934,6 +1951,10 @@ async fn main() {
         .route(
             "/browser/login-assets/{asset_id}",
             get(buyer::serve_realm_logo),
+        )
+        .route(
+            "/browser/theme-assets/{theme_id}/{kind}",
+            get(themes::asset),
         )
         .route(
             "/browser/consent",

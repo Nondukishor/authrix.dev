@@ -889,3 +889,8 @@
 #### 2026-11-14 — OBS-OTEL
 - Changes: `telemetry.rs` accepts only lowercase-hex `traceparent` values and exports only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Browser sign-in failures (`browser.rs`) and logouts (`sessions.rs`, `/v1/logout`) are counted. The unauthenticated `/metrics` route is removed; `/v1/ops/metrics` stays operator-only. `docs/OBSERVABILITY.md`; matrix rows OpenTelemetry Tracing and user-event metrics now `local`.
 - Command and exit code: `runtime_regression.py --telemetry --port 18193` (0, 17/17); `cargo test` (0); `cargo clippy --all-targets` (0).
+
+#### 2026-11-14 — GAP-THEMES
+- Changes: Migration `0089_login_themes.sql` (`login_themes`, `realms.login_theme_id` same-tenant FK, restrict delete). `themes.rs`: install/list/export/uninstall/select buyer routes, sandboxed asset serving, `apply` under realm branding. `buyer.rs` shares `check_login_css` and image validators. `login-config` returns `messages`; `@identity/i18n` `withOverrides` applies them in the login page and form. Dashboard Branding page gains a Login themes section. `docs/THEMES.md`; matrix Themes row `local`.
+- Command and exit code: `runtime_regression.py --keycloak-gaps --port 18193` (0, track 8); `environment_regression.py` via wrapper (0, branding sections pass); `tsc --noEmit` and eslint (0); `withOverrides` helper check (0).
+- Risk: no browser test renders a themed login page.

@@ -161,6 +161,8 @@ struct LoginConfig {
     passwordless_email: bool,
     branding: buyer::LoginBranding,
     branding_scope: String,
+    /// Login-page text overrides from the realm's theme: `{locale: {english text: replacement}}`.
+    messages: serde_json::Value,
 }
 
 pub(super) async fn login_config(
@@ -178,7 +180,7 @@ pub(super) async fn login_config(
         .map_err(db_error)?
         .ok_or(invalid("realm unavailable"))?;
     let policy = flows::policy(&s.pool, realm).await?;
-    let (branding, branding_scope) =
+    let (branding, branding_scope, messages) =
         buyer::resolve_login_branding(&s, tenant_id, realm, &q.return_to).await?;
     let config = LoginConfig {
         tenant_id,
@@ -188,6 +190,7 @@ pub(super) async fn login_config(
             && passwordless::eligible_return(&q.return_to),
         branding,
         branding_scope,
+        messages,
     };
     Ok((
         [

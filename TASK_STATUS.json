@@ -1003,6 +1003,22 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: traceparent hex validation, opt-in exporter, browser sign-in failure and logout counters, removed unauthenticated /metrics. 17/17 checks."
+    },
+    {
+      "id": "GAP-THEMES",
+      "priority": "P2",
+      "dependencies": [
+        "SAAS-01"
+      ],
+      "title": "Installable login themes",
+      "status": "done",
+      "acceptance": "Versioned theme packages installed per tenant and selected per realm; CSS, colors, logo, favicon and per-locale text overrides; templates and scripts rejected; cross-tenant selection denied; in-use themes cannot be removed; export round-trips; audited.",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json",
+        "scripts/keycloak_gaps_regression.py"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0089, themes.rs, login-config messages, i18n withOverrides, dashboard Login themes section. docs/THEMES.md. Login page rendering of overrides checked by helper test and typecheck, not by a browser test."
     }
   ]
 }

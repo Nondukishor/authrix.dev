@@ -20,6 +20,7 @@ import ScheduleRounded from "@mui/icons-material/ScheduleRounded";
 import UploadFileRounded from "@mui/icons-material/UploadFileRounded";
 import { useEffect, useState } from "react";
 import { EmailBrandingSection } from "./email-branding";
+import { LoginThemesSection } from "./login-themes";
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -1209,6 +1210,10 @@ export function BrandingManagementPage({ realm }: { realm: string }) {
             {domainError}
           </Alert>
         ) : null}
+      </Box>
+
+      <Box sx={{ width: "100%" }}>
+        <LoginThemesSection realm={realm} />
       </Box>
 
       {/* SECTION 3: Email Branding & Templates */}

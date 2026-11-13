@@ -14,6 +14,8 @@ export type LoginConfig = {
     custom_css?: string | null;
   };
   branding_scope: "realm" | "application" | "organization";
+  /** Login-page text overrides from the realm's installed theme, by locale. */
+  messages?: Record<string, Record<string, string>>;
 };
 
 export async function getLoginConfig(returnTo: string): Promise<LoginConfig> {
