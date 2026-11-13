@@ -1,0 +1,12 @@
+
+Running 7 tests using 1 worker
+
+  ✓  1 e2e/applications.spec.mjs:96:1 › lists applications with search, copy, actions menu, and show more (1.9s)
+  ✓  2 e2e/applications.spec.mjs:141:1 › empty state offers a create action, and cancel creates nothing (639ms)
+  ✓  3 e2e/applications.spec.mjs:162:1 › shows the generated client secret exactly once with a warning (977ms)
+  ✓  4 e2e/applications.spec.mjs:196:1 › applies type-specific rules for public, machine-to-machine, and third-party apps (1.3s)
+  ✓  5 e2e/applications.spec.mjs:231:1 › shows remaining quota, trial banner, and the server limit error (922ms)
+  ✓  6 e2e/applications.spec.mjs:254:1 › imports client metadata from a URL to prefill the form (660ms)
+  ✓  7 e2e/applications.spec.mjs:273:1 › settings rename, rotate with confirmation, and delete from the danger zone (1.7s)
+
+  7 passed (10.0s)

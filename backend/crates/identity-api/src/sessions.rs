@@ -84,11 +84,17 @@ pub(super) async fn browser_logout(
     let hash = session_refresh::cookie_binding(&s, &headers, false)
         .await?
         .ok_or((StatusCode::UNAUTHORIZED, "browser login required".into()))?;
-    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
-        .bind(hash)
-        .execute(&s.pool)
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
+        .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
+        .bind(hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
     let secure = if browser::secure_cookie() {
         "; Secure"
     } else {

@@ -417,6 +417,10 @@ pub(super) async fn retire_stepped_up(
             .await
             .map_err(db_error)?;
     }
+    sqlx::query("SELECT set_config('identity.bcl_initiator','step_up',true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
     sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
         .bind(old)
         .execute(&mut **tx)

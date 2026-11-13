@@ -66,7 +66,11 @@ async function workspace(page, { apps = [], limit = 10, used, trialEndsAt = null
     state.patches.push({ id, body });
     state.apps = state.apps.map(app => app.id === id ? {
       ...app, ...(body.name ? { name: body.name } : {}),
-      ...(body.third_party === undefined ? {} : { third_party: body.third_party }), revision: app.revision + 1,
+      ...(body.third_party === undefined ? {} : { third_party: body.third_party }),
+      ...(body.redirect_uris === undefined ? {} : { redirect_uris: body.redirect_uris }),
+      ...(body.post_logout_redirect_uris === undefined ? {} : { post_logout_redirect_uris: body.post_logout_redirect_uris }),
+      ...(body.backchannel_logout_uri === undefined ? {} : { backchannel_logout_uri: body.backchannel_logout_uri }),
+      revision: app.revision + 1,
     } : app);
     return route.fulfill({ status: 204 });
   });
@@ -281,6 +285,15 @@ test('settings rename, rotate with confirmation, and delete from the danger zone
   await expect(page.getByRole('heading', { name: 'Orders API' })).toBeVisible();
   expect(state.patches.at(-1).body).toEqual({ expected_revision: 0, name: 'Orders API', third_party: true });
 
+  await page.getByRole('textbox', { name: 'Back-channel logout URI (HTTPS)' }).fill('https://orders.example.test/oidc/bcl');
+  await page.getByRole('button', { name: 'Save redirects' }).click();
+  expect(state.patches.at(-1).body).toEqual({
+    expected_revision: 1,
+    redirect_uris: ['https://orders.example.test/cb'],
+    post_logout_redirect_uris: [],
+    backchannel_logout_uri: 'https://orders.example.test/oidc/bcl',
+  });
+
   await page.getByRole('button', { name: 'Rotate secret' }).click();
   const confirm = page.getByRole('dialog', { name: 'Rotate client secret?' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
@@ -303,5 +316,5 @@ test('settings rename, rotate with confirmation, and delete from the danger zone
   await submit.click();
   await expect(page).toHaveURL(/section=applications$/);
   await expect(page.getByRole('heading', { name: 'No applications yet' })).toBeVisible();
-  expect(state.lifecycle).toEqual([{ id: app.id, body: { action: 'delete', expected_revision: 2, confirm_client_id: app.client_id } }]);
+  expect(state.lifecycle).toEqual([{ id: app.id, body: { action: 'delete', expected_revision: 3, confirm_client_id: app.client_id } }]);
 });

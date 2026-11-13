@@ -776,10 +776,19 @@
         "EXT-01"
       ],
       "title": "OIDC Back-Channel Logout (logout_token push to RPs)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Signed logout_token per OIDC Back-Channel Logout 1.0 (events claim, sid/sub, no nonce, jti); per-client URI registration and discovery metadata; initiators: RP logout, IdP logout, password change, session revoke, account delete; retries bounded; SSRF-guarded; positive and negative tests.",
-      "evidence": [],
-      "source": "docs/AUTH0-FEATURE-GAP.md"
+      "evidence": [
+        "evidence/GAP-BCL/bcl.json",
+        "evidence/GAP-BCL/bcl-regression.log",
+        "evidence/GAP-BCL/cargo-test-logout.log",
+        "evidence/GAP-BCL/environment-regression.log",
+        "evidence/GAP-BCL/dashboard-build.log",
+        "evidence/GAP-BCL/dashboard-playwright.log",
+        "docs/BACKCHANNEL-LOGOUT.md"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-13 (migration 0075, backchannel_logout.rs, docs/BACKCHANNEL-LOGOUT.md). RS256 logout_token with typ logout+jwt, events claim, sid (when backchannel_logout_session_required is true), sub, jti, iat, exp = iat + 120, and no nonce claim; discovery metadata (backchannel_logout_supported and backchannel_logout_session_supported); per-client registration on /v1/clients, /realms/{realm_id}/buyer-api/applications, client metadata import, and dashboard UI; all 5 initiators (rp_logout, idp_logout, password_change, session_revoke, account_delete); SKIP LOCKED worker with 4-attempt bounded backoff (1s/5s/30s), non-retry on HTTP 400, SSRF-guarded outbound HTTPS POST, and backchannel_logout.delivered audit events."
     },
     {
       "id": "GAP-LOGSTREAM",

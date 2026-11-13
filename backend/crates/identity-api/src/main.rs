@@ -3,6 +3,7 @@
 mod actions;
 mod assurance;
 mod authz;
+mod backchannel_logout;
 mod browser;
 mod buyer;
 mod ciba;
@@ -458,6 +459,10 @@ struct RegisterClient {
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    #[serde(default)]
+    backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    backchannel_logout_session_required: Option<bool>,
     confidential: Option<bool>,
     #[serde(default)]
     device_authorization_enabled: bool,
@@ -472,6 +477,9 @@ struct Client {
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backchannel_logout_uri: Option<String>,
+    backchannel_logout_session_required: bool,
     device_authorization_enabled: bool,
     #[serde(default)]
     ciba_enabled: bool,
@@ -498,6 +506,10 @@ async fn register_client(
             "invalid client or redirect URI (HTTPS exact URIs only)",
         ));
     }
+    let backchannel_logout_uri =
+        backchannel_logout::validate_optional_uri(req.backchannel_logout_uri.as_deref())?;
+    let backchannel_logout_session_required =
+        req.backchannel_logout_session_required.unwrap_or(true);
     if req.ciba_enabled && !req.confidential.unwrap_or(false) {
         return Err(invalid("CIBA requires a confidential client"));
     }
@@ -532,8 +544,8 @@ async fn register_client(
     } else {
         "public"
     };
-    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
-        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
+        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).fetch_optional(&s.pool).await.map_err(db_error)?;
     if row.is_none() {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -553,6 +565,8 @@ async fn register_client(
             client_id: req.client_id,
             redirect_uris: req.redirect_uris,
             post_logout_redirect_uris: req.post_logout_redirect_uris,
+            backchannel_logout_uri,
+            backchannel_logout_session_required,
             device_authorization_enabled: req.device_authorization_enabled,
             ciba_enabled: req.ciba_enabled,
             client_secret: secret,
@@ -957,11 +971,17 @@ async fn me(State(s): State<Shared>, headers: HeaderMap) -> Result<Json<WhoAmI>,
 }
 async fn logout(State(s): State<Shared>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let (_, _, hash) = session_identity(&s, &headers).await?;
-    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
-        .bind(hash)
-        .execute(&s.pool)
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
+        .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
+        .bind(hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1023,6 +1043,7 @@ async fn main() {
     actions::init().await;
     hooks::spawn_worker(state.clone());
     streams::spawn_worker(state.clone());
+    backchannel_logout::spawn_worker(state.clone());
     let protected = Router::new()
         .route("/v1/tenants", post(create_tenant))
         .route("/v1/identity-providers", post(federation_admin::create))

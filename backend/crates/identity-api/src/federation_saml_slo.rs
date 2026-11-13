@@ -124,6 +124,10 @@ pub(crate) async fn logout_start(
     sqlx::query("INSERT INTO federation_saml_logout_transactions(relay_hash,realm_id,provider_id,request_id,user_id,tenant_id) VALUES ($1,$2,$3,$4,$5,$6)")
  .bind(Sha256::digest(relay.as_bytes()).to_vec()).bind(realm).bind(pid).bind(&request_id).bind(user).bind(tenant).execute(&mut *tx).await.map_err(db_error)?;
     // Local sign-out is immediate and triggers session-bound OAuth revocation.
+    sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
         .bind(hash)
         .execute(&mut *tx)
@@ -551,6 +555,10 @@ async fn idp_logout(
     if fresh.rows_affected() != 1 {
         return Err((StatusCode::UNAUTHORIZED, "replayed logout request".into()));
     }
+    sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     // No SessionIndex means every session of this subject at this IdP.
     let ended: Vec<Vec<u8>> = sqlx::query_scalar("DELETE FROM user_sessions WHERE token_hash IN (SELECT session_hash FROM federation_saml_sessions WHERE realm_id=$1 AND provider_id=$2 AND name_id=$3 AND ($4::text IS NULL OR name_id_format IS NULL OR name_id_format=$4) AND (cardinality($5::text[])=0 OR session_index=ANY($5))) RETURNING token_hash")
         .bind(realm).bind(pid).bind(&request.name_id).bind(&request.format).bind(&request.session_indexes)

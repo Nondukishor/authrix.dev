@@ -185,13 +185,17 @@ fn validate_application_policy(
     third_party: bool,
     redirect_uris: &[String],
     post_logout_redirect_uris: &[String],
-) -> Result<(), ApiError> {
+    backchannel_logout_uri: Option<&str>,
+) -> Result<Option<String>, ApiError> {
     if third_party && !kind.interactive() {
         return Err(invalid(
             "a third-party application must sign users in; machine-to-machine is not allowed",
         ));
     }
-    if !kind.interactive() && !(redirect_uris.is_empty() && post_logout_redirect_uris.is_empty()) {
+    let bcl_uri = backchannel_logout::validate_optional_uri(backchannel_logout_uri)?;
+    if !kind.interactive()
+        && !(redirect_uris.is_empty() && post_logout_redirect_uris.is_empty() && bcl_uri.is_none())
+    {
         return Err(invalid(
             "machine-to-machine applications do not use callback or logout URLs",
         ));
@@ -203,7 +207,7 @@ fn validate_application_policy(
             "invalid callback or logout URL (HTTPS exact URIs only)",
         ));
     }
-    Ok(())
+    Ok(bcl_uri)
 }
 
 /// Live applications allowed per tenant, across all of its environments. `None` is unlimited.
@@ -259,6 +263,8 @@ pub(crate) struct Application {
     scope_assignments: Vec<BuyerScopeAssignment>,
     redirect_uris: Vec<String>,
     post_logout_redirect_uris: Vec<String>,
+    backchannel_logout_uri: Option<String>,
+    backchannel_logout_session_required: bool,
 }
 
 const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id) AS name, \
@@ -267,6 +273,7 @@ const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id
     to_char(oc.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_at, \
     to_char(oc.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS updated_at, \
     oc.redirect_uris, oc.post_logout_redirect_uris, \
+    oc.backchannel_logout_uri, oc.backchannel_logout_session_required, \
     COALESCE((SELECT jsonb_agg(jsonb_build_object('scope_id',a.scope_id,'kind',a.kind) \
       ORDER BY a.scope_id) FROM client_scope_assignments a WHERE a.client_pk=oc.id \
       AND a.realm_id=oc.realm_id AND a.tenant_id=r.tenant_id),'[]'::jsonb) AS scope_assignments";
@@ -296,6 +303,10 @@ fn application_row(r: sqlx::postgres::PgRow) -> Result<Application, ApiError> {
             r.try_get("post_logout_redirect_uris").map_err(db_error)?,
         )
         .map_err(|_| invalid("invalid stored logout URI"))?,
+        backchannel_logout_uri: r.try_get("backchannel_logout_uri").map_err(db_error)?,
+        backchannel_logout_session_required: r
+            .try_get("backchannel_logout_session_required")
+            .map_err(db_error)?,
     })
 }
 
@@ -353,6 +364,10 @@ pub(crate) struct CreateApplication {
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    #[serde(default)]
+    backchannel_logout_uri: Option<String>,
+    #[serde(default)]
+    backchannel_logout_session_required: Option<bool>,
 }
 #[derive(Serialize)]
 pub(crate) struct CreatedApplication {
@@ -416,26 +431,59 @@ mod tests {
     #[test]
     fn type_and_third_party_rules() {
         let callback = vec!["https://app.example.test/callback".to_owned()];
-        assert!(validate_application_policy(ApplicationType::Spa, true, &callback, &[]).is_ok());
-        assert!(validate_application_policy(ApplicationType::Native, false, &[], &[]).is_ok());
         assert!(
-            validate_application_policy(ApplicationType::MachineToMachine, false, &[], &[]).is_ok()
+            validate_application_policy(ApplicationType::Spa, true, &callback, &[], None).is_ok()
+        );
+        assert!(
+            validate_application_policy(ApplicationType::Native, false, &[], &[], None).is_ok()
+        );
+        assert!(
+            validate_application_policy(
+                ApplicationType::RegularWeb,
+                false,
+                &callback,
+                &[],
+                Some("https://app.example.test/backchannel-logout")
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_application_policy(ApplicationType::MachineToMachine, false, &[], &[], None)
+                .is_ok()
         );
         // A third-party application cannot run without a consenting user.
         assert!(
-            validate_application_policy(ApplicationType::MachineToMachine, true, &[], &[]).is_err()
-        );
-        // Machine-to-machine applications never redirect a browser.
-        assert!(
-            validate_application_policy(ApplicationType::MachineToMachine, false, &callback, &[])
+            validate_application_policy(ApplicationType::MachineToMachine, true, &[], &[], None)
                 .is_err()
+        );
+        // Machine-to-machine applications never redirect a browser or receive session logout pushes.
+        assert!(
+            validate_application_policy(
+                ApplicationType::MachineToMachine,
+                false,
+                &callback,
+                &[],
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            validate_application_policy(
+                ApplicationType::MachineToMachine,
+                false,
+                &[],
+                &[],
+                Some("https://app.example.test/backchannel-logout")
+            )
+            .is_err()
         );
         assert!(
             validate_application_policy(
                 ApplicationType::RegularWeb,
                 false,
                 &["http://app.example.test/callback".to_owned()],
-                &[]
+                &[],
+                None
             )
             .is_err()
         );
@@ -529,12 +577,15 @@ pub(crate) async fn create_application(
     let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
     let name = application_name(&req.name)?;
     let kind = req.application_type;
-    validate_application_policy(
+    let backchannel_logout_uri = validate_application_policy(
         kind,
         req.third_party,
         &req.redirect_uris,
         &req.post_logout_redirect_uris,
+        req.backchannel_logout_uri.as_deref(),
     )?;
+    let backchannel_logout_session_required =
+        req.backchannel_logout_session_required.unwrap_or(true);
     let (secret, hash) = if kind.confidential() {
         let (secret, hash) = tokio::task::spawn_blocking(application_secret)
             .await
@@ -580,9 +631,10 @@ pub(crate) async fn create_application(
     }
     let result = sqlx::query(
         "INSERT INTO oauth_clients(id,realm_id,client_id,display_name,application_type,third_party,
-            redirect_uris,client_type,secret_hash,post_logout_redirect_uris)
-         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10 FROM realms r
-         WHERE r.id=$2 AND r.tenant_id=$11 AND r.enabled",
+            redirect_uris,client_type,secret_hash,post_logout_redirect_uris,
+            backchannel_logout_uri,backchannel_logout_session_required)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM realms r
+         WHERE r.id=$2 AND r.tenant_id=$13 AND r.enabled",
     )
     .bind(id)
     .bind(realm)
@@ -598,6 +650,8 @@ pub(crate) async fn create_application(
     })
     .bind(hash)
     .bind(serde_json::json!(&req.post_logout_redirect_uris))
+    .bind(&backchannel_logout_uri)
+    .bind(backchannel_logout_session_required)
     .bind(c.tenant)
     .execute(&mut *tx)
     .await
@@ -642,6 +696,8 @@ struct ClientMetadata {
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
+    backchannel_logout_uri: Option<String>,
+    backchannel_logout_session_required: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -650,6 +706,10 @@ pub(crate) struct ApplicationPrefill {
     application_type: ApplicationType,
     redirect_uris: Vec<String>,
     post_logout_redirect_uris: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backchannel_logout_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backchannel_logout_session_required: Option<bool>,
 }
 
 fn metadata_prefill(url: &str, doc: ClientMetadata) -> Result<ApplicationPrefill, ApiError> {
@@ -672,11 +732,12 @@ fn metadata_prefill(url: &str, doc: ClientMetadata) -> Result<ApplicationPrefill
     } else {
         ApplicationType::RegularWeb
     };
-    validate_application_policy(
+    let backchannel_logout_uri = validate_application_policy(
         application_type,
         false,
         &doc.redirect_uris,
         &doc.post_logout_redirect_uris,
+        doc.backchannel_logout_uri.as_deref(),
     )?;
     Ok(ApplicationPrefill {
         name: doc
@@ -686,6 +747,8 @@ fn metadata_prefill(url: &str, doc: ClientMetadata) -> Result<ApplicationPrefill
         application_type,
         redirect_uris: doc.redirect_uris,
         post_logout_redirect_uris: doc.post_logout_redirect_uris,
+        backchannel_logout_uri,
+        backchannel_logout_session_required: doc.backchannel_logout_session_required,
     })
 }
 
@@ -1120,6 +1183,13 @@ fn application_secret() -> Result<(String, String), ApiError> {
     Ok((secret, hash))
 }
 
+fn optional_nullable_string<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EditApplication {
@@ -1128,6 +1198,9 @@ pub(crate) struct EditApplication {
     third_party: Option<bool>,
     redirect_uris: Option<Vec<String>>,
     post_logout_redirect_uris: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "optional_nullable_string")]
+    backchannel_logout_uri: Option<Option<String>>,
+    backchannel_logout_session_required: Option<bool>,
 }
 
 fn application_conflict() -> ApiError {
@@ -1161,7 +1234,8 @@ pub(crate) async fn edit_application(
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let current = sqlx::query(
         "SELECT c.application_type, c.client_type, c.third_party, c.redirect_uris,
-                c.post_logout_redirect_uris
+                c.post_logout_redirect_uris, c.backchannel_logout_uri,
+                c.backchannel_logout_session_required
          FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
            AND c.buyer_deleted_at IS NULL AND c.buyer_revision=$4
@@ -1198,15 +1272,31 @@ pub(crate) async fn edit_application(
         Some(uris) => uris,
         None => stored_uris("post_logout_redirect_uris")?,
     };
-    validate_application_policy(
+    let stored_bcl_uri: Option<String> = current
+        .try_get("backchannel_logout_uri")
+        .map_err(db_error)?;
+    let raw_bcl_uri = match &req.backchannel_logout_uri {
+        Some(value) => value.as_deref(),
+        None => stored_bcl_uri.as_deref(),
+    };
+    let backchannel_logout_uri = validate_application_policy(
         kind,
         third_party,
         &redirect_uris,
         &post_logout_redirect_uris,
+        raw_bcl_uri,
     )?;
+    let stored_bcl_session_req: bool = current
+        .try_get("backchannel_logout_session_required")
+        .map_err(db_error)?;
+    let backchannel_logout_session_required = req
+        .backchannel_logout_session_required
+        .unwrap_or(stored_bcl_session_req);
     let revision: i32 = sqlx::query_scalar(
         "UPDATE oauth_clients SET display_name=COALESCE($2,display_name), third_party=$3,
-            redirect_uris=$4, post_logout_redirect_uris=$5, buyer_revision=buyer_revision+1
+            redirect_uris=$4, post_logout_redirect_uris=$5,
+            backchannel_logout_uri=$6, backchannel_logout_session_required=$7,
+            buyer_revision=buyer_revision+1
          WHERE id=$1 RETURNING buyer_revision",
     )
     .bind(application)
@@ -1214,6 +1304,8 @@ pub(crate) async fn edit_application(
     .bind(third_party)
     .bind(serde_json::json!(redirect_uris))
     .bind(serde_json::json!(post_logout_redirect_uris))
+    .bind(&backchannel_logout_uri)
+    .bind(backchannel_logout_session_required)
     .fetch_one(&mut *tx)
     .await
     .map_err(application_write_error)?;

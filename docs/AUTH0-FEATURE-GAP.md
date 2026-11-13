@@ -33,7 +33,7 @@ Auth0 is a reference for the feature set, not a copy target. Keep the security i
 | Pushed Authorization Requests (PAR) | Have | `oauth.rs` (`0029`) |
 | JWT-Secured Authorization Requests (JAR, `request=` object) | Missing | `oauth.rs` currently rejects `request`. A signed request object needs to be supported |
 | Custom Token Exchange (RFC 8693) | Have | `exchange.rs` (`0033`). Auth0 adds pluggable "profiles" via Actions |
-| OIDC Back-Channel Logout (`logout_token`, initiators) | Missing | Have RP-initiated logout plus SAML SLO. No back-channel logout_token push |
+| OIDC Back-Channel Logout (`logout_token`, initiators) | Have | GAP-BCL (2026-11-13): RS256 `logout_token` (`typ: logout+jwt`, `events`, `sid`/`sub`, `jti`, no `nonce`), discovery metadata, per-client `backchannel_logout_uri` + `backchannel_logout_session_required`, all 5 initiators (`rp_logout`, `idp_logout`, `password_change`, `session_revoke`, `account_delete`), 4-attempt bounded retries, and SSRF-guarded HTTPS delivery (`0075`, `backchannel_logout.rs`, `docs/BACKCHANNEL-LOGOUT.md`) |
 | Front-channel logout | Check | Confirm against `rp_logout.rs` |
 | Google One Tap | Missing | P3 |
 | Cross App Access (ID-JAG) | Missing | Early-access spec, P3 |

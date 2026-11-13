@@ -241,6 +241,28 @@ fn sign_jwt(key: &SigningKey, kid: &str, claims: &Value) -> Result<String, &'sta
         URL_SAFE_NO_PAD.encode(signature.to_bytes())
     ))
 }
+pub(crate) async fn active_signing_key(
+    pool: &PgPool,
+    c: &OidcConfig,
+    realm: Uuid,
+) -> Result<(String, Vec<u8>), ApiError> {
+    ensure_key(pool, c, realm).await?;
+    let row = sqlx::query(
+        "SELECT kid,encrypted_seed FROM realm_signing_keys WHERE realm_id=$1 AND state='active' AND algorithm='RS256'",
+    )
+    .bind(realm)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(key_error)?;
+    let seed = decrypted_seed(
+        c,
+        &row.try_get::<Vec<u8>, _>("encrypted_seed")
+            .map_err(db_error)?,
+    )?;
+    let kid = row.try_get::<String, _>("kid").map_err(db_error)?;
+    Ok((kid, seed))
+}
 pub(super) struct IdentityClaims<'a> {
     pub user: Uuid,
     pub client: &'a str,
@@ -340,6 +362,8 @@ pub(super) async fn discovery(
      "require_pushed_authorization_requests":false,
      "device_authorization_endpoint":format!("{issuer}/protocol/openid-connect/auth/device"),
      "end_session_endpoint":format!("{issuer}/protocol/openid-connect/logout"),
+     "backchannel_logout_supported":true,
+     "backchannel_logout_session_supported":true,
      "revocation_endpoint":format!("{issuer}/protocol/openid-connect/revoke"),
      "introspection_endpoint":format!("{issuer}/protocol/openid-connect/token/introspect"),
      "introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post"],

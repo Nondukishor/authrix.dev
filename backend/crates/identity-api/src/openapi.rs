@@ -1249,6 +1249,11 @@ fn client_request() -> Value {
                 "post_logout_redirect_uris",
                 json!({"type":"array","items":{"type":"string"}}),
             ),
+            ("backchannel_logout_uri", json!({"type":"string"})),
+            (
+                "backchannel_logout_session_required",
+                json!({"type":"boolean"}),
+            ),
             ("confidential", json!({"type":"boolean"})),
             ("device_authorization_enabled", json!({"type":"boolean"})),
             ("ciba_enabled", json!({"type":"boolean"})),
@@ -1265,6 +1270,11 @@ fn client_response() -> Value {
             (
                 "redirect_uris",
                 json!({"type":"array","items":{"type":"string"}}),
+            ),
+            ("backchannel_logout_uri", json!({"type":"string"})),
+            (
+                "backchannel_logout_session_required",
+                json!({"type":"boolean"}),
             ),
             (
                 "client_secret",

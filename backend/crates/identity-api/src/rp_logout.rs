@@ -135,6 +135,10 @@ pub(super) async fn decision(
         tx.commit().await.map_err(db_error)?;
         return Ok(Redirect::to("/browser/complete?result=still_signed_in").into_response());
     }
+    sqlx::query("SELECT set_config('identity.bcl_initiator','rp_logout',true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     sqlx::query("DELETE FROM user_sessions WHERE token_hash=$1")
         .bind(session)
         .execute(&mut *tx)

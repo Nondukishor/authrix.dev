@@ -1,0 +1,30 @@
+{
+  "task": "GAP-BCL",
+  "status": "pass",
+  "discovery": {
+    "backchannel_logout_supported": true,
+    "backchannel_logout_session_supported": true
+  },
+  "initiators_verified": [
+    "rp_logout",
+    "idp_logout",
+    "password_change",
+    "session_revoke",
+    "account_delete"
+  ],
+  "verified_unique_jtis": 16,
+  "audit_events_recorded": 24,
+  "negatives_verified": [
+    "http_scheme_rejected",
+    "fragment_rejected",
+    "userinfo_rejected",
+    "wildcard_rejected",
+    "ssrf_private_and_loopback_ips_rejected",
+    "m2m_backchannel_logout_uri_rejected",
+    "uninvolved_rp_receives_no_logout_token",
+    "nonce_claim_absent_in_all_logout_tokens",
+    "http_400_not_retried",
+    "http_500_retried_and_recovered",
+    "db_tampered_loopback_ip_blocked_at_delivery"
+  ]
+}

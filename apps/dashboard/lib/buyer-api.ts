@@ -58,4 +58,6 @@ export type Application = {
   scope_assignments: { scope_id: string; kind: string }[];
   redirect_uris: string[];
   post_logout_redirect_uris: string[];
+  backchannel_logout_uri?: string | null;
+  backchannel_logout_session_required?: boolean;
 };

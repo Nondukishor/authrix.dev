@@ -649,12 +649,14 @@ export function BuyerDashboard({
         });
         setNotice("Application scopes saved.");
       } else {
+        const bclUri = String(form.get("backchannel_logout_uri") ?? "").trim();
         await api(path, {
           method: "PATCH",
           body: JSON.stringify({
             expected_revision: app.revision,
             redirect_uris: readUris("redirect_uris"),
             post_logout_redirect_uris: readUris("post_logout_redirect_uris"),
+            backchannel_logout_uri: bclUri || null,
           }),
         });
         setNotice("Application redirects saved.");
@@ -2336,6 +2338,13 @@ function ApplicationControls({
             minRows={3}
             name="post_logout_redirect_uris"
             defaultValue={app.post_logout_redirect_uris.join("\n")}
+          />
+          <TextField
+            label={tx("Back-channel logout URI (HTTPS)")}
+            fullWidth
+            name="backchannel_logout_uri"
+            placeholder="https://rp.example.com/oidc/backchannel-logout"
+            defaultValue={app.backchannel_logout_uri ?? ""}
           />
           <Button type="submit" disabled={pending} sx={{ justifySelf: "start" }} variant="text">
             {tx("Save redirects")}

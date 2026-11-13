@@ -244,7 +244,8 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Suggested command: `cargo test --workspace federation`
   - Done when: OIDC presets use validated discovery; OAuth2 (non-OIDC) adapters fetch the profile over pinned endpoints only; state, nonce and PKCE enforced; no auto-linking on email alone; tested against disposable mock providers, not real accounts.
 
-- [ ] **GAP-BCL [P1]** OIDC Back-Channel Logout (logout_token push to RPs)
+- [x] **GAP-BCL [P1]** OIDC Back-Channel Logout (logout_token push to RPs)
+  - Status 2026-11-13: done. Migration 0075, `backchannel_logout.rs`, `docs/BACKCHANNEL-LOGOUT.md`; `scripts/bcl_regression.py` and Playwright dashboard suite pass (`evidence/GAP-BCL/bcl.json`).
   - Depends: FED-OIDC, EXT-01
   - Suggested command: `cargo test --workspace logout`
   - Done when: Signed logout_token per OIDC Back-Channel Logout 1.0 (events claim, sid/sub, no nonce, jti); per-client URI registration and discovery metadata; initiators: RP logout, IdP logout, password change, session revoke, account delete; retries bounded; SSRF-guarded; positive and negative tests.

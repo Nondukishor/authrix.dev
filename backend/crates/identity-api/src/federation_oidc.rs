@@ -652,19 +652,25 @@ pub(crate) async fn logout_start(
     let p = provider(&s, realm, &alias).await?;
     let (pid, client_id) = (p.id, p.client_id.clone());
     let issuer = p.effective_issuer()?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     let row = sqlx::query(
         "DELETE FROM user_sessions ss USING federation_oidc_sessions f WHERE ss.token_hash=$1 AND f.session_hash=ss.token_hash AND f.realm_id=$2 AND f.provider_id=$3 RETURNING f.id_token",
     )
     .bind(&hash)
     .bind(realm)
     .bind(pid)
-    .fetch_optional(&s.pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?
     .ok_or((
         StatusCode::FORBIDDEN,
         "session was not established through this provider".into(),
     ))?;
+    tx.commit().await.map_err(db_error)?;
     let id_token: String = row.try_get("id_token").map_err(db_error)?;
     let secure = if browser::secure_cookie() {
         "; Secure"
