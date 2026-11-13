@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-14",
+  "environment": {
+    "docker_compose": "5.7.0",
+    "postgres_image": "postgres:17-alpine"
+  },
+  "root_cause": {
+    "api_database": "identity_app",
+    "postgres_initialized_database": "identity",
+    "postgres_error_code": "3D000",
+    "message": "database \"identity_app\" does not exist"
+  },
+  "change": "Added an idempotent Compose bootstrap service. It creates identity_app before API startup and preserves identity.",
+  "verification": [
+    {
+      "command": "docker compose config --quiet",
+      "exit_code": 0
+    },
+    {
+      "command": "docker compose up -d --wait identity-saas",
+      "exit_code": 0,
+      "summary": "API became healthy after bootstrap."
+    },
+    {
+      "command": "docker compose up -d --wait identity-saas",
+      "exit_code": 0,
+      "summary": "Repeated startup remained healthy; bootstrap is idempotent."
+    },
+    {
+      "command": "docker compose up -d --wait postgres identity-saas dashboard landing",
+      "exit_code": 0,
+      "summary": "PostgreSQL, API, dashboard, landing, and Stalwart reported healthy."
+    },
+    {
+      "command": "curl --fail --silent --show-error http://127.0.0.1:8080/health",
+      "exit_code": 0,
+      "output": "ok"
+    },
+    {
+      "command": "Query PostgreSQL database names and successful SQLx migrations",
+      "exit_code": 0,
+      "summary": "Both identity and identity_app exist; identity_app has 78 successful migrations."
+    }
+  ],
+  "secrets": "No secret values recorded."
+}

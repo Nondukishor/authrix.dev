@@ -2,20 +2,21 @@
   "schema_version": 1,
   "baseline": "Iteration 22: rust-identity-iteration22-saml-slo.zip",
   "meaning": "todo/in_progress/blocked/implemented_unverified/done",
-  "last_updated": "2026-11-12",
+  "last_updated": "2026-11-14",
   "tasks": [
     {
       "id": "BASE-01",
       "priority": "P0",
       "dependencies": [],
       "title": "Establish pinned Rust/Cargo toolchain, lockfile, local service bootstrap",
-      "status": "in_progress",
+      "status": "done",
       "acceptance": "Toolchain and services available; commands/evidence recorded.",
       "evidence": [
         "evidence/BASE-01/pinned-toolchain.json",
         "evidence/BASE-01/lockfile.log",
         "evidence/BASE-01/compose-config.json",
-        "evidence/BASE-01/database-bootstrap.json"
+        "evidence/BASE-01/database-bootstrap.json",
+        "evidence/BASE-01/compose-app-database-bootstrap.json"
       ]
     },
     {
