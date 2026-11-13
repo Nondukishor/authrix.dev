@@ -387,7 +387,7 @@ pub(super) async fn discovery(
      "subject_types_supported":["public"],
      "id_token_signing_alg_values_supported":["RS256"],
      "scopes_supported":scopes,
-     "token_endpoint_auth_methods_supported":["none","client_secret_basic","client_secret_post","private_key_jwt"],
+     "token_endpoint_auth_methods_supported":["none","client_secret_basic","client_secret_post","client_secret_jwt","private_key_jwt"],
      "token_endpoint_auth_signing_alg_values_supported":client_assertion::SIGNING_ALGS,
      "code_challenge_methods_supported":["S256"],
      "dpop_signing_alg_values_supported":["ES256"],

@@ -1001,8 +1001,23 @@ pub(super) async fn authenticate_client(
     auth: ClientAuth<'_>,
 ) -> Result<(), ApiError> {
     let jwks: Option<Value> = row.try_get("jwks").map_err(db_error)?;
+    let pk: Uuid = row.try_get("id").map_err(db_error)?;
+    let extra = sqlx::query(
+        "SELECT secret_jwt_encrypted, jwks_uri,
+            floor(extract(epoch FROM now()-jwks_fetched_at))::bigint AS jwks_age
+         FROM oauth_clients WHERE id=$1",
+    )
+    .bind(pk)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+    let secret_jwt: Option<Vec<u8>> = extra.try_get("secret_jwt_encrypted").map_err(db_error)?;
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
-        // A key-registered client has no secret, so this path always rejects it.
+        // A key-registered client has no secret, so this path always rejects it. A
+        // client_secret_jwt client must prove the secret with an assertion, never send it.
+        if secret_jwt.is_some() {
+            return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+        }
         let secret = client_auth_secret(headers, client_id, auth.secret)?;
         match verify_client(row, secret.as_deref()) {
             Err((StatusCode::UNAUTHORIZED, _))
@@ -1024,12 +1039,26 @@ pub(super) async fn authenticate_client(
     if auth.assertion_type != Some(client_assertion::ASSERTION_TYPE) {
         return Err(invalid_client());
     }
-    let (Some(assertion), Some(jwks)) = (auth.assertion, jwks) else {
+    let Some(assertion) = auth.assertion else {
         return Err(invalid_client());
     };
-    let pk: Uuid = row.try_get("id").map_err(db_error)?;
-    client_assertion::verify(s, realm, pk, client_id, &jwks, assertion).await?;
-    client_policy::check_auth_method(s, realm, "private_key_jwt").await
+    let secret = secret_jwt
+        .map(|sealed| {
+            s.oidc
+                .open_bound(&client_assertion::secret_aad(pk), &sealed)
+        })
+        .transpose()?;
+    if jwks.is_none() && secret.is_none() {
+        return Err(invalid_client());
+    }
+    let keys = client_assertion::ClientKeys {
+        jwks,
+        jwks_uri: extra.try_get("jwks_uri").map_err(db_error)?,
+        jwks_age: extra.try_get("jwks_age").map_err(db_error)?,
+        secret,
+    };
+    let method = client_assertion::verify(s, realm, pk, client_id, keys, assertion).await?;
+    client_policy::check_auth_method(s, realm, method).await
 }
 pub(super) fn verify_client(
     row: &sqlx::postgres::PgRow,

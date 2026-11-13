@@ -29,30 +29,50 @@ authentication currently requires `client_id` in the form as on the existing tok
 endpoint. No dynamic redirect registration or per-client mandatory-PAR flag exists.
 Expiry is absolute, so a login taking longer than five minutes must restart PAR.
 
-## Client authentication with `private_key_jwt`
+## Client authentication with assertions
 
-Confidential clients may authenticate with a signed JWT instead of a shared secret
+Confidential clients may authenticate with a signed JWT instead of sending a secret
 ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html), OpenID Connect Core section 9).
-Register the client with `POST /v1/clients` and an inline `jwks` public key set.
-Such a client has no secret; a client has exactly one method, enforced by a database
-constraint. Replace the keys with `PUT /v1/realms/{realm}/clients/{client_id}/jwks`.
-That route cannot switch a secret client to keys or back.
+Register with `POST /v1/clients` and an optional RFC 7591 `token_endpoint_auth_method`
+(`none`, `client_secret_basic`, `client_secret_post`, `client_secret_jwt`,
+`private_key_jwt`). When omitted it follows `confidential`, `jwks` and `jwks_uri`.
+A client has exactly one method, enforced by database constraints.
 
-Accepted keys are 1 to 10 public RSA keys of at least 2048 bits or EC P-256 keys,
-with `use` absent or `sig` and unique `kid` values. Private or symmetric members
-(`d`, `p`, `q`, `k` and the rest) are rejected. Assertions use RS256, PS256 or ES256
-and send `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`.
+### `private_key_jwt`
+
+Supply an inline `jwks` or an HTTPS `jwks_uri`. Accepted keys are 1 to 10 public RSA keys
+of at least 2048 bits or EC P-256 keys, with `use` absent or `sig` and unique `kid`
+values. Private or symmetric members are rejected. Assertions use RS256, PS256 or ES256.
+
+A `jwks_uri` is fetched through the same guarded client as federation: HTTPS only, no
+redirects, a 256 KiB body limit, and connections only to public IP addresses after DNS
+resolution. It is fetched and validated at registration, so a bad URL fails then. The set
+is cached and refetched after 300 seconds, or after 30 seconds when an assertion names an
+unknown key. A cache older than one day is not used if the URL cannot be reached. Inline
+keys are replaced with `PUT /v1/realms/{realm}/clients/{client_id}/jwks`. That route does
+not apply to `jwks_uri` clients and cannot switch a secret client to keys.
+
+### `client_secret_jwt`
+
+The server generates the secret and returns it once. The assertion is HS256, keyed with
+the secret. To verify it the server keeps the secret encrypted with AES-256-GCM under the
+key-encryption key, bound to the client, in addition to its Argon2 hash. Such a client
+cannot send the secret itself, and the buyer rotation endpoint does not apply to it.
+
+### Assertion rules
+
+`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`.
 `iss` and `sub` must equal the `client_id`. `aud` must be the realm issuer or its token
 endpoint URL. `exp` is required and may be at most 300 seconds ahead; a 30-second clock
-leeway applies. Without a `kid`, exactly one registered key may match. Each `jti` is
-stored hashed and accepted once. Sending a secret or an `Authorization` header with an
-assertion is `invalid_request`.
+leeway applies. Without a `kid`, exactly one registered key may match. A key set never
+verifies HS256 and a secret never verifies an asymmetric algorithm. Each `jti` is stored
+hashed and accepted once. Sending a secret or an `Authorization` header with an assertion
+is `invalid_request`.
 
 The token, PAR, device, CIBA, introspection, revocation and exchange endpoints accept
-the method. Discovery lists `private_key_jwt` and the signing algorithms.
-Remote `jwks_uri`, `client_secret_jwt`, mTLS client authentication and Keycloak's
-federated client assertions are not implemented. Evidence:
-`evidence/GAP-PKJWT/private-key-jwt.json` from `scripts/private_key_jwt_regression.py`.
+assertions. Discovery lists both methods and their algorithms. mTLS client authentication
+and Keycloak's federated client assertions are not implemented. Evidence:
+`evidence/GAP-PKJWT/private-key-jwt.json` from `scripts/runtime_regression.py --pkjwt`.
 
 ### Client secret rotation
 

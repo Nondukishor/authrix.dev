@@ -403,7 +403,11 @@ async fn import_realm_bundle(
         }
         let bcl_uri =
             backchannel_logout::validate_optional_uri(client.backchannel_logout_uri.as_deref())?;
-        policy.admits(client.client_type == "confidential", false)?;
+        policy.admits(if client.client_type == "confidential" {
+            "client_secret"
+        } else {
+            "none"
+        })?;
         let existing: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND client_id=$2")
                 .bind(realm)

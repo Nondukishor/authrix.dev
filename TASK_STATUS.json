@@ -972,6 +972,21 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: migration 0087, client_policy.rs, hooks in oauth::authenticate_client, resolve_authorize, dpop::check, create_client, buyer create_application, realm import. docs/CLIENT-POLICIES.md."
+    },
+    {
+      "id": "GAP-JWKS-URI-SECRET-JWT",
+      "priority": "P2",
+      "dependencies": [
+        "GAP-PKJWT"
+      ],
+      "title": "Remote jwks_uri for private_key_jwt and client_secret_jwt",
+      "status": "done",
+      "acceptance": "jwks_uri fetched only through the SSRF-guarded client, validated at registration, cached with bounded refresh and stale limit; client_secret_jwt with encrypted secret, HS256 only, no plain secret use; algorithm confusion rejected.",
+      "evidence": [
+        "evidence/GAP-PKJWT/private-key-jwt.json"
+      ],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "2026-11-14: migration 0088, client_assertion.rs Keys/ClientKeys, token_endpoint_auth_method on POST /v1/clients. 68/68 checks via runtime_regression.py --pkjwt. Trade-off: client_secret_jwt requires reversible (encrypted) secret storage for those clients only."
     }
   ]
 }

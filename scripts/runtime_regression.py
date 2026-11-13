@@ -81,6 +81,10 @@ def main():
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
+    if args.pkjwt:
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import fed_oidc_regression
+        env.update(fed_oidc_regression.prepare())
     if args.saml:
         sys.path.insert(0,str(ROOT/'scripts'))
         import saml_regression

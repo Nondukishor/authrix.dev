@@ -17,7 +17,8 @@ Evidence: track 7 in `evidence/KC-GAPS/checks.json`.
 }
 ```
 
-Unknown fields are rejected. `client_auth_methods` must hold 1 to 3 distinct values.
+Unknown fields are rejected. `client_auth_methods` must hold 1 to 4 distinct values of `none`, `client_secret`,
+`client_secret_jwt` and `private_key_jwt`.
 `require_confidential` with only `none` is rejected. The response adds
 `noncompliant_clients`: enabled clients that can no longer authenticate. Every change is
 audited as `realm.client_policy_updated`.

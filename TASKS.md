@@ -298,6 +298,10 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Depends: GAP-PKJWT, EXT-01
   - 2026-11-14: done. Migration 0087, `client_policy.rs`, `docs/CLIENT-POLICIES.md`; track 7 of `runtime_regression.py --keycloak-gaps` passes. Only the "any client" condition; no FAPI profiles.
 
+- [x] **GAP-JWKS-URI-SECRET-JWT [P2]** Remote `jwks_uri` and `client_secret_jwt` client authentication
+  - Depends: GAP-PKJWT
+  - 2026-11-14: done. Migration 0088, `client_assertion.rs`, `docs/OAUTH-EXTENSIONS.md`; `runtime_regression.py --pkjwt` passes 68/68. `client_secret_jwt` secrets are stored encrypted (reversible) for those clients only.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

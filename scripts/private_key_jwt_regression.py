@@ -233,6 +233,120 @@ r = subprocess.run(
 )
 check("DB rejects secret plus jwks", 0 if "oauth_clients_single_auth_method" in r.stderr else r.returncode, 0)
 
+
+# ---------------------------------------------------------------- remote jwks_uri
+import hmac
+import http.server
+import socket
+import ssl
+import threading
+
+FED_DIR = ROOT / "target" / "fed-test"
+served = {"body": json.dumps({"keys": []}), "status": 200, "hits": 0}
+
+
+class JwksHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        served["hits"] += 1
+        body = served["body"].encode()
+        self.send_response(served["status"])
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+with socket.socket() as probe:
+    probe.bind(("127.0.0.1", 0))
+    jwks_port = probe.getsockname()[1]
+jwks_server = http.server.ThreadingHTTPServer(("127.0.0.1", jwks_port), JwksHandler)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(FED_DIR / "tls.pem", FED_DIR / "tls.key")
+jwks_server.socket = tls.wrap_socket(jwks_server.socket, server_side=True)
+threading.Thread(target=jwks_server.serve_forever, daemon=True).start()
+remote = f"https://localhost:{jwks_port}/jwks"
+pem3, jwk3 = ec_key("k3")
+pem4, jwk4 = ec_key("k4")
+served["body"] = json.dumps({"keys": [jwk3]})
+
+
+def register(cid_, **extra):
+    return req("POST", "/v1/clients", {"realm_id": realm_id, "client_id": cid_, "redirect_uris": [],
+                                      "confidential": True, "client_credentials_enabled": True, **extra}, ADMIN)
+
+
+check("jwks_uri must be HTTPS", register("uri-http", jwks_uri=f"http://localhost:{jwks_port}/jwks")[0], 400)
+check("jwks_uri refuses an internal IP literal", register("uri-ip", jwks_uri=f"https://127.0.0.1:{jwks_port}/jwks")[0], 400)
+check("jwks and jwks_uri are exclusive", register("uri-both", jwks_uri=remote, jwks={"keys": [jwk3]})[0], 400)
+check("private_key_jwt needs keys", register("uri-none", token_endpoint_auth_method="private_key_jwt")[0], 400)
+served["body"] = json.dumps({"keys": [{**jwk3, "d": "AAAA"}]})
+check("jwks_uri serving private key material is refused", register("uri-priv", jwks_uri=remote)[0], 400)
+served["body"] = json.dumps({"keys": [jwk3]})
+served["hits"] = 0
+st, uri_client = register("uri-client", jwks_uri=remote)
+check("register jwks_uri client", st, 201)
+check("registration fetched the key set once", served["hits"], 1)
+check("jwks_uri client authenticates", req("POST", f"{base}/token", assertion_form(
+    "uri-client", jwt(pem3, claims("uri-client", issuer), "k3"), grant_type="client_credentials"), form=True)[0], 200)
+check("cached key set is reused", served["hits"], 1)
+served["body"] = json.dumps({"keys": [jwk4]})
+check("an unknown key within the retry window is rejected without refetch", req("POST", f"{base}/token", assertion_form(
+    "uri-client", jwt(pem4, claims("uri-client", issuer), "k4"), grant_type="client_credentials"), form=True)[0], 401)
+check("no refetch inside the retry window", served["hits"], 1)
+
+
+def psql(statement):
+    return subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "identity", "-d", DB,
+                           "-v", "ON_ERROR_STOP=1", "-At", "-c", statement], cwd=ROOT, capture_output=True, text=True)
+
+
+psql(f"UPDATE oauth_clients SET jwks_fetched_at=now()-interval '60 seconds' WHERE id='{uri_client['id']}'")
+check("a rotated remote key is picked up by refetching", req("POST", f"{base}/token", assertion_form(
+    "uri-client", jwt(pem4, claims("uri-client", issuer), "k4"), grant_type="client_credentials"), form=True)[0], 200)
+check("refetched once", served["hits"], 2)
+served["status"] = 500
+psql(f"UPDATE oauth_clients SET jwks_fetched_at=now()-interval '2 days' WHERE id='{uri_client['id']}'")
+check("a stale cache is not used when the jwks_uri fails", req("POST", f"{base}/token", assertion_form(
+    "uri-client", jwt(pem4, claims("uri-client", issuer), "k4"), grant_type="client_credentials"), form=True)[0], 401)
+served["status"] = 200
+check("remote-key clients cannot be rotated inline", req("PUT", f"/v1/realms/{realm_id}/clients/uri-client/jwks",
+                                                         {"jwks": {"keys": [jwk3]}}, ADMIN)[0], 404)
+
+# ---------------------------------------------------------------- client_secret_jwt
+def hs256(secret, claims_):
+    header = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    body = b64(json.dumps(claims_).encode())
+    sig = hmac.new(secret.encode(), f"{header}.{body}".encode(), hashlib.sha256).digest()
+    return f"{header}.{body}.{b64(sig)}"
+
+
+st, sj = register("sjwt", token_endpoint_auth_method="client_secret_jwt")
+check("register client_secret_jwt client", st, 201)
+sj_secret = sj["client_secret"]
+signed = hs256(sj_secret, claims("sjwt", issuer))
+check("client_secret_jwt authenticates", req("POST", f"{base}/token", assertion_form(
+    "sjwt", signed, grant_type="client_credentials"), form=True)[0], 200)
+check("client_secret_jwt jti is single-use", req("POST", f"{base}/token", assertion_form(
+    "sjwt", signed, grant_type="client_credentials"), form=True)[0], 401)
+check("client_secret_jwt with the wrong secret", req("POST", f"{base}/token", assertion_form(
+    "sjwt", hs256("x" * 96, claims("sjwt", issuer)), grant_type="client_credentials"), form=True)[0], 401)
+check("client_secret_jwt client cannot send the secret itself", req("POST", f"{base}/token", {
+    "grant_type": "client_credentials", "client_id": "sjwt", "client_secret": sj_secret}, form=True)[0], 401)
+check("client_secret_jwt client rejects an ES256 assertion", req("POST", f"{base}/token", assertion_form(
+    "sjwt", jwt(pem3, claims("sjwt", issuer), "k3"), grant_type="client_credentials"), form=True)[0], 401)
+check("a key client rejects HS256 keyed with its public key", req("POST", f"{base}/token", assertion_form(
+    cid, hs256(jwk2["x"], claims(cid, issuer)), grant_type="client_credentials"), form=True)[0], 401)
+r = psql(f"SELECT position(convert_to('{sj_secret}','UTF8') in secret_jwt_encrypted)=0 AND secret_hash LIKE '$argon2%' "
+         f"FROM oauth_clients WHERE client_id='sjwt' AND realm_id='{realm_id}'")
+check("client_secret_jwt secret is stored encrypted, not in clear", r.stdout.strip(), "t")
+st, disc = req("GET", f"/realms/{realm_id}/.well-known/openid-configuration")
+check("discovery lists client_secret_jwt", "client_secret_jwt" in disc["token_endpoint_auth_methods_supported"]
+      and "HS256" in disc["token_endpoint_auth_signing_alg_values_supported"], True)
+jwks_server.shutdown()
+
 out = ROOT / "evidence" / "GAP-PKJWT"
 out.mkdir(parents=True, exist_ok=True)
 (out / "private-key-jwt.json").write_text(json.dumps({

@@ -2,7 +2,7 @@
   "task": "GAP-PKJWT",
   "command": "python3 scripts/private_key_jwt_regression.py",
   "api": "http://127.0.0.1:18193",
-  "environment": "disposable docker compose stack; per-run openssl P-256 keys",
+  "environment": "disposable database via scripts/runtime_regression.py --pkjwt; per-run openssl P-256 keys",
   "checks": [
     {
       "check": "create tenant",
@@ -266,6 +266,150 @@
       "check": "DB rejects secret plus jwks",
       "expected": 0,
       "received": 0,
+      "pass": true
+    },
+    {
+      "check": "jwks_uri must be HTTPS",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "jwks_uri refuses an internal IP literal",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "jwks and jwks_uri are exclusive",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "private_key_jwt needs keys",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "jwks_uri serving private key material is refused",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "register jwks_uri client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "registration fetched the key set once",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "jwks_uri client authenticates",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "cached key set is reused",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "an unknown key within the retry window is rejected without refetch",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "no refetch inside the retry window",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "a rotated remote key is picked up by refetching",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "refetched once",
+      "expected": 2,
+      "received": 2,
+      "pass": true
+    },
+    {
+      "check": "a stale cache is not used when the jwks_uri fails",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "remote-key clients cannot be rotated inline",
+      "expected": 404,
+      "received": 404,
+      "pass": true
+    },
+    {
+      "check": "register client_secret_jwt client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt authenticates",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt jti is single-use",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt with the wrong secret",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt client cannot send the secret itself",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt client rejects an ES256 assertion",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "a key client rejects HS256 keyed with its public key",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "client_secret_jwt secret is stored encrypted, not in clear",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "discovery lists client_secret_jwt",
+      "expected": true,
+      "received": true,
       "pass": true
     }
   ],

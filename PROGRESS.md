@@ -880,3 +880,8 @@
 - Changes: Migration `0087_realm_client_policies.sql`; `client_policy.rs` (operator `GET/PUT /v1/realms/{realm}/client-policies`, validation, `noncompliant_clients`, audit). Enforcement in `oauth::authenticate_client` (method), `resolve_authorize` (PAR), `dpop::check` (token endpoint), operator/buyer/import registration. `docs/CLIENT-POLICIES.md`; matrix row `local`.
 - Harness: `runtime_regression.py --pkjwt` reruns the private_key_jwt suite on a disposable database.
 - Command and exit code: `runtime_regression.py --keycloak-gaps/--pkjwt/--ext/--oauth/--clients/--tokens --port 18193` (0); `environment_regression.py` via wrapper (0); `cargo clippy --all-targets` (0).
+
+#### 2026-11-14 — GAP-JWKS-URI-SECRET-JWT
+- Changes: Migration `0088_client_jwks_uri_and_secret_jwt.sql` (`jwks_uri`, `jwks_fetched_at`, `secret_jwt_encrypted`, shape constraints; policy method list adds `client_secret_jwt`). `client_assertion.rs` verifies HS256 with the decrypted secret or asymmetric keys (never crossed), fetches `jwks_uri` via `federation_net`, caches with 300 s refresh, 30 s unknown-key retry and one-day stale limit. `POST /v1/clients` accepts `token_endpoint_auth_method` and `jwks_uri`. Discovery updated.
+- Command and exit code: `runtime_regression.py --pkjwt` (0, 68/68); `--keycloak-gaps/--ext/--oauth` (0); `cargo test` (0, 135); `cargo clippy --all-targets` (0).
+- Note: SQLx embeds migrations at build time; touch `main.rs` after editing a migration.

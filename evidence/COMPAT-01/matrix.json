@@ -636,7 +636,7 @@
       "evidence": [
         "evidence/GAP-PKJWT/private-key-jwt.json"
       ],
-      "difference": "Clients authenticate with a secret (Basic or post) or private_key_jwt against an inline JWK set of RS256, PS256 or ES256 keys. Each assertion jti is single-use. Remote jwks_uri, client_secret_jwt, X.509 mTLS, and Keycloak's federated client assertions are not implemented."
+      "difference": "Clients authenticate with a secret (Basic or post), client_secret_jwt (HS256, secret kept encrypted), or private_key_jwt with an inline JWK set or a guarded HTTPS jwks_uri (RS256, PS256, ES256). Each assertion jti is single-use. X.509 mTLS and Keycloak's federated client assertions are not implemented."
     },
     {
       "id": "core.oidc-provider",

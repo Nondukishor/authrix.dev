@@ -493,6 +493,13 @@ struct RegisterClient {
     /// Public JWK set for `private_key_jwt`. Replaces the generated secret.
     #[serde(default)]
     jwks: Option<serde_json::Value>,
+    /// HTTPS URL of the client's public JWK set for `private_key_jwt` (instead of `jwks`).
+    #[serde(default)]
+    jwks_uri: Option<String>,
+    /// RFC 7591 method: `none`, `client_secret_basic`, `client_secret_post`,
+    /// `client_secret_jwt` or `private_key_jwt`. Derived from the other fields when omitted.
+    #[serde(default)]
+    token_endpoint_auth_method: Option<String>,
 }
 #[derive(Serialize)]
 struct Client {
@@ -592,17 +599,39 @@ async fn register_client(
         86_400,
         "id_token_lifetime_seconds",
     )?;
+    let confidential = req.confidential.unwrap_or(false);
+    let has_keys = req.jwks.is_some() || req.jwks_uri.is_some();
+    let method = match req.token_endpoint_auth_method.as_deref() {
+        None if !confidential => "none",
+        None if has_keys => "private_key_jwt",
+        None => "client_secret",
+        Some("none") => "none",
+        Some("client_secret_basic" | "client_secret_post") => "client_secret",
+        Some("client_secret_jwt") => "client_secret_jwt",
+        Some("private_key_jwt") => "private_key_jwt",
+        Some(_) => return Err(invalid("unsupported token_endpoint_auth_method")),
+    };
+    if (method == "none") == confidential
+        || (method == "private_key_jwt") != has_keys
+        || (req.jwks.is_some() && req.jwks_uri.is_some())
+    {
+        return Err(invalid(
+            "token_endpoint_auth_method does not match confidential, jwks and jwks_uri",
+        ));
+    }
     if let Some(jwks) = &req.jwks {
-        if !req.confidential.unwrap_or(false) {
-            return Err(invalid("jwks requires a confidential client"));
-        }
         client_assertion::validate_jwks(jwks)?;
     }
     client_policy::load(&s.pool, req.realm_id)
         .await?
-        .admits(req.confidential.unwrap_or(false), req.jwks.is_some())?;
+        .admits(method)?;
+    // A remote key set is fetched (and validated) once now, so a bad URL fails registration.
+    let jwks = match &req.jwks_uri {
+        Some(uri) => Some(client_assertion::fetch_jwks(uri).await?),
+        None => req.jwks.clone(),
+    };
     let id = Uuid::new_v4();
-    let secret = if req.confidential.unwrap_or(false) && req.jwks.is_none() {
+    let secret = if matches!(method, "client_secret" | "client_secret_jwt") {
         Some(format!(
             "{}{}{}",
             Uuid::new_v4().simple(),
@@ -627,13 +656,20 @@ async fn register_client(
     } else {
         None
     };
-    let kind = if req.confidential.unwrap_or(false) {
+    let kind = if confidential {
         "confidential"
     } else {
         "public"
     };
-    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
-        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).bind(&req.jwks).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let secret_jwt_encrypted = match (&secret, method) {
+        (Some(secret), "client_secret_jwt") => Some(
+            s.oidc
+                .seal_bound(&client_assertion::secret_aad(id), secret.as_bytes())?,
+        ),
+        _ => None,
+    };
+    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
+        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).bind(&jwks).bind(&req.jwks_uri).bind(&secret_jwt_encrypted).fetch_optional(&s.pool).await.map_err(db_error)?;
     if row.is_none() {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -681,7 +717,7 @@ async fn replace_client_jwks(
     client_assertion::validate_jwks(&req.jwks)?;
     let row = sqlx::query(
         "UPDATE oauth_clients c SET jwks=$3 FROM realms r
-         WHERE r.id=c.realm_id AND c.realm_id=$1 AND c.client_id=$2 AND c.jwks IS NOT NULL AND c.enabled
+         WHERE r.id=c.realm_id AND c.realm_id=$1 AND c.client_id=$2 AND c.jwks IS NOT NULL AND c.jwks_uri IS NULL AND c.enabled
          RETURNING c.id, r.tenant_id",
     )
     .bind(realm_id)

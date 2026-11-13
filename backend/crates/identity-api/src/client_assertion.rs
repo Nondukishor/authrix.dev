@@ -1,8 +1,11 @@
-//! RFC 7523 / OpenID Connect Core 1.0 section 9 `private_key_jwt` client authentication.
+//! RFC 7523 / OpenID Connect Core 1.0 section 9 client assertions.
 //!
-//! A confidential client registers an inline public JWK set. It then authenticates with a
-//! signed JWT (`client_assertion`) instead of a shared secret. Remote `jwks_uri` fetching is
-//! deliberately not supported: the server never dereferences a client-supplied URL.
+//! - `private_key_jwt`: the client registers a public JWK set, inline or as an HTTPS
+//!   `jwks_uri`. A `jwks_uri` is fetched only through [`federation_net`] (HTTPS, public
+//!   addresses, no redirects, bounded body), cached, and refetched at most every
+//!   `JWKS_REFRESH_SECONDS`, or after `JWKS_RETRY_SECONDS` when an assertion's key is unknown.
+//! - `client_secret_jwt`: an HS256 assertion keyed by the client secret, which the server
+//!   then has to keep encrypted (AES-256-GCM, bound to the client) next to its hash.
 use super::*;
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
@@ -12,7 +15,11 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub(super) const ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-pub(super) const SIGNING_ALGS: [&str; 3] = ["RS256", "PS256", "ES256"];
+pub(super) const SIGNING_ALGS: [&str; 4] = ["RS256", "PS256", "ES256", "HS256"];
+const JWKS_REFRESH_SECONDS: i64 = 300;
+const JWKS_RETRY_SECONDS: i64 = 30;
+/// A cached remote key set older than this is not used when the client's URL cannot be reached.
+const JWKS_STALE_SECONDS: i64 = 86_400;
 /// Assertions may not be valid for longer than this, which also bounds the replay store.
 const MAX_LIFETIME_SECONDS: i64 = 300;
 const LEEWAY_SECONDS: u64 = 30;
@@ -70,7 +77,9 @@ pub(super) fn validate_jwks(jwks: &Value) -> Result<(), ApiError> {
             _ => return Err(bad("only RSA and EC P-256 keys are accepted")),
         }
         if let Some(alg) = object.get("alg")
-            && !alg.as_str().is_some_and(|a| SIGNING_ALGS.contains(&a))
+            && !alg
+                .as_str()
+                .is_some_and(|a| ["RS256", "PS256", "ES256"].contains(&a))
         {
             return Err(bad("key alg must be RS256, PS256 or ES256"));
         }
@@ -107,9 +116,21 @@ fn key_matches(jwk: &Jwk, alg: Algorithm) -> bool {
     family && declared
 }
 
+/// Associated data binding an encrypted `client_secret_jwt` secret to its client.
+pub(super) fn secret_aad(client_pk: Uuid) -> String {
+    format!("identity-client-secret-jwt:v1:{client_pk}")
+}
+
+/// What verifies an assertion: the client's public keys, or its shared secret (HS256 only).
+#[derive(Clone, Copy)]
+pub(super) enum Keys<'a> {
+    Jwks(&'a Value),
+    Secret(&'a [u8]),
+}
+
 /// Verifies the signature and claims of a client assertion and returns its `jti` and `exp`.
 fn verify_signed(
-    jwks: &Value,
+    keys: Keys<'_>,
     client_id: &str,
     audiences: &[String],
     assertion: &str,
@@ -119,29 +140,35 @@ fn verify_signed(
         return Err(invalid_client());
     }
     let header = decode_header(assertion).map_err(|_| invalid_client())?;
-    if !matches!(
-        header.alg,
-        Algorithm::RS256 | Algorithm::PS256 | Algorithm::ES256
-    ) {
-        return Err(invalid_client());
-    }
-    let set: JwkSet = serde_json::from_value(jwks.clone()).map_err(|_| invalid_client())?;
-    let mut candidates = set
-        .keys
-        .iter()
-        .filter(|k| key_matches(k, header.alg))
-        .filter(|k| {
-            header
-                .kid
-                .as_deref()
-                .is_none_or(|kid| k.common.key_id.as_deref() == Some(kid))
-        });
-    // Without a kid the choice must be unambiguous.
-    let jwk = candidates.next().ok_or_else(invalid_client)?;
-    if header.kid.is_none() && candidates.next().is_some() {
-        return Err(invalid_client());
-    }
-    let key = DecodingKey::from_jwk(jwk).map_err(|_| invalid_client())?;
+    let key = match keys {
+        // A shared secret never verifies an asymmetric algorithm, and a key set never HS256.
+        Keys::Secret(secret) if header.alg == Algorithm::HS256 => DecodingKey::from_secret(secret),
+        Keys::Jwks(jwks)
+            if matches!(
+                header.alg,
+                Algorithm::RS256 | Algorithm::PS256 | Algorithm::ES256
+            ) =>
+        {
+            let set: JwkSet = serde_json::from_value(jwks.clone()).map_err(|_| invalid_client())?;
+            let mut candidates = set
+                .keys
+                .iter()
+                .filter(|k| key_matches(k, header.alg))
+                .filter(|k| {
+                    header
+                        .kid
+                        .as_deref()
+                        .is_none_or(|kid| k.common.key_id.as_deref() == Some(kid))
+                });
+            // Without a kid the choice must be unambiguous.
+            let jwk = candidates.next().ok_or_else(invalid_client)?;
+            if header.kid.is_none() && candidates.next().is_some() {
+                return Err(invalid_client());
+            }
+            DecodingKey::from_jwk(jwk).map_err(|_| invalid_client())?
+        }
+        _ => return Err(invalid_client()),
+    };
     let mut validation = Validation::new(header.alg);
     validation.leeway = LEEWAY_SECONDS;
     validation.validate_nbf = true;
@@ -161,22 +188,92 @@ fn verify_signed(
     Ok((claims.jti, claims.exp))
 }
 
-/// Authenticates `client_pk` with a `private_key_jwt` assertion and consumes its `jti` once.
+/// Fetches and validates a client's remote JWK set through the guarded outbound client.
+pub(super) async fn fetch_jwks(uri: &str) -> Result<Value, ApiError> {
+    let url = federation_net::remote_url(uri)
+        .map_err(|_| invalid("jwks_uri must be a public HTTPS URL"))?;
+    let response = federation_net::client()?
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "jwks_uri unreachable".into()))?;
+    let jwks: Value = federation_net::bounded_json(response, "jwks").await?;
+    validate_jwks(&jwks)?;
+    Ok(jwks)
+}
+
+async fn refresh_remote(s: &AppState, client_pk: Uuid, uri: &str) -> Option<Value> {
+    let jwks = fetch_jwks(uri).await.ok()?;
+    sqlx::query(
+        "UPDATE oauth_clients SET jwks=$2, jwks_fetched_at=now() WHERE id=$1 AND jwks_uri=$3",
+    )
+    .bind(client_pk)
+    .bind(&jwks)
+    .bind(uri)
+    .execute(&s.pool)
+    .await
+    .ok()?;
+    Some(jwks)
+}
+
+/// The key material of a client that authenticates with assertions.
+pub(super) struct ClientKeys {
+    pub jwks: Option<Value>,
+    pub jwks_uri: Option<String>,
+    /// Seconds since the remote key set was fetched.
+    pub jwks_age: Option<i64>,
+    pub secret: Option<Vec<u8>>,
+}
+
+/// Authenticates `client_pk` with an assertion and consumes its `jti` once. Returns the method
+/// used: `private_key_jwt` or `client_secret_jwt`.
 pub(super) async fn verify(
     s: &AppState,
     realm: Uuid,
     client_pk: Uuid,
     client_id: &str,
-    jwks: &Value,
+    keys: ClientKeys,
     assertion: &str,
-) -> Result<(), ApiError> {
+) -> Result<&'static str, ApiError> {
     let issuer = s.oidc.issuer(realm);
     let audiences = [
         issuer.clone(),
         format!("{issuer}/protocol/openid-connect/token"),
     ];
     let now = sqlx::types::chrono::Utc::now().timestamp();
-    let (jti, exp) = verify_signed(jwks, client_id, &audiences, assertion, now)?;
+    let (method, (jti, exp)) = if let Some(secret) = &keys.secret {
+        (
+            "client_secret_jwt",
+            verify_signed(Keys::Secret(secret), client_id, &audiences, assertion, now)?,
+        )
+    } else {
+        let mut jwks = keys.jwks.ok_or_else(invalid_client)?;
+        let mut age = keys.jwks_age.unwrap_or(0);
+        if let Some(uri) = &keys.jwks_uri
+            && age >= JWKS_REFRESH_SECONDS
+            && let Some(fresh) = refresh_remote(s, client_pk, uri).await
+        {
+            (jwks, age) = (fresh, 0);
+        }
+        if keys.jwks_uri.is_some() && age >= JWKS_STALE_SECONDS {
+            return Err(invalid_client());
+        }
+        let result = match verify_signed(Keys::Jwks(&jwks), client_id, &audiences, assertion, now) {
+            // The client may have rotated keys since the cache was filled.
+            Err(_) if age >= JWKS_RETRY_SECONDS => match &keys.jwks_uri {
+                Some(uri) => match refresh_remote(s, client_pk, uri).await {
+                    Some(fresh) => {
+                        verify_signed(Keys::Jwks(&fresh), client_id, &audiences, assertion, now)
+                    }
+                    None => Err(invalid_client()),
+                },
+                None => Err(invalid_client()),
+            },
+            other => other,
+        };
+        ("private_key_jwt", result?)
+    };
     let inserted = sqlx::query(
         "INSERT INTO oauth_client_assertion_replays(client_pk,jti_hash,expires_at)
          VALUES($1,$2,to_timestamp($3) + make_interval(secs=>$4)) ON CONFLICT DO NOTHING",
@@ -193,7 +290,7 @@ pub(super) async fn verify(
         telemetry::record_oauth_error("client_auth", "assertion_replay");
         return Err(invalid_client());
     }
-    Ok(())
+    Ok(method)
 }
 
 #[cfg(test)]
@@ -244,29 +341,92 @@ mod tests {
             serde_json::json!({"iss":"app","sub":"app","aud":auds[0],"exp":now+60,"jti":"j1"});
         let token = sign(&pem, &live, Some("k1"));
         assert_eq!(
-            verify_signed(&jwks, "app", &auds, &token, now).unwrap().0,
+            verify_signed(Keys::Jwks(&jwks), "app", &auds, &token, now)
+                .unwrap()
+                .0,
             "j1"
         );
-        assert!(verify_signed(&jwks, "app", &auds, &sign(&pem, &live, None), now).is_ok());
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &sign(&pem, &live, None),
+                now
+            )
+            .is_ok()
+        );
         // Wrong client, audience, kid, lifetime, sub, expiry, signature and algorithm all fail.
-        assert!(verify_signed(&jwks, "other", &auds, &token, now).is_err());
-        assert!(verify_signed(&jwks, "app", &["https://evil".into()], &token, now).is_err());
-        assert!(verify_signed(&jwks, "app", &auds, &sign(&pem, &live, Some("k2")), now).is_err());
+        assert!(verify_signed(Keys::Jwks(&jwks), "other", &auds, &token, now).is_err());
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &["https://evil".into()],
+                &token,
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &sign(&pem, &live, Some("k2")),
+                now
+            )
+            .is_err()
+        );
         let with = |field: &str, v: Value| {
             let mut c = live.clone();
             c[field] = v;
             sign(&pem, &c, None)
         };
         assert!(
-            verify_signed(&jwks, "app", &auds, &with("exp", (now + 3600).into()), now).is_err()
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &with("exp", (now + 3600).into()),
+                now
+            )
+            .is_err()
         );
-        assert!(verify_signed(&jwks, "app", &auds, &with("sub", "victim".into()), now).is_err());
-        assert!(verify_signed(&jwks, "app", &auds, &with("exp", (now - 120).into()), now).is_err());
-        assert!(verify_signed(&jwks, "app", &auds, &with("jti", "".into()), now).is_err());
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &with("sub", "victim".into()),
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &with("exp", (now - 120).into()),
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            verify_signed(
+                Keys::Jwks(&jwks),
+                "app",
+                &auds,
+                &with("jti", "".into()),
+                now
+            )
+            .is_err()
+        );
         let (other_pem, _) = key();
         assert!(
             verify_signed(
-                &jwks,
+                Keys::Jwks(&jwks),
                 "app",
                 &auds,
                 &sign(&other_pem, &live, Some("k1")),
@@ -281,7 +441,28 @@ mod tests {
             &EncodingKey::from_secret(x.as_bytes()),
         )
         .unwrap();
-        assert!(verify_signed(&jwks, "app", &auds, &hs, now).is_err());
+        assert!(verify_signed(Keys::Jwks(&jwks), "app", &auds, &hs, now).is_err());
+        // client_secret_jwt: HS256 with the right secret only; never an asymmetric token.
+        let secret = b"a-client-secret-of-at-least-thirty-two-bytes";
+        let hs_ok = encode(
+            &Header::new(Algorithm::HS256),
+            &live,
+            &EncodingKey::from_secret(secret),
+        )
+        .unwrap();
+        assert!(verify_signed(Keys::Secret(secret), "app", &auds, &hs_ok, now).is_ok());
+        assert!(
+            verify_signed(
+                Keys::Secret(b"another-secret-of-thirty-two-bytes!!"),
+                "app",
+                &auds,
+                &hs_ok,
+                now
+            )
+            .is_err()
+        );
+        assert!(verify_signed(Keys::Secret(secret), "app", &auds, &token, now).is_err());
+        assert!(verify_signed(Keys::Jwks(&jwks), "app", &auds, &hs_ok, now).is_err());
     }
 
     #[test]

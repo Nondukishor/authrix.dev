@@ -609,7 +609,11 @@ pub(crate) async fn create_application(
         req.backchannel_logout_session_required.unwrap_or(true);
     crate::client_policy::load(&s.pool, realm)
         .await?
-        .admits(kind.confidential(), false)?;
+        .admits(if kind.confidential() {
+            "client_secret"
+        } else {
+            "none"
+        })?;
     let (secret, hash) = if kind.confidential() {
         let (secret, hash) = tokio::task::spawn_blocking(application_secret)
             .await
@@ -1498,7 +1502,7 @@ pub(crate) async fn rotate_application_secret(
          FROM realms r
          WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
            AND r.enabled AND c.enabled AND c.client_type='confidential' AND c.secret_hash IS NOT NULL
-           AND c.buyer_revision=$4
+           AND c.secret_jwt_encrypted IS NULL AND c.buyer_revision=$4
          RETURNING c.buyer_revision, c.rotated_secret_expires_at",
     )
     .bind(application)

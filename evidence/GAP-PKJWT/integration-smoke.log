@@ -42,4 +42,28 @@ PASS rotate to new key 204
 PASS old key rejected after rotation 401
 PASS new key accepted after rotation 200
 PASS DB rejects secret plus jwks 0
-ALL 44 CHECKS PASSED
+PASS jwks_uri must be HTTPS 400
+PASS jwks_uri refuses an internal IP literal 400
+PASS jwks and jwks_uri are exclusive 400
+PASS private_key_jwt needs keys 400
+PASS jwks_uri serving private key material is refused 400
+PASS register jwks_uri client 201
+PASS registration fetched the key set once 1
+PASS jwks_uri client authenticates 200
+PASS cached key set is reused 1
+PASS an unknown key within the retry window is rejected without refetch 401
+PASS no refetch inside the retry window 1
+PASS a rotated remote key is picked up by refetching 200
+PASS refetched once 2
+PASS a stale cache is not used when the jwks_uri fails 401
+PASS remote-key clients cannot be rotated inline 404
+PASS register client_secret_jwt client 201
+PASS client_secret_jwt authenticates 200
+PASS client_secret_jwt jti is single-use 401
+PASS client_secret_jwt with the wrong secret 401
+PASS client_secret_jwt client cannot send the secret itself 401
+PASS client_secret_jwt client rejects an ES256 assertion 401
+PASS a key client rejects HS256 keyed with its public key 401
+PASS client_secret_jwt secret is stored encrypted, not in clear t
+PASS discovery lists client_secret_jwt True
+ALL 68 CHECKS PASSED
