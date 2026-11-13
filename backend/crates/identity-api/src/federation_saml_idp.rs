@@ -38,6 +38,24 @@ pub(crate) struct SsoQuery {
     relay_state: Option<String>,
 }
 
+/// Text node escaping exactly as Exclusive XML Canonicalization 1.0 renders it.
+fn c14n_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\r', "&#xD;")
+}
+
+/// Attribute value escaping exactly as Exclusive XML Canonicalization 1.0 renders it.
+fn c14n_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
+        .replace('\t', "&#x9;")
+        .replace('\n', "&#xA;")
+        .replace('\r', "&#xD;")
+}
+
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -50,14 +68,17 @@ async fn realm_signing_cert_and_key(
     s: &AppState,
     realm: Uuid,
 ) -> Result<(PKey<openssl::pkey::Private>, String), ApiError> {
-    let encrypted: Vec<u8> = sqlx::query_scalar(
-        "SELECT encrypted_seed FROM realm_signing_keys WHERE realm_id=$1 AND state='active' AND algorithm='RS256'",
+    let key = sqlx::query(
+        "SELECT encrypted_seed, extract(epoch FROM created_at)::bigint AS created FROM realm_signing_keys
+         WHERE realm_id=$1 AND state='active' AND algorithm='RS256'",
     )
     .bind(realm)
     .fetch_optional(&s.pool)
     .await
     .map_err(db_error)?
     .ok_or((StatusCode::SERVICE_UNAVAILABLE, "no active realm signing key".into()))?;
+    let encrypted: Vec<u8> = key.try_get("encrypted_seed").map_err(db_error)?;
+    let created: i64 = key.try_get("created").map_err(db_error)?;
     let der = oidc::decrypted_seed(&s.oidc, &encrypted)?;
     let rsa = openssl::rsa::Rsa::private_key_from_der(&der).map_err(|_| {
         (
@@ -94,8 +115,11 @@ async fn realm_signing_cert_and_key(
     builder
         .set_pubkey(&pkey)
         .map_err(|_| invalid("pubkey error"))?;
-    let not_before = Asn1Time::days_from_now(0).map_err(|_| invalid("time error"))?;
-    let not_after = Asn1Time::days_from_now(365).map_err(|_| invalid("time error"))?;
+    // Validity derives from the key's creation time, so the certificate (and its fingerprint)
+    // is identical on every call until the realm key rotates. RSA PKCS#1 v1.5 is deterministic.
+    let not_before = Asn1Time::from_unix(created).map_err(|_| invalid("time error"))?;
+    let not_after =
+        Asn1Time::from_unix(created + 10 * 365 * 86_400).map_err(|_| invalid("time error"))?;
     builder
         .set_not_before(&not_before)
         .map_err(|_| invalid("time error"))?;
@@ -110,6 +134,32 @@ async fn realm_signing_cert_and_key(
         .to_der()
         .map_err(|_| invalid("cert der error"))?;
     Ok((pkey, STANDARD.encode(cert_der)))
+}
+
+/// A browser login may resume exactly an SSO request: `/realms/{uuid}/protocol/saml/sso` with one
+/// `SAMLRequest` and at most one `RelayState`, bounded like other return URLs.
+pub(crate) fn valid_return(uri: &str) -> bool {
+    if uri.len() >= 4096 || uri.contains(['\r', '\n']) {
+        return false;
+    }
+    let Some((path, query)) = uri.split_once('?') else {
+        return false;
+    };
+    let p: Vec<_> = path.split('/').collect();
+    if p.len() != 6
+        || !p[0].is_empty()
+        || p[1] != "realms"
+        || Uuid::parse_str(p[2]).map(|u| u.to_string()) != Ok(p[2].to_string())
+        || p[3..] != ["protocol", "saml", "sso"]
+    {
+        return false;
+    }
+    let Ok(pairs) = serde_urlencoded::from_str::<Vec<(String, String)>>(query) else {
+        return false;
+    };
+    let requests = pairs.iter().filter(|(k, _)| k == "SAMLRequest").count();
+    let relays = pairs.iter().filter(|(k, _)| k == "RelayState").count();
+    requests == 1 && relays <= 1 && pairs.len() == requests + relays
 }
 
 pub(crate) async fn list_clients(
@@ -296,7 +346,31 @@ pub(crate) async fn sso(
         ));
     }
 
-    let (tenant, user, _, _) = browser::browser_identity(&s, &headers).await?;
+    if q.relay_state.as_deref().is_some_and(|r| r.len() > 1024) {
+        return Err(invalid("RelayState too long"));
+    }
+    let (tenant, user) = match browser::browser_identity(&s, &headers).await {
+        Ok((tenant, user, _, _)) => (tenant, user),
+        Err(_) => {
+            let mut return_to = format!(
+                "/realms/{realm}/protocol/saml/sso?SAMLRequest={}",
+                urlencoding::encode(&q.saml_request)
+            );
+            if let Some(relay) = &q.relay_state {
+                return_to.push_str(&format!("&RelayState={}", urlencoding::encode(relay)));
+            }
+            if !browser::valid_return(&return_to) {
+                return Err(invalid("SAML request too large to resume after sign-in"));
+            }
+            return Ok(screen::redirect(
+                &headers,
+                &format!(
+                    "/browser/login?return_to={}",
+                    urlencoding::encode(&return_to)
+                ),
+            ));
+        }
+    };
     let user_row = sqlx::query(
         "SELECT username, email FROM users WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND enabled",
     )
@@ -319,33 +393,35 @@ pub(crate) async fn sso(
     let assertion_id = format!("_assert_{}", Uuid::new_v4().simple());
     let issuer = s.oidc.issuer(realm);
 
+    // Every signed element is written already in Exclusive C14N form (sorted attributes,
+    // explicit end tags, c14n escaping), so the digest and signature cover the canonical bytes.
     let unsigned_assertion = format!(
         "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"{assertion_id}\" IssueInstant=\"{issue_instant}\" Version=\"2.0\">\
 <saml:Issuer>{issuer}</saml:Issuer>\
 <saml:Subject><saml:NameID Format=\"{fmt}\">{name_id}</saml:NameID>\
-<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"{in_resp}\" NotOnOrAfter=\"{exp}\" Recipient=\"{acs}\"/></saml:SubjectConfirmation></saml:Subject>\
+<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"{in_resp}\" NotOnOrAfter=\"{exp}\" Recipient=\"{acs}\"></saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>\
 <saml:Conditions NotBefore=\"{issue_instant}\" NotOnOrAfter=\"{exp}\"><saml:AudienceRestriction><saml:Audience>{sp}</saml:Audience></saml:AudienceRestriction></saml:Conditions>\
 <saml:AuthnStatement AuthnInstant=\"{issue_instant}\" SessionIndex=\"{assertion_id}\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>\
 </saml:Assertion>",
         assertion_id = assertion_id,
         issue_instant = issue_instant,
-        issuer = xml_escape(&issuer),
-        fmt = xml_escape(&name_id_format),
-        name_id = xml_escape(name_id),
-        in_resp = xml_escape(request_id),
+        issuer = c14n_text(&issuer),
+        fmt = c14n_attr(&name_id_format),
+        name_id = c14n_text(name_id),
+        in_resp = c14n_attr(request_id),
         exp = not_on_or_after,
-        acs = xml_escape(&registered_acs),
-        sp = xml_escape(sp_entity_id),
+        acs = c14n_attr(&registered_acs),
+        sp = c14n_text(sp_entity_id),
     );
     let (pkey, cert_b64) = realm_signing_cert_and_key(&s, realm).await?;
     let assertion_digest = STANDARD.encode(Sha256::digest(unsigned_assertion.as_bytes()));
     let signed_info = format!(
         "<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">\
-<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>\
-<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"/>\
+<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod>\
+<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod>\
 <ds:Reference URI=\"#{assertion_id}\">\
-<ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/></ds:Transforms>\
-<ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/>\
+<ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform></ds:Transforms>\
+<ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod>\
 <ds:DigestValue>{assertion_digest}</ds:DigestValue>\
 </ds:Reference></ds:SignedInfo>"
     );
@@ -393,4 +469,39 @@ pub(crate) async fn sso(
         relay = relay_input,
     );
     Ok(Html(html).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sso_return_is_exact() {
+        let realm = Uuid::new_v4();
+        assert!(valid_return(&format!(
+            "/realms/{realm}/protocol/saml/sso?SAMLRequest=abc"
+        )));
+        assert!(valid_return(&format!(
+            "/realms/{realm}/protocol/saml/sso?SAMLRequest=abc&RelayState=x"
+        )));
+        assert!(!valid_return(&format!("/realms/{realm}/protocol/saml/sso")));
+        assert!(!valid_return(&format!(
+            "/realms/{realm}/protocol/saml/sso?SAMLRequest=a&SAMLRequest=b"
+        )));
+        assert!(!valid_return(&format!(
+            "/realms/{realm}/protocol/saml/sso?SAMLRequest=a&next=//evil"
+        )));
+        assert!(!valid_return(
+            "/realms/not-a-uuid/protocol/saml/sso?SAMLRequest=a"
+        ));
+        assert!(!valid_return(&format!(
+            "//realms/{realm}/protocol/saml/sso?SAMLRequest=a"
+        )));
+    }
+
+    #[test]
+    fn c14n_escaping_matches_exclusive_canonicalization() {
+        assert_eq!(c14n_text("a&b<c>d\"e'f"), "a&amp;b&lt;c&gt;d\"e'f");
+        assert_eq!(c14n_attr("a&b<c>d\"e'f\n"), "a&amp;b&lt;c>d&quot;e'f&#xA;");
+    }
 }

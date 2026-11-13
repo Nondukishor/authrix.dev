@@ -1,0 +1,183 @@
+{
+  "command": "scripts/runtime_regression.py --keycloak-gaps",
+  "verifier": "xmlsec1 for SAML signatures",
+  "passed": true,
+  "checks": [
+    {
+      "check": "track 1: client lifetimes, rotation leeway, absolute expiry, client_credentials",
+      "pass": true
+    },
+    {
+      "check": "export requires a session",
+      "pass": true
+    },
+    {
+      "check": "owner export",
+      "pass": true
+    },
+    {
+      "check": "export carries no secrets",
+      "pass": true
+    },
+    {
+      "check": "import requires operator bearer",
+      "pass": true
+    },
+    {
+      "check": "operator import",
+      "pass": true
+    },
+    {
+      "check": "re-import is create-only",
+      "pass": true
+    },
+    {
+      "check": "unknown schema_version rejected",
+      "pass": true
+    },
+    {
+      "check": "buyer import cannot create a workspace operator role",
+      "pass": true
+    },
+    {
+      "check": "buyer import leaves an existing role unchanged",
+      "pass": true
+    },
+    {
+      "check": "import rejects a mapper that overrides a reserved claim",
+      "pass": true
+    },
+    {
+      "check": "import rejects non-HTTPS redirect URIs",
+      "pass": true
+    },
+    {
+      "check": "IdP metadata",
+      "pass": true
+    },
+    {
+      "check": "signing certificate is stable across requests",
+      "pass": true
+    },
+    {
+      "check": "SP registration requires an HTTPS ACS",
+      "pass": true
+    },
+    {
+      "check": "SP registration requires a session",
+      "pass": true
+    },
+    {
+      "check": "SP registration",
+      "pass": true
+    },
+    {
+      "check": "SSO without a session redirects to sign-in and resumes the request",
+      "pass": true
+    },
+    {
+      "check": "SSO issues an auto-post form to the registered ACS",
+      "pass": true
+    },
+    {
+      "check": "response binds InResponseTo, Destination, Audience and subject",
+      "pass": true
+    },
+    {
+      "check": "xmlsec1 verifies the assertion signature with the metadata certificate",
+      "pass": true
+    },
+    {
+      "check": "xmlsec1 rejects a tampered NameID",
+      "pass": true
+    },
+    {
+      "check": "ACS mismatch rejected",
+      "pass": true
+    },
+    {
+      "check": "unregistered SP rejected",
+      "pass": true
+    },
+    {
+      "check": "oversized RelayState rejected",
+      "pass": true
+    },
+    {
+      "check": "a session from another realm gets no assertion",
+      "pass": true
+    },
+    {
+      "check": "profile email change accepted",
+      "pass": true
+    },
+    {
+      "check": "email change waits for verification",
+      "pass": true
+    },
+    {
+      "check": "a link for a superseded pending address is rejected",
+      "pass": true
+    },
+    {
+      "check": "verification from a foreign origin is rejected",
+      "pass": true
+    },
+    {
+      "check": "verification swaps the address",
+      "pass": true
+    },
+    {
+      "check": "verification link is single-use",
+      "pass": true
+    },
+    {
+      "check": "passkey script offers conditional mediation",
+      "pass": true
+    },
+    {
+      "check": "create resource",
+      "pass": true
+    },
+    {
+      "check": "authz administration requires a session",
+      "pass": true
+    },
+    {
+      "check": "create scope",
+      "pass": true
+    },
+    {
+      "check": "create attribute policy",
+      "pass": true
+    },
+    {
+      "check": "create permission",
+      "pass": true
+    },
+    {
+      "check": "permission cannot reference another realm's policy",
+      "pass": true
+    },
+    {
+      "check": "matching attribute permits",
+      "pass": true
+    },
+    {
+      "check": "non-matching attribute denies",
+      "pass": true
+    },
+    {
+      "check": "unknown resource denies",
+      "pass": true
+    },
+    {
+      "check": "unknown scope denies",
+      "pass": true
+    },
+    {
+      "check": "unknown user is not evaluated",
+      "pass": true
+    }
+  ]
+}

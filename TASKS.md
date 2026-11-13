@@ -285,6 +285,11 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Done when: optional 0-604800 s grace keeps only the previous secret valid; early invalidation; delete clears both; isolation, stale revision and bounds negatives; audit.
   - 2026-11-14: done. Migration 0085, `buyer.rs`, `oauth.rs`, `docs/OAUTH-EXTENSIONS.md`; `scripts/environment_regression.py` rotation block passes (`evidence/GAP-SECRET-ROTATION/secret-rotation.json`). The suite's ENV-ISO-01 staging-users assertion currently fails independently; see evidence.
 
+- [x] **KC-GAPS-VERIFY [P1]** Verify and harden the Keycloak-parity tracks
+  - Depends: GAP-RT-LIFETIME
+  - Done when: positive and negative checks per track on a disposable database; SAML signatures verified with xmlsec1; matrix rows cite evidence.
+  - 2026-11-14: done. `scripts/runtime_regression.py --keycloak-gaps` passes 44/44 (`evidence/KC-GAPS/checks.json`). Fixed: SAML IdP signed non-canonical XML, regenerated its certificate per request and returned 401 instead of sign-in; realm import widened existing roles, allowed `workspace_operator` from the buyer API and reserved-claim mappers; authz evaluation permitted unknown scopes via resource-wide permissions. `docs/SAML-IDP.md` added.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

@@ -33,7 +33,7 @@ These are the features declared in the pinned `Profile.java`, in that file's ord
 
 | Feature | Keycloak type | Here | Evidence | Difference |
 |---|---|---|---|---|
-| Authorization Service | DEFAULT | absent |  | Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets. |
+| Authorization Service | DEFAULT | local | `evidence/KC-GAPS/checks.json` | Realm administrators define resources, scopes, role or attribute policies, and permissions, and evaluate a decision for a user through the buyer API. Unknown resources and scopes deny. There are no UMA tickets, RPTs, resource-server token endpoint decisions, aggregated policies, or Keycloak policy JSON. |
 | Account Management REST API | DEFAULT | absent |  | There is no Account Management REST API. The account console is a separate local page. |
 | Account Console version 3 | DEFAULT | absent |  | The account pages are this server's own shell. They are not Account Console version 3. |
 | Fine-Grained Admin Permissions | PREVIEW | absent |  | Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model. |
@@ -60,8 +60,8 @@ These are the features declared in the pinned `Profile.java`, in that file's ord
 | SPIFFE trust relationship provider | PREVIEW | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | Kubernetes service accounts trust relationship provider | EXPERIMENTAL | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | Kerberos | DEFAULT | local | `evidence/KERB-01/regressions.json` | SPNEGO is accepted with MIT GSSAPI against a disposable MIT KDC. It is not Keycloak's Kerberos user federation, and a domain-joined browser was not tested. |
-| Recovery codes | DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
-| Update Email Action | DEFAULT | absent |  | The profile form can store an email address. It does not use Keycloak's pending-email verification action. |
+| Recovery codes | DEFAULT | local | `evidence/MFA-01/recovery-codes.json` | Users generate a set of single-use recovery codes stored as hashes and may use one in place of a second factor. It is this server's MFA step, not Keycloak's recovery-codes authenticator or required action. |
+| Update Email Action | DEFAULT | local | `evidence/KC-GAPS/checks.json` | Changing a verified email stores it as pending and mails a one-hour, single-use link bound to that pending address. The address changes only when the link is confirmed from an allowed origin. It is the account console path, not Keycloak's UPDATE_EMAIL required action. |
 | FIPS 140-2 mode | DISABLED_BY_DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | OAuth 2.0 Demonstrating Proof-of-Possession at the Application Layer | DEFAULT | local | `evidence/EXT-01/regressions.json` | DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included. |
 | OAuth 2.0 Device Authorization Grant | DEFAULT | local | `evidence/EXT-01/regressions.json` | Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page. |
@@ -99,7 +99,8 @@ These are product areas that Keycloak provides without a feature flag in that fi
 | OAuth authorization code | local | `evidence/OAUTH-01/regressions.json` | Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not. |
 | Client authentication | local | `evidence/GAP-PKJWT/private-key-jwt.json` | Clients authenticate with a secret (Basic or post) or private_key_jwt against an inline JWK set of RS256, PS256 or ES256 keys. Each assertion jti is single-use. Remote jwks_uri, client_secret_jwt, X.509 mTLS, and Keycloak's federated client assertions are not implemented. |
 | OIDC provider | local | `evidence/OIDC-01/regressions.json`<br>`evidence/TOKENS-01/regressions.json` | Discovery, RS256 JWKS overlap, ID-token claims, and UserInfo are checked with an independent library. This is not an OIDF certification, and Keycloak was not the relying party. |
-| SAML service provider | local | `evidence/SAML-01/regressions.json`<br>`evidence/SAML-01/saml-runtime.json` | The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference. |
+| SAML service provider | local | `evidence/SAML-01/regressions.json`<br>`evidence/SAML-01/saml-runtime.json` | The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. Keycloak 26.4.2 is the written behavior reference. |
+| SAML identity provider | local | `evidence/KC-GAPS/checks.json` | Registered service providers receive an RSA-SHA256 signed assertion by HTTP-Redirect AuthnRequest and HTTP-POST response. xmlsec1 verifies the signature against the metadata certificate. ACS must match registration. AuthnRequest signatures, encrypted assertions, attribute statements, IdP-initiated SSO, and SAML logout are not implemented. |
 | SAML single logout | local | `evidence/SAML-02/regressions.json`<br>`evidence/SAML-02/saml-runtime.json` | The Rust reference IdP completes a front-channel logout chain for one SessionIndex. SOAP back-channel logout is not implemented. |
 | SAML SP key rollover | local | `evidence/SAML-03/regressions.json`<br>`evidence/SAML-03/saml-runtime.json` | The Rust reference IdP keeps the last signing certificate, matching the Keycloak 26.4.2 importer. Keys are deployment-wide files, metadata is unsigned, and a single-certificate IdP must re-import when the signing key is promoted. |
 | External OIDC broker | local | `evidence/FED-OIDC/regressions.json`<br>`evidence/FED-OIDC/environment.json` | The Rust reference IdP is the upstream issuer for authorization code, PKCE, a refused unlinked user, and RP-initiated logout. Back-channel logout and email linking are not implemented. |
@@ -114,7 +115,7 @@ These are product areas that Keycloak provides without a feature flag in that fi
 | Events and auditing | local | `evidence/SEC-01/regressions.json`<br>`evidence/OPER-01/audit-checks.json` | New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser. |
 | Brute-force protection | local | `evidence/BASE-04/regressions.json` | Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode. |
 | Themes | absent |  | Pages use this server's fixed markup. Keycloak themes cannot be installed. |
-| Realm import and export | absent |  | There is no realm import, export, or migration from a Keycloak database. |
+| Realm import and export | local | `evidence/KC-GAPS/checks.json` | A versioned JSON bundle carries roles, client scopes with mappers, and clients without secrets. Import only creates missing objects and generates new client secrets. Workspace-operator roles are operator-only. Users, credentials, and the Keycloak realm JSON format are not supported. |
 | SCIM | local | `evidence/SCIM-01/regressions.json` | Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification. |
 
 ## Re-check

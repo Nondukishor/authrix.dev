@@ -259,31 +259,47 @@ async fn import_realm_bundle(
         .map_err(db_error)?
         .ok_or((StatusCode::NOT_FOUND, "realm not found".into()))?;
 
+    // Import only creates. Existing roles, scopes and clients with the same name are left
+    // unchanged, so an import cannot widen a role someone already holds. Only the operator may
+    // import a workspace-operator role, because that role spans every environment.
     let mut roles_imported = 0usize;
     for role in &bundle.roles {
-        let name = role.name.trim();
-        if name.is_empty() || name.len() > 120 {
-            return Err(invalid("invalid role name in import"));
+        // The reserved owner role name is only creatable by the operator, as in onboarding.
+        let name = match crate::console_admin::validate_role_name(&role.name) {
+            Err(_) if actor.is_none() && role.name.trim() == "Workspace owner" => {
+                role.name.trim().to_owned()
+            }
+            other => other?,
+        };
+        if role.workspace_operator && actor.is_some() {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "only the operator API may import a workspace operator role".into(),
+            ));
         }
-        let role_id: Uuid = sqlx::query_scalar(
+        let permissions = role
+            .permissions
+            .iter()
+            .map(|p| crate::console_admin::validate_permission_name(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(role_id): Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO roles(id, tenant_id, realm_id, name, workspace_operator)
-             VALUES($1, $2, $3, $4, $5)
-             ON CONFLICT (tenant_id, realm_id, name) DO UPDATE SET workspace_operator = EXCLUDED.workspace_operator
+             SELECT $1, $2, $3, $4, $5
+             WHERE NOT EXISTS (SELECT 1 FROM roles WHERE tenant_id=$2 AND realm_id=$3 AND lower(name)=lower($4))
              RETURNING id",
         )
         .bind(Uuid::new_v4())
         .bind(tenant)
         .bind(realm)
-        .bind(name)
+        .bind(&name)
         .bind(role.workspace_operator)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(db_error)?;
-        for perm in &role.permissions {
-            let perm = perm.trim();
-            if perm.is_empty() || perm.len() > 120 {
-                return Err(invalid("invalid permission in import"));
-            }
+        .map_err(db_error)?
+        else {
+            continue;
+        };
+        for perm in &permissions {
             sqlx::query(
                 "INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission)
                  VALUES($1, $2, $3, $4)
@@ -306,25 +322,35 @@ async fn import_realm_bundle(
         if name.is_empty() || name.len() > 80 {
             return Err(invalid("invalid client_scope name in import"));
         }
-        let scope_id: Uuid = sqlx::query_scalar(
+        let mut mappers = Vec::with_capacity(scope.mappers.len());
+        for mapper in &scope.mappers {
+            let mapper_name = mapper.name.trim();
+            if mapper_name.is_empty() || mapper_name.len() > 80 {
+                return Err(invalid("invalid protocol mapper name in import"));
+            }
+            // The same check as interactive mapper creation: no reserved claims, no extra fields.
+            let config =
+                crate::client_scopes::canonical_mapper(&mapper.mapper_type, &mapper.config)
+                    .map_err(invalid)?;
+            mappers.push((mapper_name, mapper.mapper_type.as_str(), config));
+        }
+        let Some(scope_id): Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO client_scopes(id, realm_id, tenant_id, name)
              VALUES($1, $2, $3, $4)
-             ON CONFLICT (realm_id, name) DO UPDATE SET name = EXCLUDED.name
+             ON CONFLICT (realm_id, name) DO NOTHING
              RETURNING id",
         )
         .bind(Uuid::new_v4())
         .bind(realm)
         .bind(tenant)
         .bind(name)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(db_error)?;
-        for mapper in &scope.mappers {
-            if mapper.name.trim().is_empty()
-                || !matches!(mapper.mapper_type.as_str(), "user_property" | "realm_roles")
-            {
-                return Err(invalid("unsupported or invalid protocol mapper in import"));
-            }
+        .map_err(db_error)?
+        else {
+            continue;
+        };
+        for (mapper_name, mapper_type, config) in &mappers {
             sqlx::query(
                 "INSERT INTO client_scope_mappers(id, scope_id, tenant_id, name, mapper_type, config)
                  VALUES($1, $2, $3, $4, $5, $6)
@@ -333,9 +359,9 @@ async fn import_realm_bundle(
             .bind(Uuid::new_v4())
             .bind(scope_id)
             .bind(tenant)
-            .bind(mapper.name.trim())
-            .bind(&mapper.mapper_type)
-            .bind(&mapper.config)
+            .bind(mapper_name)
+            .bind(mapper_type)
+            .bind(config)
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;

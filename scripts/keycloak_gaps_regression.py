@@ -1,33 +1,56 @@
 #!/usr/bin/env python3
-"""End-to-end positive + negative verification for all 5 Keycloak-parity tracks."""
+"""Positive and negative checks for the Keycloak-parity tracks.
+
+Runs under `scripts/runtime_regression.py --keycloak-gaps`, which supplies a disposable
+database (DATABASE_URL), the API (API_URL) and the browser origin. Results are written to
+evidence/KC-GAPS/checks.json. SAML responses are verified independently with xmlsec1.
+"""
 import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-import xml.etree.ElementTree as ET
 import zlib
+from pathlib import Path
 
-API = os.environ.get("API_BASE", "http://127.0.0.1:8080")
+ROOT = Path(__file__).resolve().parent.parent
+API = os.environ.get("API_URL", os.environ.get("API_BASE", "http://127.0.0.1:8080"))
 ADMIN_TOKEN = os.environ["ADMIN_API_TOKEN"]
+ORIGIN = os.environ.get("BROWSER_ORIGIN", "http://localhost:3000")
+DB = urllib.parse.urlsplit(os.environ.get("DATABASE_URL", "postgres://x/identity_app")).path.lstrip("/")
+EVIDENCE = ROOT / "evidence" / "KC-GAPS" / "checks.json"
+CHECKS = []
+
+
+def check(label, ok, detail=""):
+    CHECKS.append({"check": label, "pass": bool(ok)})
+    assert ok, f"{label}: {detail}"[:600]
 
 
 def sql(q):
     return subprocess.check_output(
-        [
-            "docker", "compose", "exec", "-T", "postgres",
-            "psql", "-U", "identity", "-d", "identity_app", "-At", "-c", q,
-        ],
-        text=True,
+        ["docker", "compose", "exec", "-T", "postgres", "psql", "-X", "-U", "identity", "-d", DB, "-At",
+         "-v", "ON_ERROR_STOP=1", "-c", q],
+        text=True, cwd=ROOT,
     ).strip()
 
 
-def req(method, path, body=None, headers=None, form=False):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+HTTP = urllib.request.build_opener(NoRedirect)
+
+
+def req(method, path, body=None, headers=None, form=False, full=False):
     hdrs = dict(headers or {})
     data = None
     if body is not None:
@@ -39,12 +62,13 @@ def req(method, path, body=None, headers=None, form=False):
             hdrs.setdefault("Content-Type", "application/json")
     r = urllib.request.Request(f"{API}{path}", data=data, headers=hdrs, method=method)
     try:
-        with urllib.request.urlopen(r) as resp:
-            raw = resp.read().decode()
-            ct = resp.headers.get("Content-Type", "")
-            return resp.status, (json.loads(raw) if "json" in ct and raw else raw)
+        resp = HTTP.open(r, timeout=15)
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
+        resp = e
+    raw = resp.read().decode()
+    ct = resp.headers.get("Content-Type", "")
+    parsed = json.loads(raw) if "json" in ct and raw else raw
+    return (resp.code, parsed, resp.headers) if full else (resp.code, parsed)
 
 
 admin_hdr = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
@@ -84,7 +108,7 @@ VALUES ('{tenant_id}', '{realm1}', '{role_id}', '{owner_id}', '{org_id}', 'subtr
 INSERT INTO user_sessions(tenant_id, realm_id, user_id, token_hash, cookie_hash, expires_at, acr, amr)
 VALUES ('{tenant_id}', '{realm1}', '{owner_id}', decode('{sess_hash}', 'hex'), decode('{sess_hash}', 'hex'), now() + interval '1 hour', 'urn:identity:loa:2', '["pwd","otp"]'::jsonb);
 """)
-owner_hdr = {"Cookie": f"identity_session={sess_tok}", "Origin": "http://localhost:3000"}
+owner_hdr = {"Cookie": f"identity_session={sess_tok}", "Origin": ORIGIN}
 
 try:
     # 1. GAP-RT-LIFETIME + client_credentials
@@ -233,102 +257,202 @@ try:
     assert st == 400, (st, abs_exp)
     print("PASS 1: GAP-RT-LIFETIME + client_credentials")
 
-    # 2. Realm Import / Export
+    check("track 1: client lifetimes, rotation leeway, absolute expiry, client_credentials", True)
+
+    # 2. Realm import / export
+    st, _ = req("GET", f"/realms/{realm1}/buyer-api/realm/export", headers={"Origin": ORIGIN})
+    check("export requires a session", st == 401, st)
     st, bundle = req("GET", f"/realms/{realm1}/buyer-api/realm/export", headers=owner_hdr)
-    assert st == 200 and bundle["schema_version"] == 1 and any(c["client_id"] == "m2m-service" for c in bundle["clients"]), (st, bundle)
+    check("owner export", st == 200 and bundle["schema_version"] == 1
+          and any(c["client_id"] == "m2m-service" for c in bundle["clients"]), (st, str(bundle)[:200]))
+    check("export carries no secrets", "secret_hash" not in json.dumps(bundle)
+          and all("client_secret" not in c for c in bundle["clients"]))
+    st, imp = req("POST", f"/v1/realms/{realm2}/import", bundle)
+    check("import requires operator bearer", st == 401, st)
     st, imp = req("POST", f"/v1/realms/{realm2}/import", bundle, admin_hdr)
-    assert st == 200 and imp["clients_imported"] >= 1 and len(imp["generated_client_secrets"]) >= 1, (st, imp)
-    bad_bundle = dict(bundle, schema_version=99)
-    st, _ = req("POST", f"/v1/realms/{realm2}/import", bad_bundle, admin_hdr)
-    assert st == 400, st
+    check("operator import", st == 200 and imp["clients_imported"] >= 1 and len(imp["generated_client_secrets"]) >= 1,
+          (st, imp))
+    st, again = req("POST", f"/v1/realms/{realm2}/import", bundle, admin_hdr)
+    check("re-import is create-only", st == 200 and again["clients_imported"] == 0 and again["roles_imported"] == 0
+          and again["scopes_imported"] == 0, (st, again))
+    st, _ = req("POST", f"/v1/realms/{realm2}/import", dict(bundle, schema_version=99), admin_hdr)
+    check("unknown schema_version rejected", st == 400, st)
+    escalate = dict(bundle, roles=[{"name": "Shadow operator", "workspace_operator": True,
+                                    "permissions": ["admin:everything"]}], client_scopes=[], clients=[])
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/realm/import", escalate, owner_hdr)
+    check("buyer import cannot create a workspace operator role", st == 403, st)
+    widen = dict(escalate, roles=[{"name": "workspace OWNER", "workspace_operator": False,
+                                   "permissions": ["admin:everything"]}])
+    st, res = req("POST", f"/realms/{realm1}/buyer-api/realm/import", widen, owner_hdr)
+    check("buyer import leaves an existing role unchanged", st == 200 and res["roles_imported"] == 0
+          and sql(f"SELECT count(*) FROM role_permissions WHERE role_id='{role_id}' AND permission='admin:everything';") == "0",
+          (st, res))
+    reserved = dict(escalate, roles=[], client_scopes=[{"name": "evil", "mappers": [
+        {"name": "sub-override", "mapper_type": "user_property",
+         "config": {"claim": "sub", "property": "email", "id_token": True, "userinfo": True}}]}])
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/realm/import", reserved, owner_hdr)
+    check("import rejects a mapper that overrides a reserved claim", st == 400
+          and sql(f"SELECT count(*) FROM client_scopes WHERE realm_id='{realm1}' AND name='evil';") == "0", st)
+    bad_redirect = dict(escalate, roles=[], clients=[dict(bundle["clients"][0], client_id="bad-redirect",
+                                                          redirect_uris=["http://insecure.example/cb"])])
+    st, _ = req("POST", f"/v1/realms/{realm2}/import", bad_redirect, admin_hdr)
+    check("import rejects non-HTTPS redirect URIs", st == 400, st)
     print("PASS 2: Realm Import / Export")
 
     # 3. SAML 2.0 IdP
     st, md = req("GET", f"/realms/{realm1}/protocol/saml/metadata")
-    assert st == 200 and "IDPSSODescriptor" in md and "X509Certificate" in md, (st, md[:200])
-    st, sp = req(
-        "POST",
-        f"/realms/{realm1}/buyer-api/saml-idp/clients",
-        {"entity_id": "https://sp.example.com/meta", "acs_url": "https://sp.example.com/acs"},
-        owner_hdr,
-    )
-    assert st == 201, (st, sp)
-    authn_req = (
-        '<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" '
-        'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_req1" Version="2.0" '
-        'IssueInstant="2026-11-14T00:00:00Z" AssertionConsumerServiceURL="https://sp.example.com/acs">'
-        '<saml:Issuer>https://sp.example.com/meta</saml:Issuer></samlp:AuthnRequest>'
-    )
-    co = zlib.compressobj(wbits=-15)
-    deflated = co.compress(authn_req.encode()) + co.flush()
-    saml_q = urllib.parse.urlencode({"SAMLRequest": base64.b64encode(deflated).decode(), "RelayState": "rs1"})
-    st, sso_html = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_q}", headers=owner_hdr)
-    assert st == 200 and 'name="SAMLResponse"' in sso_html and "https://sp.example.com/acs" in sso_html, (st, sso_html[:300])
-    # Extract and verify Assertion + Signature present
-    m_start = sso_html.index('name="SAMLResponse" value="') + len('name="SAMLResponse" value="')
-    m_end = sso_html.index('"', m_start)
-    resp_xml = base64.b64decode(sso_html[m_start:m_end]).decode()
-    assert "<ds:Signature" in resp_xml and "kcowner@example.com" in resp_xml, resp_xml[:300]
-    # Negative: ACS mismatch rejected
-    bad_req = authn_req.replace("https://sp.example.com/acs", "https://evil.example.com/acs")
-    co2 = zlib.compressobj(wbits=-15)
-    bad_q = urllib.parse.urlencode({"SAMLRequest": base64.b64encode(co2.compress(bad_req.encode()) + co2.flush()).decode()})
-    st, _ = req("GET", f"/realms/{realm1}/protocol/saml/sso?{bad_q}", headers=owner_hdr)
-    assert st == 403, st
+    check("IdP metadata", st == 200 and "IDPSSODescriptor" in md and "X509Certificate" in md, st)
+    st, md2 = req("GET", f"/realms/{realm1}/protocol/saml/metadata")
+    cert_b64 = re.search(r"<ds:X509Certificate>([^<]+)</ds:X509Certificate>", md).group(1)
+    check("signing certificate is stable across requests", cert_b64 in md2)
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/saml-idp/clients",
+                {"entity_id": "https://sp.example.com/meta", "acs_url": "http://sp.example.com/acs"}, owner_hdr)
+    check("SP registration requires an HTTPS ACS", st == 400, st)
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/saml-idp/clients",
+                {"entity_id": "https://sp.example.com/meta", "acs_url": "https://sp.example.com/acs"},
+                {"Origin": ORIGIN})
+    check("SP registration requires a session", st == 401, st)
+    st, sp = req("POST", f"/realms/{realm1}/buyer-api/saml-idp/clients",
+                 {"entity_id": "https://sp.example.com/meta", "acs_url": "https://sp.example.com/acs"}, owner_hdr)
+    check("SP registration", st == 201, (st, sp))
+
+    def saml_query(xml, relay=None):
+        co = zlib.compressobj(wbits=-15)
+        params = {"SAMLRequest": base64.b64encode(co.compress(xml.encode()) + co.flush()).decode()}
+        if relay is not None:
+            params["RelayState"] = relay
+        return urllib.parse.urlencode(params)
+
+    def authn(issuer="https://sp.example.com/meta", acs="https://sp.example.com/acs", rid="_req1"):
+        return ('<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" '
+                f'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{rid}" Version="2.0" '
+                f'IssueInstant="2026-11-14T00:00:00Z" AssertionConsumerServiceURL="{acs}">'
+                f'<saml:Issuer>{issuer}</saml:Issuer></samlp:AuthnRequest>')
+
+    st, _, h = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_query(authn(), 'rs1')}", full=True)
+    location = h.get("Location", "")
+    check("SSO without a session redirects to sign-in and resumes the request",
+          st in (302, 303) and location.startswith("/browser/login?return_to=%2Frealms%2F")
+          and "%2Fprotocol%2Fsaml%2Fsso%3FSAMLRequest%3D" in location, (st, location))
+    st, sso_html = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_query(authn(rid='_req-ok'), 'rs1')}",
+                       headers=owner_hdr)
+    check("SSO issues an auto-post form to the registered ACS", st == 200 and 'name="SAMLResponse"' in sso_html
+          and 'action="https://sp.example.com/acs"' in sso_html and 'value="rs1"' in sso_html, st)
+    resp_xml = base64.b64decode(re.search(r'name="SAMLResponse" value="([^"]+)"', sso_html).group(1)).decode()
+    check("response binds InResponseTo, Destination, Audience and subject",
+          'InResponseTo="_req-ok"' in resp_xml and 'Destination="https://sp.example.com/acs"' in resp_xml
+          and "<saml:Audience>https://sp.example.com/meta</saml:Audience>" in resp_xml
+          and "kcowner@example.com" in resp_xml)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        pem = "-----BEGIN CERTIFICATE-----\n" + "\n".join(
+            cert_b64[i:i + 64] for i in range(0, len(cert_b64), 64)) + "\n-----END CERTIFICATE-----\n"
+        (tmp / "idp.pem").write_text(pem)
+
+        def xmlsec_verifies(document):
+            (tmp / "resp.xml").write_text(document)
+            # The embedded certificate must chain to (equal) the metadata certificate.
+            r = subprocess.run(["xmlsec1", "--verify", "--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:assertion:Assertion",
+                                "--trusted-pem", str(tmp / "idp.pem"), str(tmp / "resp.xml")],
+                               capture_output=True, text=True)
+            return r.returncode == 0, r.stderr[-400:]
+
+        os.environ.get("SAML_DEBUG_OUT") and Path(os.environ["SAML_DEBUG_OUT"]).write_text(resp_xml)
+        ok, err = xmlsec_verifies(resp_xml)
+        check("xmlsec1 verifies the assertion signature with the metadata certificate", ok, err)
+        ok, _ = xmlsec_verifies(resp_xml.replace("kcowner@example.com", "attacker@example.com"))
+        check("xmlsec1 rejects a tampered NameID", not ok)
+    st, _ = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_query(authn(acs='https://evil.example.com/acs'))}",
+                headers=owner_hdr)
+    check("ACS mismatch rejected", st == 403, st)
+    st, _ = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_query(authn(issuer='https://unknown.example/sp'))}",
+                headers=owner_hdr)
+    check("unregistered SP rejected", st == 403, st)
+    st, _ = req("GET", f"/realms/{realm1}/protocol/saml/sso?{saml_query(authn(), 'x' * 1025)}", headers=owner_hdr)
+    check("oversized RelayState rejected", st == 400, st)
+    sql(f"INSERT INTO saml_idp_clients(tenant_id, realm_id, entity_id, acs_url) VALUES "
+        f"('{tenant_id}','{realm2}','https://sp.example.com/meta','https://sp.example.com/acs');")
+    st, _ = req("GET", f"/realms/{realm2}/protocol/saml/sso?{saml_query(authn())}", headers=owner_hdr)
+    check("a session from another realm gets no assertion", st == 401, st)
     print("PASS 3: SAML 2.0 IdP")
 
-    # 4. Pending-email verification + Passkeys Conditional UI
-    st, body4 = req(
-        "PUT",
-        f"/realms/{realm1}/account-api/profile",
-        {"email": "kcowner-new@example.com", "first_name": "KC", "last_name": "Owner"},
-        owner_hdr,
-    )
-    assert st in (200, 204), (st, body4)
-    row = sql(f"SELECT email, pending_email FROM users WHERE id='{owner_id}';")
-    assert row == "kcowner@example.com|kcowner-new@example.com", row
+    # 4. Pending-email verification + passkey conditional UI
+    st, _ = req("PUT", f"/realms/{realm1}/account-api/profile",
+                {"email": "kcowner-new@example.com", "first_name": "KC", "last_name": "Owner"}, owner_hdr)
+    check("profile email change accepted", st in (200, 204), st)
+    check("email change waits for verification",
+          sql(f"SELECT email, pending_email, email_verified FROM users WHERE id='{owner_id}';")
+          == "kcowner@example.com|kcowner-new@example.com|t")
+
+    def pending_token(address):
+        key = secrets.token_hex(32)
+        sql(f"INSERT INTO action_tokens(token_hash,kind,tenant_id,user_id,realm_id,email,expires_at) VALUES "
+            f"(decode('{hashlib.sha256(key.encode()).hexdigest()}','hex'),'verify_pending','{tenant_id}','{owner_id}',"
+            f"'{realm1}','{address}',now()+interval '10 minutes');")
+        return key
+
+    stale = pending_token("kcowner-old@example.com")
+    st, _ = req("POST", "/browser/verify-email", {"key": stale}, {"Origin": ORIGIN}, form=True)
+    check("a link for a superseded pending address is rejected", st == 400
+          and sql(f"SELECT email FROM users WHERE id='{owner_id}';") == "kcowner@example.com", st)
+    key = pending_token("kcowner-new@example.com")
+    st, _ = req("POST", "/browser/verify-email", {"key": key}, {"Origin": "https://evil.example"}, form=True)
+    check("verification from a foreign origin is rejected", st == 403, st)
+    st, _ = req("POST", "/browser/verify-email", {"key": key}, {"Origin": ORIGIN}, form=True)
+    check("verification swaps the address", st in (200, 303)
+          and sql(f"SELECT email, pending_email IS NULL, email_verified FROM users WHERE id='{owner_id}';")
+          == "kcowner-new@example.com|t|t", st)
+    st, _ = req("POST", "/browser/verify-email", {"key": key}, {"Origin": ORIGIN}, form=True)
+    check("verification link is single-use", st == 400, st)
     st, pk_js = req("GET", "/browser/passkey.js")
-    assert st == 200 and "isConditionalMediationAvailable" in pk_js, st
+    check("passkey script offers conditional mediation", st == 200 and "isConditionalMediationAvailable" in pk_js, st)
     print("PASS 4: Pending-email verification + Passkeys Conditional UI")
 
-    # 5. Authorization Services
+    # 5. Authorization services
     st, res = req("POST", f"/realms/{realm1}/buyer-api/authz/resources", {"name": "invoice-api", "uri": "/invoices"}, owner_hdr)
-    assert st == 201, (st, res)
+    check("create resource", st == 201, (st, res))
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/authz/resources", {"name": "x"}, {"Origin": ORIGIN})
+    check("authz administration requires a session", st == 401, st)
     st, sc = req("POST", f"/realms/{realm1}/buyer-api/authz/scopes", {"name": "read"}, owner_hdr)
-    assert st == 201, (st, sc)
-    st, pol = req(
-        "POST",
-        f"/realms/{realm1}/buyer-api/authz/policies",
-        {
-            "name": "sec-dept-policy",
-            "policy_type": "attribute",
-            "logic": "positive",
-            "config": {"rules": [{"source": "user_metadata", "key": "department", "op": "eq", "value": "security"}]},
-        },
-        owner_hdr,
-    )
-    assert st == 201, (st, pol)
-    st, perm = req(
-        "POST",
-        f"/realms/{realm1}/buyer-api/authz/permissions",
-        {"name": "invoice-read-perm", "resource_id": res["id"], "scope_id": sc["id"], "policy_id": pol["id"]},
-        owner_hdr,
-    )
-    assert st == 201, (st, perm)
-    st, ev1 = req(
-        "POST",
-        f"/realms/{realm1}/buyer-api/authz/evaluate",
-        {"user_id": owner_id, "resource": "invoice-api", "scope": "read"},
-        owner_hdr,
-    )
-    assert st == 200 and ev1["decision"] == "permit" and "invoice-read-perm" in ev1["matched_permissions"], (st, ev1)
-    st, ev2 = req(
-        "POST",
-        f"/realms/{realm1}/buyer-api/authz/evaluate",
-        {"user_id": owner_id, "resource": "unknown-resource", "scope": "read"},
-        owner_hdr,
-    )
-    assert st == 200 and ev2["decision"] == "deny", (st, ev2)
+    check("create scope", st == 201, (st, sc))
+    st, pol = req("POST", f"/realms/{realm1}/buyer-api/authz/policies", {
+        "name": "sec-dept-policy", "policy_type": "attribute", "logic": "positive",
+        "config": {"rules": [{"source": "user_metadata", "key": "department", "op": "eq", "value": "security"}]}},
+        owner_hdr)
+    check("create attribute policy", st == 201, (st, pol))
+    st, perm = req("POST", f"/realms/{realm1}/buyer-api/authz/permissions", {
+        "name": "invoice-read-perm", "resource_id": res["id"], "scope_id": sc["id"], "policy_id": pol["id"]}, owner_hdr)
+    check("create permission", st == 201, (st, perm))
+    foreign_policy = str(uuid.uuid4())
+    sql(f"INSERT INTO authz_policies(id, tenant_id, realm_id, name, policy_type, config) VALUES "
+        f"('{foreign_policy}','{tenant_id}','{realm2}','foreign','role','{{\"roles\":[\"x\"]}}');")
+    st, _ = req("POST", f"/realms/{realm1}/buyer-api/authz/permissions", {
+        "name": "cross-realm", "resource_id": res["id"], "policy_id": foreign_policy}, owner_hdr)
+    check("permission cannot reference another realm's policy", st in (400, 404), st)
+
+    def evaluate(user, resource="invoice-api", scope="read"):
+        return req("POST", f"/realms/{realm1}/buyer-api/authz/evaluate",
+                   {"user_id": user, "resource": resource, "scope": scope}, owner_hdr)
+
+    st, ev = evaluate(owner_id)
+    check("matching attribute permits", st == 200 and ev["decision"] == "permit"
+          and ev["matched_permissions"] == ["invoice-read-perm"], (st, ev))
+    other_user = str(uuid.uuid4())
+    sql(f"INSERT INTO users(id, tenant_id, realm_id, username, enabled, user_metadata) VALUES "
+        f"('{other_user}','{tenant_id}','{realm1}','kc-sales',true,'{{\"department\":\"sales\"}}'::jsonb);")
+    st, ev = evaluate(other_user)
+    check("non-matching attribute denies", st == 200 and ev["decision"] == "deny", (st, ev))
+    st, ev = evaluate(owner_id, resource="unknown-resource")
+    check("unknown resource denies", st == 200 and ev["decision"] == "deny", (st, ev))
+    st, ev = evaluate(owner_id, scope="delete")
+    check("unknown scope denies", st == 200 and ev["decision"] == "deny", (st, ev))
+    st, _ = evaluate(str(uuid.uuid4()))
+    check("unknown user is not evaluated", st == 404, st)
     print("PASS 5: Authorization Services (RBAC/ABAC)")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
+    EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+    EVIDENCE.write_text(json.dumps({"command": "scripts/runtime_regression.py --keycloak-gaps",
+                                    "verifier": "xmlsec1 for SAML signatures",
+                                    "passed": all(c["pass"] for c in CHECKS) and len(CHECKS) > 0,
+                                    "checks": CHECKS}, indent=2) + "\n")

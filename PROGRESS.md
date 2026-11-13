@@ -859,3 +859,13 @@
 - Negative tests: grace over bound (400), negative grace (422), oldest secret after two rotations, expired window, foreign tenant invalidation (403), stale revision (409), repeat invalidation (409), grace 0 immediate retirement.
 - Found regression (not fixed): `environment_regression.py` asserts a staging organization lists no users, but the workspace owner is listed. Belongs to ENV-ISO-01.
 - Blockers: none.
+
+#### 2026-11-14 — Security: committed operator token
+- `scripts/keycloak_gaps_regression.py` and `observability/prometheus/prometheus.yml` contained the local `ADMIN_API_TOKEN` and were pushed to `origin/main`. Both now read it from the environment (Prometheus via a Compose secret; it never expanded the placeholder). The value remains in git history: rotate it.
+
+#### 2026-11-14 — KC-GAPS-VERIFY
+- Changes: `federation_saml_idp.rs` emits exclusive-c14n canonical XML for the signed assertion and SignedInfo, derives a stable certificate from the key creation time, redirects to sign-in and resumes (`valid_return` allowlist), bounds RelayState. `realm_export.rs` import is create-only, validates role names/permissions and mappers with the interactive validators, and reserves `workspace_operator` roles for the operator. `authz_services.rs` denies unknown scopes. `docs/SAML-IDP.md`. Matrix: Authorization Service, Recovery codes, Update Email, Realm import/export, SAML IdP now `local` with evidence.
+- Harness: `runtime_regression.py --keycloak-gaps`; `saml_regression.py` origin follows the test port.
+- Command and exit code: `cargo test -p identity-api --locked` (0, 134 passed); `cargo clippy --all-targets` (0); `runtime_regression.py --keycloak-gaps/--saml/--oauth/--clients/--smoke/--recovery-codes --port 18193` (0); `check_keycloak_matrix.py` (0).
+- Evidence location: `evidence/KC-GAPS/`.
+- Blockers: none.

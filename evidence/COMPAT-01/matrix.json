@@ -18,9 +18,11 @@
       "keycloak": "Authorization Service",
       "kc_key": "AUTHORIZATION",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Realm administrators define resources, scopes, role or attribute policies, and permissions, and evaluate a decision for a user through the buyer API. Unknown resources and scopes deny. There are no UMA tickets, RPTs, resource-server token endpoint decisions, aggregated policies, or Keycloak policy JSON."
     },
     {
       "id": "feature.ACCOUNT_API",
@@ -304,9 +306,11 @@
       "keycloak": "Recovery codes",
       "kc_key": "RECOVERY_CODES",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/MFA-01/recovery-codes.json"
+      ],
+      "difference": "Users generate a set of single-use recovery codes stored as hashes and may use one in place of a second factor. It is this server's MFA step, not Keycloak's recovery-codes authenticator or required action."
     },
     {
       "id": "feature.UPDATE_EMAIL",
@@ -314,9 +318,11 @@
       "keycloak": "Update Email Action",
       "kc_key": "UPDATE_EMAIL",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The profile form can store an email address. It does not use Keycloak's pending-email verification action."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Changing a verified email stores it as pending and mails a one-hour, single-use link bound to that pending address. The address changes only when the link is confirmed from an allowed origin. It is the account console path, not Keycloak's UPDATE_EMAIL required action."
     },
     {
       "id": "feature.FIPS",
@@ -652,7 +658,19 @@
         "evidence/SAML-01/regressions.json",
         "evidence/SAML-01/saml-runtime.json"
       ],
-      "difference": "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference."
+      "difference": "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. Keycloak 26.4.2 is the written behavior reference."
+    },
+    {
+      "id": "core.saml-idp",
+      "area": "product",
+      "keycloak": "SAML identity provider",
+      "kc_key": "core",
+      "kc_type": "core",
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Registered service providers receive an RSA-SHA256 signed assertion by HTTP-Redirect AuthnRequest and HTTP-POST response. xmlsec1 verifies the signature against the metadata certificate. ACS must match registration. AuthnRequest signatures, encrypted assertions, attribute statements, IdP-initiated SSO, and SAML logout are not implemented."
     },
     {
       "id": "core.saml-slo",
@@ -831,9 +849,11 @@
       "keycloak": "Realm import and export",
       "kc_key": "core",
       "kc_type": "core",
-      "status": "absent",
-      "evidence": [],
-      "difference": "There is no realm import, export, or migration from a Keycloak database."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "A versioned JSON bundle carries roles, client scopes with mappers, and clients without secrets. Import only creates missing objects and generates new client secrets. Workspace-operator roles are operator-only. Users, credentials, and the Keycloak realm JSON format are not supported."
     },
     {
       "id": "core.scim",

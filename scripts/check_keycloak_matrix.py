@@ -119,7 +119,7 @@ ABSENT = (
 )
 
 ROWS = [
-    row(FEATURES[0], "absent", "Role permissions are plain strings. There is no Keycloak Authorization Services model of resources, scopes, policies, or UMA tickets."),
+    row(FEATURES[0], "local", "Realm administrators define resources, scopes, role or attribute policies, and permissions, and evaluate a decision for a user through the buyer API. Unknown resources and scopes deny. There are no UMA tickets, RPTs, resource-server token endpoint decisions, aggregated policies, or Keycloak policy JSON.", ("evidence/KC-GAPS/checks.json",)),
     row(FEATURES[1], "absent", "There is no Account Management REST API. The account console is a separate local page."),
     row(FEATURES[2], "absent", "The account pages are this server's own shell. They are not Account Console version 3."),
     row(FEATURES[3], "absent", "Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."),
@@ -146,8 +146,8 @@ ROWS = [
     row(FEATURES[24], "absent", ABSENT),
     row(FEATURES[25], "absent", ABSENT),
     row(FEATURES[26], "local", "SPNEGO is accepted with MIT GSSAPI against a disposable MIT KDC. It is not Keycloak's Kerberos user federation, and a domain-joined browser was not tested.", ("evidence/KERB-01/regressions.json",)),
-    row(FEATURES[27], "absent", ABSENT),
-    row(FEATURES[28], "absent", "The profile form can store an email address. It does not use Keycloak's pending-email verification action."),
+    row(FEATURES[27], "local", "Users generate a set of single-use recovery codes stored as hashes and may use one in place of a second factor. It is this server's MFA step, not Keycloak's recovery-codes authenticator or required action.", ("evidence/MFA-01/recovery-codes.json",)),
+    row(FEATURES[28], "local", "Changing a verified email stores it as pending and mails a one-hour, single-use link bound to that pending address. The address changes only when the link is confirmed from an allowed origin. It is the account console path, not Keycloak's UPDATE_EMAIL required action.", ("evidence/KC-GAPS/checks.json",)),
     row(FEATURES[29], "absent", ABSENT),
     row(FEATURES[30], "local", "DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[31], "local", "Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page.", ("evidence/EXT-01/regressions.json",)),
@@ -178,7 +178,8 @@ ROWS = [
     core("oauth-code", "OAuth authorization code", "local", "Authorization code with S256, exact redirects, consent, confidential clients, and refresh rotation is tested locally. Client credentials, the implicit grant, the resource-owner password grant, and a Keycloak client adapter are not.", ("evidence/OAUTH-01/regressions.json",)),
     core("client-auth", "Client authentication", "local", "Clients authenticate with a secret (Basic or post) or private_key_jwt against an inline JWK set of RS256, PS256 or ES256 keys. Each assertion jti is single-use. Remote jwks_uri, client_secret_jwt, X.509 mTLS, and Keycloak's federated client assertions are not implemented.", ("evidence/GAP-PKJWT/private-key-jwt.json",)),
     core("oidc-provider", "OIDC provider", "local", "Discovery, RS256 JWKS overlap, ID-token claims, and UserInfo are checked with an independent library. This is not an OIDF certification, and Keycloak was not the relying party.", ("evidence/OIDC-01/regressions.json", "evidence/TOKENS-01/regressions.json")),
-    core("saml-sp", "SAML service provider", "local", "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. This server is not a SAML identity provider. Keycloak 26.4.2 is the written behavior reference.", ("evidence/SAML-01/regressions.json", "evidence/SAML-01/saml-runtime.json")),
+    core("saml-sp", "SAML service provider", "local", "The Rust reference IdP signs HTTP-POST assertions and AES-256-GCM assertions. Parameterized canonicalization is rejected. Keycloak 26.4.2 is the written behavior reference.", ("evidence/SAML-01/regressions.json", "evidence/SAML-01/saml-runtime.json")),
+    core("saml-idp", "SAML identity provider", "local", "Registered service providers receive an RSA-SHA256 signed assertion by HTTP-Redirect AuthnRequest and HTTP-POST response. xmlsec1 verifies the signature against the metadata certificate. ACS must match registration. AuthnRequest signatures, encrypted assertions, attribute statements, IdP-initiated SSO, and SAML logout are not implemented.", ("evidence/KC-GAPS/checks.json",)),
     core("saml-slo", "SAML single logout", "local", "The Rust reference IdP completes a front-channel logout chain for one SessionIndex. SOAP back-channel logout is not implemented.", ("evidence/SAML-02/regressions.json", "evidence/SAML-02/saml-runtime.json")),
     core("saml-keys", "SAML SP key rollover", "local", "The Rust reference IdP keeps the last signing certificate, matching the Keycloak 26.4.2 importer. Keys are deployment-wide files, metadata is unsigned, and a single-certificate IdP must re-import when the signing key is promoted.", ("evidence/SAML-03/regressions.json", "evidence/SAML-03/saml-runtime.json")),
     core("oidc-broker", "External OIDC broker", "local", "The Rust reference IdP is the upstream issuer for authorization code, PKCE, a refused unlinked user, and RP-initiated logout. Back-channel logout and email linking are not implemented.", ("evidence/FED-OIDC/regressions.json", "evidence/FED-OIDC/environment.json")),
@@ -193,7 +194,7 @@ ROWS = [
     core("events", "Events and auditing", "local", "New audit rows record actor_kind operator or user. Ordinary update, delete, and truncate are rejected. Coverage is still incomplete, this is not an external tamper-evident sink, and there is no Keycloak admin event browser.", ("evidence/SEC-01/regressions.json", "evidence/OPER-01/audit-checks.json")),
     core("login-throttle", "Brute-force protection", "local", "Login and recovery are throttled per account. There is no per-IP limit and no Keycloak brute-force mode.", ("evidence/BASE-04/regressions.json",)),
     core("themes", "Themes", "absent", "Pages use this server's fixed markup. Keycloak themes cannot be installed."),
-    core("import-export", "Realm import and export", "absent", "There is no realm import, export, or migration from a Keycloak database."),
+    core("import-export", "Realm import and export", "local", "A versioned JSON bundle carries roles, client scopes with mappers, and clients without secrets. Import only creates missing objects and generates new client secrets. Workspace-operator roles are operator-only. Users, credentials, and the Keycloak realm JSON format are not supported.", ("evidence/KC-GAPS/checks.json",)),
     core("scim", "SCIM", "local", "Keycloak 26.4.2 has no SCIM server feature. This server exposes a user-only SCIM API on the operator bearer. It is not an RFC 7644 certification.", ("evidence/SCIM-01/regressions.json",)),
 ]
 

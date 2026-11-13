@@ -560,6 +560,18 @@ pub(crate) async fn evaluate(
     } else {
         None
     };
+    // A named scope that does not exist is a deny, not a fall back to resource-wide permissions.
+    if scope_id.is_none()
+        && req
+            .scope
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+    {
+        return Ok(Json(EvaluateResponse {
+            decision: "deny",
+            matched_permissions: Vec::new(),
+        }));
+    }
 
     let perms = sqlx::query(
         "SELECT p.name, p.decision_strategy, pol.policy_type, pol.logic, pol.config

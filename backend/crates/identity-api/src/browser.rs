@@ -53,6 +53,7 @@ pub(super) fn valid_return(s: &str) -> bool {
         || dashboard_return_realm(s).is_some()
         || device::valid_return(s)
         || ciba::valid_return(s)
+        || federation_saml_idp::valid_return(s)
 }
 pub(super) fn secure_cookie() -> bool {
     env::var("ALLOW_INSECURE_BROWSER_COOKIES").ok().as_deref() != Some("true")

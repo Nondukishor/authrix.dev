@@ -34,7 +34,7 @@ import fed_oidc_regression as fed  # noqa: E402
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 TEST_DIR = ROOT_DIR / 'target' / 'saml-test'
-ORIGIN = 'http://localhost:8080'
+ORIGIN = os.environ.get('BROWSER_ORIGIN', 'http://localhost:8080')
 MOCK_IDP = 'https://idp.mock.example'
 KC_ENTITY = fed.KC_ISSUER  # reference IdP entity ID, same realm URL as the written comparison notes
 KC_SSO = fed.KC_ISSUER + '/protocol/saml'

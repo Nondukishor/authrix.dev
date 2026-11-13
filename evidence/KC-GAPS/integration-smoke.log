@@ -1,0 +1,5 @@
+PASS 1: GAP-RT-LIFETIME + client_credentials
+PASS 2: Realm Import / Export
+PASS 3: SAML 2.0 IdP
+PASS 4: Pending-email verification + Passkeys Conditional UI
+PASS 5: Authorization Services (RBAC/ABAC)
