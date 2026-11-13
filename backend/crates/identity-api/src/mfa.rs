@@ -258,6 +258,7 @@ async fn verify(
             .await
             .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
+        telemetry::record_mfa("totp", "failure");
         return Err((StatusCode::UNAUTHORIZED, "invalid code".into()));
     }
     if let Some(counter) = matching {
@@ -278,6 +279,7 @@ async fn verify(
     let factor: String = row.try_get("first_factor").map_err(db_error)?;
     let auth_version: i64 = row.try_get("auth_version").map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_mfa("totp", "success");
     Ok((
         tenant,
         user,

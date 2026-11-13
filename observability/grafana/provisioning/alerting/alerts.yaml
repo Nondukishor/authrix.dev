@@ -1,0 +1,106 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: 'Identity Alerts'
+    folder: 'Identity Platform'
+    interval: 1m
+    rules:
+      - uid: alert_high_auth_failure
+        title: 'High Authentication Failure Rate'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: Prometheus
+            model:
+              expr: '(sum(rate(identity_auth_requests_total{status="failure"}[5m])) / (sum(rate(identity_auth_requests_total[5m])) > 0)) * 100'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - eval:
+                    params: [15]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              type: threshold
+        for: 2m
+        labels:
+          severity: warning
+          tier: auth
+        annotations:
+          summary: 'Authentication failure rate exceeds 15%'
+
+      - uid: alert_high_api_errors
+        title: 'High API Error Rate'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: Prometheus
+            model:
+              expr: '(sum(rate(identity_http_requests_total{class="failed"}[5m])) / (sum(rate(identity_http_requests_total[5m])) > 0)) * 100'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - eval:
+                    params: [2]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              type: threshold
+        for: 2m
+        labels:
+          severity: critical
+          tier: api
+        annotations:
+          summary: 'HTTP 5xx error rate exceeds 2%'
+
+      - uid: alert_service_downtime
+        title: 'Service Target Down'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: Prometheus
+            model:
+              expr: 'up == 0'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - eval:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              type: threshold
+        for: 1m
+        labels:
+          severity: critical
+          tier: infrastructure
+        annotations:
+          summary: 'Service instance down'

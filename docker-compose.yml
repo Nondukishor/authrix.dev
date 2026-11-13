@@ -36,6 +36,22 @@ services:
       timeout: 3s
       retries: 15
 
+  identity-db-bootstrap:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        database_exists="$$(psql -h postgres -U identity -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'identity_app'")"
+        if [ "$$database_exists" != "1" ]; then
+          createdb -h postgres -U identity identity_app
+        fi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   identity-saas:
     build:
       context: .
@@ -62,6 +78,10 @@ services:
       MAILTRAP_TOKEN: ${MAILTRAP_TOKEN:-}
       SELF_SIGNUP_REALM: ${SELF_SIGNUP_REALM:-}
       SMTP_FROM: ${SMTP_FROM:-hello@labonyadhara.com}
+      # OpenTelemetry & Observability settings
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-identity-api}
+      OTEL_SAMPLING_RATIO: ${OTEL_SAMPLING_RATIO:-1.0}
       # Paid checkout is deliberately disabled until sandbox verification and
       # server-side entitlements are complete. Never enable this in production early.
       PADDLE_CHECKOUT_ENABLED: ${PADDLE_CHECKOUT_ENABLED:-false}
@@ -74,6 +94,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      identity-db-bootstrap:
+        condition: service_completed_successfully
       stalwart:
         condition: service_started
     healthcheck:
@@ -140,7 +162,180 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # ---------------------------------------------------------------------------
+  # Observability & Monitoring Infrastructure
+  # ---------------------------------------------------------------------------
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    container_name: identity_otel_collector
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:${OTEL_COLLECTOR_PORT_GRPC:-4317}:4317" # OTLP gRPC
+      - "127.0.0.1:${OTEL_COLLECTOR_PORT_HTTP:-4318}:4318" # OTLP HTTP
+      - "127.0.0.1:8888:8888"                              # Collector internal metrics
+      - "127.0.0.1:8889:8889"                              # Prometheus exporter
+    depends_on:
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: identity_prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - prometheus-data:/prometheus
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: identity_loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki-data:/loki
+      - ./observability/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3100/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  tempo:
+    image: grafana/tempo:2.7.1
+    container_name: identity_tempo
+    restart: unless-stopped
+    command: -config.file=/etc/tempo/tempo.yaml
+    volumes:
+      - tempo-data:/var/tempo
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    ports:
+      - "127.0.0.1:${TEMPO_PORT:-3200}:3200" # Tempo query & API
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:11.5.0
+    container_name: identity_grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SERVER_HTTP_PORT: "3000"
+      GF_LOG_LEVEL: info
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.0
+    container_name: identity_node_exporter
+    restart: unless-stopped
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "127.0.0.1:${NODE_EXPORTER_PORT:-9100}:9100"
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    container_name: identity_cadvisor
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "127.0.0.1:${CADVISOR_PORT:-8088}:8080"
+    profiles: ["observability"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
 volumes:
   stalwart-etc:
   stalwart-data:
   identity_pgdata:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:

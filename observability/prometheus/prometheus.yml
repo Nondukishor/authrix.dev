@@ -1,0 +1,61 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  scrape_timeout: 8s
+
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+scrape_configs:
+  # Identity SaaS API service
+  - job_name: 'identity-saas'
+    metrics_path: '/v1/ops/metrics'
+    bearer_token: '${ADMIN_API_TOKEN:-13cd4f3fe14452a7ec54482e173eeea12277f00cb4132e2753db390dbf877912}'
+    static_configs:
+      - targets: ['identity-saas:8080']
+        labels:
+          service: 'identity-saas'
+          app: 'identity'
+          env: 'local'
+
+  # OpenTelemetry Collector Prometheus exporter
+  - job_name: 'otel-collector'
+    static_configs:
+      - targets: ['otel-collector:8889']
+        labels:
+          service: 'otel-collector'
+
+  # Node Exporter (Host/VM system metrics)
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          service: 'node-exporter'
+
+  # cAdvisor (Container metrics)
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+        labels:
+          service: 'cadvisor'
+
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'prometheus'
+
+  # Grafana Loki internal metrics
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki:3100']
+        labels:
+          service: 'loki'
+
+  # Grafana Tempo internal metrics
+  - job_name: 'tempo'
+    static_configs:
+      - targets: ['tempo:3200']
+        labels:
+          service: 'tempo'

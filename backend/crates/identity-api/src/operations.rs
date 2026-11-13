@@ -1,4 +1,5 @@
-//! Bounded-cardinality local telemetry. No headers, query values, bodies or identities logged.
+//! Bounded-cardinality local telemetry and OpenTelemetry correlation.
+//! No headers, query values, bodies, tokens or identities logged.
 use crate::*;
 use axum::{
     extract::{MatchedPath, Request},
@@ -12,6 +13,7 @@ use std::{
     },
     time::Instant,
 };
+
 static START: OnceLock<Instant> = OnceLock::new();
 static SUCCESS: AtomicU64 = AtomicU64::new(0);
 static DENIED: AtomicU64 = AtomicU64::new(0);
@@ -19,10 +21,20 @@ static FAILED: AtomicU64 = AtomicU64::new(0);
 static OTHER: AtomicU64 = AtomicU64::new(0);
 static MICROS: AtomicU64 = AtomicU64::new(0);
 
-pub(super) async fn observe(request: Request, next: Next) -> Response {
+pub(super) async fn observe(mut request: Request, next: Next) -> Response {
     START.get_or_init(Instant::now);
-    let start = Instant::now();
+    let start_instant = Instant::now();
+    let start_nano = telemetry::now_unix_nano();
     let id = Uuid::new_v4().to_string();
+
+    let trace_ctx = telemetry::TraceContext::from_headers(request.headers(), telemetry::sampling_ratio());
+    let trace_id = trace_ctx.trace_id.clone();
+    let span_id = trace_ctx.span_id.clone();
+    let sampled = trace_ctx.sampled;
+    let traceparent = trace_ctx.as_traceparent();
+
+    request.extensions_mut().insert(trace_ctx.clone());
+
     let route = request
         .extensions()
         .get::<MatchedPath>()
@@ -38,28 +50,82 @@ pub(super) async fn observe(request: Request, next: Next) -> Response {
         "HEAD" => "HEAD",
         _ => "OTHER",
     };
+
     let mut response = next.run(request).await;
-    let elapsed = start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    let elapsed = start_instant.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    let duration_sec = elapsed as f64 / 1_000_000.0;
+    let end_nano = telemetry::now_unix_nano();
     MICROS.fetch_add(elapsed, Ordering::Relaxed);
-    let counter = if response.status().is_server_error() {
+
+    let status = response.status();
+    let counter = if status.is_server_error() {
         &FAILED
-    } else if response.status().is_client_error() {
+    } else if status.is_client_error() {
         &DENIED
-    } else if response.status().is_success() || response.status().is_redirection() {
+    } else if status.is_success() || status.is_redirection() {
         &SUCCESS
     } else {
         &OTHER
     };
     counter.fetch_add(1, Ordering::Relaxed);
+
     if let Ok(value) = HeaderValue::from_str(&id) {
         response.headers_mut().insert("x-request-id", value);
     }
-    eprintln!(
-        "{}",
-        serde_json::json!({"event":"http.request","request_id":id,"route":route,"method":method,"status":response.status().as_u16(),"duration_us":elapsed})
+    if let Ok(value) = HeaderValue::from_str(&traceparent) {
+        response.headers_mut().insert("traceparent", value);
+    }
+
+    telemetry::record_http(method, &route, status.as_u16(), duration_sec);
+
+    if sampled {
+        telemetry::record_span(telemetry::SpanRecord {
+            trace_id: trace_id.clone(),
+            span_id: span_id.clone(),
+            parent_span_id: trace_ctx.parent_span_id,
+            name: format!("HTTP {} {}", method, route),
+            start_time_unix_nano: start_nano,
+            end_time_unix_nano: end_nano,
+            attributes: vec![
+                ("http.method".into(), method.into()),
+                ("http.route".into(), route.clone()),
+                ("http.status_code".into(), status.as_u16().to_string()),
+                ("http.target".into(), route.clone()),
+                ("service.name".into(), "identity-api".into()),
+            ],
+            status_code: if status.is_server_error() { 2 } else { 1 },
+            status_message: if status.is_server_error() {
+                "server_error".into()
+            } else {
+                "ok".into()
+            },
+        });
+    }
+
+    let level = if status.is_server_error() {
+        "ERROR"
+    } else if status.is_client_error() {
+        "WARN"
+    } else {
+        "INFO"
+    };
+
+    telemetry::log_event(
+        level,
+        "http.request",
+        &id,
+        &trace_id,
+        &span_id,
+        &route,
+        method,
+        status.as_u16(),
+        elapsed,
+        None,
     );
+
     response
 }
+
 const RETENTION_MARGIN: &str = "60 seconds";
 fn retention_sql(table: &str) -> String {
     match table {
@@ -79,7 +145,9 @@ fn retention_sql(table: &str) -> String {
         _ => unreachable!("retention covers only fixed protocol tables"),
     }
 }
+
 pub(super) async fn purge(pool: &PgPool) -> Result<u64, ApiError> {
+    let start = Instant::now();
     let mut removed = 0u64;
     for table in [
         "oauth_device_forms",
@@ -96,21 +164,27 @@ pub(super) async fn purge(pool: &PgPool) -> Result<u64, ApiError> {
             .map_err(db_error)?
             .rows_affected();
     }
+    telemetry::record_db_query("retention_purge", start.elapsed().as_secs_f64(), true);
+    telemetry::record_background_job("retention", true);
+    if let Ok(active) = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM user_sessions WHERE expires_at > now()").fetch_one(pool).await {
+        telemetry::set_active_sessions(active.max(0) as u64);
+    }
     Ok(removed)
 }
+
 pub(super) async fn retain(State(s): State<Shared>) -> Result<Json<serde_json::Value>, ApiError> {
     Ok(Json(serde_json::json!({"removed": purge(&s.pool).await?})))
 }
+
 pub(super) async fn metrics() -> impl IntoResponse {
     let uptime = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    let body = format!(
-        "# HELP identity_http_requests_total Completed HTTP requests by status class.\n# TYPE identity_http_requests_total counter\nidentity_http_requests_total{{class=\"success\"}} {}\nidentity_http_requests_total{{class=\"denied\"}} {}\nidentity_http_requests_total{{class=\"failed\"}} {}\nidentity_http_requests_total{{class=\"other\"}} {}\n# HELP identity_http_duration_seconds_sum Total completed request duration.\n# TYPE identity_http_duration_seconds_sum counter\nidentity_http_duration_seconds_sum {}\n# HELP identity_process_uptime_seconds Process observation uptime.\n# TYPE identity_process_uptime_seconds gauge\nidentity_process_uptime_seconds {}\n",
+    let body = telemetry::render_prometheus_metrics(
+        uptime,
         SUCCESS.load(Ordering::Relaxed),
         DENIED.load(Ordering::Relaxed),
         FAILED.load(Ordering::Relaxed),
         OTHER.load(Ordering::Relaxed),
-        MICROS.load(Ordering::Relaxed) as f64 / 1_000_000.0,
-        uptime
+        MICROS.load(Ordering::Relaxed),
     );
     (
         [

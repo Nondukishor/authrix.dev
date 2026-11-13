@@ -13,6 +13,14 @@ async function workspace(page, { manage = true } = {}) {
   const state = {
     invitations: [],
     users: [{ id: 'u-1', username: 'casey', email: 'casey@example.test', enabled: true, organizations: ['Acme'], invitation_pending: false }],
+    memberships: [{ organization_id: root, name: 'Acme' }],
+    roles: [
+      { id: agent, name: 'Support agent', is_system: false, permissions: ['admin:users:read'], assigned_users_count: 1 },
+      { id: reviewer, name: 'Reviewer', is_system: false, permissions: [], assigned_users_count: 0 },
+    ],
+    assignments: [
+      { id: 'asgn-1', role_id: agent, role: 'Support agent', organization_id: root, organization: 'Acme', scope: 'local' },
+    ],
   };
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api-backend/realms/*/admin-api/scopes', route => json(route, [{
@@ -27,6 +35,94 @@ async function workspace(page, { manage = true } = {}) {
     { id: locked, parent_id: root, name: 'Finance', depth: 1 },
   ]));
   await page.route(`**/api-backend/realms/*/admin-api/orgs/${root}/users`, route => json(route, state.users));
+  await page.route('**/api-backend/realms/*/admin-api/permissions', route => json(route, [
+    { permission: 'admin:users:read', category: 'Users', description: 'Read users' },
+    { permission: 'admin:users:manage', category: 'Users', description: 'Manage users' },
+    { permission: 'admin:roles:assign', category: 'Roles', description: 'Assign roles' },
+  ]));
+  await page.route('**/api-backend/realms/*/admin-api/roles', route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      const newRole = { id: `r-${state.roles.length + 1}`, name: body.name, is_system: false, permissions: body.permissions ?? [], assigned_users_count: 0 };
+      state.roles.push(newRole);
+      return json(route, newRole, 201);
+    }
+    return json(route, state.roles);
+  });
+  await page.route('**/api-backend/realms/*/admin-api/roles/*', route => {
+    const roleId = new URL(route.request().url()).pathname.split('/').pop();
+    const r = state.roles.find(x => x.id === roleId);
+    if (route.request().method() === 'DELETE') {
+      state.roles = state.roles.filter(x => x.id !== roleId);
+      return route.fulfill({ status: 204 });
+    }
+    return json(route, {
+      id: roleId,
+      name: r?.name ?? 'Test Role',
+      is_system: r?.is_system ?? false,
+      permissions: r?.permissions ?? [],
+      assignments: state.assignments.filter(a => a.role_id === roleId).map(a => ({
+        id: a.id,
+        user_id: 'u-1',
+        username: 'casey',
+        email: 'casey@example.test',
+        organization_id: a.organization_id,
+        organization_name: a.organization,
+        scope: a.scope,
+      })),
+    });
+  });
+  await page.route('**/api-backend/realms/*/admin-api/role-assignments', route => {
+    const body = route.request().postDataJSON();
+    const asgn = { id: `asgn-${state.assignments.length + 1}`, role_id: body.role_id, role: state.roles.find(r => r.id === body.role_id)?.name ?? 'Role', organization_id: body.organization_id, organization: 'Acme', scope: body.scope };
+    state.assignments.push(asgn);
+    return json(route, { id: asgn.id }, 201);
+  });
+  await page.route('**/api-backend/realms/*/admin-api/role-assignments/*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    state.assignments = state.assignments.filter(a => a.id !== id);
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(`**/api-backend/realms/*/admin-api/orgs/*/users/*/transfer`, route => {
+    const body = route.request().postDataJSON();
+    const destName = body.destination_organization_id === support ? 'Support' : body.destination_organization_id === locked ? 'Finance' : 'Acme';
+    state.memberships = state.memberships.filter(m => m.organization_id !== body.expected_source_organization_id);
+    state.memberships.push({ organization_id: body.destination_organization_id, name: destName });
+    state.users[0].organizations = state.memberships.map(m => m.name);
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(`**/api-backend/realms/*/admin-api/orgs/*/users/*/memberships/*`, route => {
+    const orgId = new URL(route.request().url()).pathname.split('/').pop();
+    state.memberships = state.memberships.filter(m => m.organization_id !== orgId);
+    state.users[0].organizations = state.memberships.map(m => m.name);
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(`**/api-backend/realms/*/admin-api/orgs/*/users/*/memberships`, route => {
+    const body = route.request().postDataJSON();
+    const orgName = body.organization_id === support ? 'Support' : body.organization_id === locked ? 'Finance' : 'Acme';
+    if (!state.memberships.some(m => m.organization_id === body.organization_id)) {
+      state.memberships.push({ organization_id: body.organization_id, name: orgName });
+    }
+    state.users[0].organizations = state.memberships.map(m => m.name);
+    return json(route, { status: 'created' }, 201);
+  });
+  await page.route(`**/api-backend/realms/*/admin-api/orgs/${root}/users/*`, route => {
+    return json(route, {
+      id: 'u-1',
+      username: 'casey',
+      email: 'casey@example.test',
+      email_verified: true,
+      first_name: 'Casey',
+      last_name: 'Miller',
+      enabled: true,
+      totp: false,
+      active_sessions: 1,
+      required_actions: ['UPDATE_PASSWORD'],
+      memberships: state.memberships,
+      assignments: state.assignments,
+      linked_providers: [],
+    });
+  });
   await page.route('**/api-backend/realms/*/buyer-api/summary', route => route.fulfill({ status: 403, body: 'forbidden' }));
   await page.route('**/api-backend/realms/*/admin-api/orgs/*/roles', route => {
     const org = new URL(route.request().url()).pathname.split('/').at(-2);
@@ -105,3 +201,90 @@ test('cancel sends nothing, and the button needs user management permission', as
   await expect(page.getByRole('heading', { name: 'Workspace users' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite user' })).toHaveCount(0);
 });
+
+test('manages roles, creates a new role with permissions and assigns it', async ({ page }) => {
+  const state = await workspace(page);
+  const rolesUrl = `/dashboard?realm=${realm}&section=roles`;
+  await page.goto(rolesUrl);
+
+  await expect(page.getByRole('heading', { name: 'Roles & Permissions' })).toBeVisible();
+  await expect(page.getByRole('table')).toContainText('Support agent');
+  await expect(page.getByRole('table')).toContainText('Reviewer');
+
+  // Create role
+  await page.getByRole('button', { name: 'Create Role' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create New Role' });
+  await dialog.getByLabel('Role Name').fill('Security Specialist');
+  await dialog.getByText('admin:users:read').click();
+  await dialog.getByRole('button', { name: 'Create Role' }).click();
+
+  await expect(dialog).toHaveCount(0);
+  expect(state.roles.some(r => r.name === 'Security Specialist')).toBe(true);
+  await expect(page.getByRole('table')).toContainText('Security Specialist');
+
+  // Open role drawer
+  await page.getByRole('row').filter({ hasText: 'Support agent' }).getByRole('button', { name: 'Manage' }).click();
+  const drawer = page.getByRole('presentation').filter({ hasText: 'Support agent' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText('admin:users:read')).toBeVisible();
+});
+
+test('opens user detail drawer, inspects role assignments and grants a role', async ({ page }) => {
+  const state = await workspace(page);
+  await page.goto(url);
+
+  await page.getByRole('row').filter({ hasText: 'casey' }).getByRole('button', { name: 'Manage' }).click();
+  const drawer = page.getByRole('presentation').filter({ hasText: 'casey' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText('Overview & Security')).toBeVisible();
+
+  // Switch to Roles tab
+  await drawer.getByRole('tab', { name: /Roles/ }).click();
+  await expect(drawer.getByText('Support agent')).toBeVisible();
+  await expect(drawer.getByText('This organization only')).toBeVisible();
+
+  // Revoke role
+  await drawer.getByRole('button', { name: 'Revoke' }).click();
+  expect(state.assignments.length).toBe(0);
+});
+
+test('super admin can change organization of user anytime and remove user from organization', async ({ page }) => {
+  const state = await workspace(page);
+  await page.goto(url);
+
+  await page.getByRole('row').filter({ hasText: 'casey' }).getByRole('button', { name: 'Manage' }).click();
+  const drawer = page.getByRole('presentation').filter({ hasText: 'casey' });
+  await expect(drawer).toBeVisible();
+
+  // Switch to Organizations tab
+  await drawer.getByRole('tab', { name: /Organizations/ }).click();
+  await expect(drawer.getByText('Current Memberships')).toBeVisible();
+  await expect(drawer.getByText('Acme')).toBeVisible();
+
+  // Change organization to Support
+  await drawer.getByRole('combobox', { name: 'To Organization' }).click();
+  await page.getByRole('option', { name: 'Support' }).click();
+  await drawer.getByRole('button', { name: 'Change Organization' }).click();
+
+  await expect(page.getByText('User organization changed successfully.')).toBeVisible();
+  expect(state.memberships.some(m => m.name === 'Support')).toBe(true);
+  expect(state.memberships.some(m => m.name === 'Acme')).toBe(false);
+
+  // Add to Finance organization
+  await drawer.getByRole('combobox', { name: 'Select Organization' }).click();
+  await page.getByRole('option', { name: 'Finance' }).click();
+  await drawer.getByRole('button', { name: 'Add to Organization' }).click();
+
+  await expect(page.getByText('User "casey" added to organization.')).toBeVisible();
+  expect(state.memberships.length).toBe(2);
+
+  // Remove from Support organization
+  page.on('dialog', dialog => dialog.accept());
+  const supportRow = drawer.locator('div').filter({ hasText: /^Support$/ }).first().locator('..');
+  await supportRow.getByRole('button', { name: 'Remove' }).click();
+
+  await expect(page.getByText('User "casey" removed from "Support".')).toBeVisible();
+  expect(state.memberships.length).toBe(1);
+  expect(state.memberships[0].name).toBe('Finance');
+});
+

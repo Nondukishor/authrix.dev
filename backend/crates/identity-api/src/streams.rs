@@ -441,13 +441,17 @@ pub(crate) fn spawn_worker(s: Shared) {
         let mut rounds: u64 = 0;
         loop {
             tick.tick().await;
-            if rounds.is_multiple_of(60)
-                && let Err(e) = sweep(&s.pool).await
-            {
-                eprintln!("stream delivery sweep failed: {}", e.1);
+            if rounds.is_multiple_of(60) {
+                let sweep_res = sweep(&s.pool).await;
+                telemetry::record_background_job("streams_sweep", sweep_res.is_ok());
+                if let Err(e) = sweep_res {
+                    eprintln!("stream delivery sweep failed: {}", e.1);
+                }
             }
             rounds = rounds.wrapping_add(1);
-            if let Err(e) = drain(&s).await {
+            let drain_res = drain(&s).await;
+            telemetry::record_background_job("streams_drain", drain_res.is_ok());
+            if let Err(e) = drain_res {
                 eprintln!("stream delivery round failed: {}", e.1);
             }
         }

@@ -9,7 +9,7 @@
       "priority": "P0",
       "dependencies": [],
       "title": "Establish pinned Rust/Cargo toolchain, lockfile, local service bootstrap",
-      "status": "done",
+      "status": "in_progress",
       "acceptance": "Toolchain and services available; commands/evidence recorded.",
       "evidence": [
         "evidence/BASE-01/pinned-toolchain.json",

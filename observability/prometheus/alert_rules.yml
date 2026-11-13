@@ -1,0 +1,125 @@
+groups:
+  - name: identity_alerts
+    rules:
+      # 1. High authentication failure rate
+      - alert: HighAuthFailureRate
+        expr: |
+          (
+            sum(rate(identity_auth_requests_total{status="failure"}[5m]))
+            /
+            (sum(rate(identity_auth_requests_total[5m])) > 0)
+          ) * 100 > 15
+        for: 2m
+        labels:
+          severity: warning
+          tier: auth
+        annotations:
+          summary: "High authentication failure rate (> 15%)"
+          description: "Over 15% of login attempts failed over the last 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      # 2. Spikes in failed logins (credential stuffing / brute force indicator)
+      - alert: FailedLoginSpike
+        expr: sum(rate(identity_auth_requests_total{status="failure"}[1m])) > 5
+        for: 1m
+        labels:
+          severity: critical
+          tier: security
+        annotations:
+          summary: "Unusual spike in failed logins"
+          description: "Failed login rate exceeded 5 failures per second (current: {{ $value | printf \"%.1f\" }}/s)."
+
+      # 3. High API error rate (5xx errors)
+      - alert: HighApiErrorRate
+        expr: |
+          (
+            sum(rate(identity_http_requests_total{class="failed"}[5m]))
+            /
+            (sum(rate(identity_http_requests_total[5m])) > 0)
+          ) * 100 > 2
+        for: 3m
+        labels:
+          severity: critical
+          tier: api
+        annotations:
+          summary: "High HTTP 5xx error rate (> 2%)"
+          description: "Server error rate is {{ $value | printf \"%.2f\" }}% over the last 5 minutes."
+
+      # 4. Slow authentication endpoints
+      - alert: SlowAuthEndpoints
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(identity_http_duration_seconds_bucket[5m]))) > 2.0
+        for: 3m
+        labels:
+          severity: warning
+          tier: performance
+        annotations:
+          summary: "Authentication latency p95 is above 2 seconds"
+          description: "95th percentile HTTP request duration is {{ $value | printf \"%.2f\" }}s."
+
+      # 5. Service downtime
+      - alert: ServiceDowntime
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          tier: infrastructure
+        annotations:
+          summary: "Monitored service target is down"
+          description: "Service instance {{ $labels.instance }} (job {{ $labels.job }}) has been unreachable for more than 1 minute."
+
+      # 6. High host/container memory consumption
+      - alert: HighMemoryUsage
+        expr: |
+          (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          tier: infrastructure
+        annotations:
+          summary: "High memory utilization (> 85%)"
+          description: "Host/VM memory usage is currently {{ $value | printf \"%.1f\" }}%."
+
+      # 7. High CPU consumption
+      - alert: HighCpuUsage
+        expr: |
+          (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          tier: infrastructure
+        annotations:
+          summary: "High CPU utilization (> 85%)"
+          description: "CPU utilization has remained above 85% for 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      # 8. Database connection and query failures
+      - alert: DatabaseErrorsDetected
+        expr: sum(rate(identity_db_errors_total[2m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          tier: database
+        annotations:
+          summary: "Database operation errors detected"
+          description: "PostgreSQL queries or connection operations are failing (rate: {{ $value | printf \"%.2f\" }}/s)."
+
+      # 9. Increased OAuth token endpoint errors
+      - alert: IncreasedOAuthTokenErrors
+        expr: sum(rate(identity_oauth_errors_total[5m])) > 1
+        for: 2m
+        labels:
+          severity: warning
+          tier: oauth
+        annotations:
+          summary: "Elevated OAuth error rate"
+          description: "OAuth protocol error rate exceeded 1 error per second (current: {{ $value | printf \"%.2f\" }}/s)."
+
+      # 10. PKCE verification failures spike
+      - alert: PkceVerificationFailures
+        expr: increase(identity_pkce_failures_total[5m]) > 3
+        for: 1m
+        labels:
+          severity: warning
+          tier: security
+        annotations:
+          summary: "Multiple PKCE verification failures"
+          description: "PKCE code verifier checks failed {{ $value | printf \"%.0f\" }} times in the last 5 minutes."

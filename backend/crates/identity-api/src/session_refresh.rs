@@ -140,6 +140,7 @@ pub(super) async fn refresh(
     let Some(row) = row else {
         tx.rollback().await.map_err(db_error)?;
         revoke_if_retired(&s, &presented).await?;
+        telemetry::record_session_event("expired");
         return Err(unauthorized("session ended; sign in again"));
     };
     let mut response = StatusCode::NO_CONTENT.into_response();
@@ -192,6 +193,7 @@ pub(super) async fn refresh(
         ))
         .map_err(|_| invalid("cookie"))?,
     );
+    telemetry::record_session_event("refreshed");
     Ok(response)
 }
 

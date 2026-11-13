@@ -631,6 +631,7 @@ pub(super) async fn login_post(
     if enabled {
         let challenge =
             mfa::pending(&s, tenant, user, Some(&q.return_to), identity.auth_version).await?;
+        telemetry::record_mfa("totp", "pending");
         let suffix = if secure_cookie() { "; Secure" } else { "" };
         let mut response = Redirect::to("/browser/mfa").into_response();
         response.headers_mut().insert(SET_COOKIE,HeaderValue::from_str(&format!("identity_mfa={challenge}; Path=/browser/mfa; HttpOnly; SameSite=Strict; Max-Age=300{suffix}")).map_err(|_|invalid("bad cookie"))?);
@@ -645,6 +646,8 @@ pub(super) async fn login_post(
         &headers,
     )
     .await?;
+    telemetry::record_auth("password", "success", None);
+    telemetry::record_session_event("created");
     let suffix = if secure_cookie() { "; Secure" } else { "" };
     let cookie = format!(
         "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"

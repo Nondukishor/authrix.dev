@@ -59,14 +59,26 @@ cd backend && cargo build --workspace --locked
 
 1. Install Docker and create `.env` with `POSTGRES_PASSWORD`, `ADMIN_API_TOKEN` (at least 32 characters), and 32-byte hexadecimal `OIDC_KEY_ENCRYPTION_KEY_HEX` and `MFA_ENCRYPTION_KEY_HEX` values.
 2. Set `OIDC_ISSUER_BASE` in `.env` to the canonical HTTPS issuer URL required by the API. Start the full local stack with `./scripts/run-identity-docker.sh`; it starts PostgreSQL, the Rust API, and the Next.js dashboard and landing apps. The local browser and WebAuthn origins default to `http://localhost:3000`.
-3. Open the dashboard at `http://localhost:3000` and the landing site at `http://localhost:3001`. Check frontend readiness with `docker compose ps` and API health with `curl --fail http://127.0.0.1:8080/health`.
-4. Stop the services: `docker compose down` (this preserves the PostgreSQL data volume).
+3. Open the dashboard at `http://localhost:3000` and the landing site at `http://localhost:3001`. Check frontend readiness with `docker compose ps` and API health with `curl --fail http://127.0.0.1:8080/health`. Open Grafana at `http://localhost:3002` (login: `admin` / `${GRAFANA_ADMIN_PASSWORD}`) to view pre-provisioned dashboards and telemetry.
+4. Stop the services: `docker compose down` (this preserves the PostgreSQL and observability data volumes).
 
 The Next.js container is served on `127.0.0.1:3000` and proxies browser/API requests to the Rust service over the private Compose network. The Rust API also listens on loopback inside its container; its bundled TCP proxy exposes it only on `127.0.0.1:8080` on the host. Browser POSTs are accepted only from the exact `BROWSER_ORIGIN`, plus any explicit comma-separated `BROWSER_ORIGINS` entries. The ignored local `.env` allows `http://localhost:3000` and `http://127.0.0.1:3000`; configure only trusted origins for hosted deployments. The helper script supplies local-only HTTP browser and WebAuthn origins. OIDC issuer configuration remains HTTPS-only; do not replace it with an HTTP local origin or use these HTTP origins for a public deployment. For local Rust development, start only PostgreSQL with `docker compose up -d postgres`, then run the checks and `cd backend && cargo run -p identity-api` after loading the required environment variables.
 
-The Compose API uses the separate `identity_app` database so it does not migrate or overwrite an existing `identity` database in the persistent PostgreSQL volume.
+The Compose API uses the separate `identity_app` database so it does not migrate or overwrite an existing `identity` database in the persistent PostgreSQL volume. Compose creates `identity_app` idempotently after PostgreSQL becomes healthy, including when reusing an existing volume.
 
 For signup verification and password-recovery email, set `MAILTRAP_TOKEN` in the local ignored `.env`. Docker Compose defaults `SMTP_FROM` to `hello@labonyadhara.com`; override it in `.env` if needed. The API uses Mailtrap SMTP (`live.smtp.mailtrap.io:587`, username `api`, required STARTTLS). Verify the sending domain/address in Mailtrap before expecting delivery. Keep the token private; do not put it in `SMTP_URL` or commit it.
+
+### Observability & Monitoring Stack
+
+A self-hosted observability stack is integrated into `docker-compose.yml` under the `observability` profile:
+- **Grafana OSS** (`http://localhost:3002`, user `admin`): Pre-provisioned dashboards for Authentication Overview, OAuth 2.0 / OIDC Monitoring, API Performance, Infrastructure Monitoring, and Application Errors.
+- **Prometheus** (`http://localhost:9090`): Scrapes API metrics (`/v1/ops/metrics`), OpenTelemetry Collector, cAdvisor, and Node Exporter.
+- **Grafana Loki** (`http://localhost:3100`): Structured JSON application log aggregation with trace correlation.
+- **Grafana Tempo** (`http://localhost:3200`): Distributed tracing backend receiving OTLP spans from the backend.
+- **OpenTelemetry Collector** (`4317` gRPC / `4318` HTTP OTLP): Telemetry processing, batching, and routing.
+- **Node Exporter & cAdvisor** (`9100` & `8088`): Host/VM and container performance monitoring.
+
+To start with observability: `docker compose up -d` (enabled by default via `COMPOSE_PROFILES=observability` in `.env`). Full architecture, correlation details, and alert specifications: [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md).
 
 ### Next.js browser UI
 

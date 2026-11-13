@@ -364,6 +364,9 @@ async fn authentication_finish_inner(
     let details = activity_details.unwrap_or_else(|| serde_json::json!({ "acr": assurance.acr }));
     audit_user(&mut tx, tenant, user, "session.started", user, details).await?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_auth("webauthn", "success", None);
+    telemetry::record_mfa("webauthn", "success");
+    telemetry::record_session_event("created");
     let expires_in = security_policy::session_lifetime_seconds(&s.pool, tenant).await?;
     Ok(Json(Authenticated {
         access_token: token,

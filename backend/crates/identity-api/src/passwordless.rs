@@ -136,7 +136,11 @@ async fn over_limit(pool: &PgPool, key: &[u8], limit: i32) -> Result<bool, ApiEr
         .fetch_one(pool)
         .await
         .map_err(db_error)?;
-    Ok(sends > limit)
+    let violated = sends > limit;
+    if violated {
+        telemetry::record_rate_limit("passwordless");
+    }
+    Ok(violated)
 }
 
 fn no_store(mut response: Response) -> Response {

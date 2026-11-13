@@ -150,7 +150,7 @@ pub(crate) async fn users(
     if term.chars().count() > 200 {
         return Err(invalid("search term too long"));
     }
-    let rows = sqlx::query("SELECT u.id,u.username,u.email,u.enabled,array_agg(DISTINCT o.name ORDER BY o.name) AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active JOIN organization_reach($1,$2,$3) r ON r.id=m.organization_id JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200")
+    let rows = sqlx::query("SELECT u.id,u.username,u.email,u.enabled,coalesce(array_agg(DISTINCT o.name ORDER BY o.name) FILTER (WHERE o.name IS NOT NULL),'{}') AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u LEFT JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active LEFT JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND (m.organization_id IN (SELECT id FROM organization_reach($1,$2,$3)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m2 WHERE m2.tenant_id=u.tenant_id AND m2.user_id=u.id AND m2.active))) AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200")
         .bind(c.tenant).bind(org).bind(subtree).bind(&term)
         .fetch_all(&s.pool).await.map_err(db_error)?;
     let list = rows
@@ -411,7 +411,7 @@ async fn placement(
     subtree: bool,
     target: Uuid,
 ) -> Result<(bool, bool), ApiError> {
-    let r = sqlx::query("WITH reach AS (SELECT id FROM organization_reach($1,$2,$3)), placed AS (SELECT organization_id FROM memberships WHERE tenant_id=$1 AND user_id=$4 AND active UNION SELECT organization_id FROM user_grant_organizations($1,$4)) SELECT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active AND m.organization_id IN (SELECT id FROM reach)) AS inside, NOT EXISTS(SELECT 1 FROM placed WHERE organization_id NOT IN (SELECT id FROM reach)) AS contained")
+    let r = sqlx::query("WITH reach AS (SELECT id FROM organization_reach($1,$2,$3)), placed AS (SELECT organization_id FROM memberships WHERE tenant_id=$1 AND user_id=$4 AND active UNION SELECT organization_id FROM user_grant_organizations($1,$4)) SELECT (EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active AND m.organization_id IN (SELECT id FROM reach)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active))) AS inside, NOT EXISTS(SELECT 1 FROM placed WHERE organization_id NOT IN (SELECT id FROM reach)) AS contained")
         .bind(c.tenant).bind(org).bind(subtree).bind(target)
         .fetch_one(&s.pool).await.map_err(db_error)?;
     Ok((
@@ -969,10 +969,13 @@ pub(crate) async fn transfer_membership(
     Json(req): Json<MembershipTransfer>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    if req.expected_source_organization_id != source
-        || req.destination_organization_id == source
-        || target == c.user
-    {
+    let source = if req.expected_source_organization_id == source {
+        source
+    } else {
+        reach(&s, &c, req.expected_source_organization_id, &[USERS_MANAGE]).await?;
+        req.expected_source_organization_id
+    };
+    if req.destination_organization_id == source || target == c.user {
         return Err(invalid("invalid membership transfer"));
     }
     manageable(&s, &c, source, target, USERS_MANAGE).await?;
@@ -983,15 +986,7 @@ pub(crate) async fn transfer_membership(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    let result = sqlx::query(
-        "DELETE FROM memberships WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND active",
-    ).bind(c.tenant).bind(source).bind(target).execute(&mut *tx).await.map_err(db_error)?;
-    if result.rows_affected() != 1 {
-        return Err((
-            StatusCode::CONFLICT,
-            "membership changed; refresh before retrying".into(),
-        ));
-    }
+
     let moved = sqlx::query(
         "INSERT INTO memberships(tenant_id,realm_id,organization_id,user_id)
          SELECT $1,u.realm_id,o.id,u.id FROM users u
@@ -1008,8 +1003,228 @@ pub(crate) async fn transfer_membership(
     if moved.rows_affected() != 1 {
         return Err((StatusCode::NOT_FOUND, "user not found".into()));
     }
-    audit_user(&mut tx, c.tenant, c.user, "membership.transferred", target,
-        serde_json::json!({"from_organization_id": source, "to_organization_id": req.destination_organization_id})).await?;
+
+    sqlx::query(
+        "INSERT INTO role_assignments(id, tenant_id, realm_id, role_id, user_id, organization_id, scope)
+         SELECT gen_random_uuid(), ra.tenant_id, ra.realm_id, ra.role_id, ra.user_id, $1, ra.scope
+         FROM role_assignments ra
+         WHERE ra.tenant_id = $2 AND ra.organization_id = $3 AND ra.user_id = $4
+         ON CONFLICT (tenant_id, realm_id, role_id, user_id, organization_id, scope) DO NOTHING",
+    )
+    .bind(req.destination_organization_id)
+    .bind(c.tenant)
+    .bind(source)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    let result = sqlx::query(
+        "DELETE FROM memberships WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND active",
+    )
+    .bind(c.tenant)
+    .bind(source)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if result.rows_affected() != 1 {
+        return Err((
+            StatusCode::CONFLICT,
+            "membership changed; refresh before retrying".into(),
+        ));
+    }
+
+    sqlx::query(
+        "DELETE FROM role_assignments WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3",
+    )
+    .bind(c.tenant)
+    .bind(source)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "membership.transferred",
+        target,
+        serde_json::json!({
+            "from_organization_id": source,
+            "to_organization_id": req.destination_organization_id
+        }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AddMembership {
+    pub organization_id: Option<Uuid>,
+}
+
+pub(crate) async fn add_membership(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<AddMembership>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let target_org = req.organization_id.unwrap_or(org);
+    reach(&s, &c, target_org, &[USERS_MANAGE]).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,173))")
+        .bind(c.tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    let done = sqlx::query(
+        "INSERT INTO memberships(tenant_id,realm_id,organization_id,user_id,active)
+         SELECT $1,u.realm_id,o.id,u.id,true FROM users u
+         JOIN organizations o ON o.tenant_id=u.tenant_id AND o.realm_id=u.realm_id AND o.id=$2
+         WHERE u.tenant_id=$1 AND u.id=$3 AND u.enabled
+         ON CONFLICT (tenant_id,realm_id,organization_id,user_id) DO UPDATE SET active=true",
+    )
+    .bind(c.tenant)
+    .bind(target_org)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    if done.rows_affected() == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "user or organization not found".into(),
+        ));
+    }
+
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "membership.created",
+        target,
+        serde_json::json!({ "organization_id": target_org }),
+    )
+    .await?;
+
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::CREATED)
+}
+
+pub(crate) async fn remove_membership(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    remove_membership_internal(&s, &headers, &method, realm, org, org, target).await
+}
+
+pub(crate) async fn remove_target_membership(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target, target_org)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    remove_membership_internal(&s, &headers, &method, realm, org, target_org, target).await
+}
+
+async fn remove_membership_internal(
+    s: &AppState,
+    headers: &HeaderMap,
+    method: &Method,
+    realm: Uuid,
+    route_org: Uuid,
+    target_org: Uuid,
+    target: Uuid,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(s, headers, method, realm).await?;
+    if target == c.user {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot remove yourself from organization".into(),
+        ));
+    }
+    reach(s, &c, target_org, &[USERS_MANAGE]).await?;
+    manageable(s, &c, route_org, target, USERS_MANAGE).await?;
+
+    let is_owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM role_assignments ra JOIN roles r ON r.tenant_id=ra.tenant_id AND r.id=ra.role_id WHERE ra.tenant_id=$1 AND ra.user_id=$2 AND r.name='Workspace owner')",
+    )
+    .bind(c.tenant)
+    .bind(target)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    let is_root_org: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM organizations WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND parent_id IS NULL)",
+    )
+    .bind(c.tenant)
+    .bind(realm)
+    .bind(target_org)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    if is_owner && is_root_org {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot remove workspace owner from root organization".into(),
+        ));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,173))")
+        .bind(c.tenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    let result = sqlx::query(
+        "DELETE FROM memberships WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 AND active",
+    )
+    .bind(c.tenant)
+    .bind(target_org)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    if result.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "membership not found".into()));
+    }
+
+    sqlx::query(
+        "DELETE FROM role_assignments WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3",
+    )
+    .bind(c.tenant)
+    .bind(target_org)
+    .bind(target)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "membership.removed",
+        target,
+        serde_json::json!({ "organization_id": target_org }),
+    )
+    .await?;
+
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1823,5 +2038,25 @@ mod tests {
         };
         let cval = serde_json::to_value(&catalog_item).unwrap();
         assert_eq!(cval["category"], "Users");
+    }
+
+    #[test]
+    fn membership_transfer_and_add_serde() {
+        let source = Uuid::new_v4();
+        let dest = Uuid::new_v4();
+        let json = format!(
+            r#"{{"expected_source_organization_id":"{}","destination_organization_id":"{}"}}"#,
+            source, dest
+        );
+        let transfer: MembershipTransfer = serde_json::from_str(&json).unwrap();
+        assert_eq!(transfer.expected_source_organization_id, source);
+        assert_eq!(transfer.destination_organization_id, dest);
+
+        let add_json = format!(r#"{{"organization_id":"{}"}}"#, dest);
+        let add: AddMembership = serde_json::from_str(&add_json).unwrap();
+        assert_eq!(add.organization_id, Some(dest));
+
+        let add_empty: AddMembership = serde_json::from_str("{}").unwrap();
+        assert_eq!(add_empty.organization_id, None);
     }
 }

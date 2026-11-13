@@ -390,6 +390,7 @@ pub(super) async fn authorize(
       .bind(digest(&code)).bind(realm_id).bind(client).bind(user).bind(tenant).bind(&q.redirect_uri).bind(&q.code_challenge).bind(&prepared.scope).bind(q.nonce).bind(auth_time).bind(serde_json::json!(amr)).bind(&acr).bind(&session_hash).bind(q.dpop_jkt)
       .execute(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_oauth_request("authorize", "success");
     redirect_response(&q.redirect_uri, &code, q.state.as_deref())
 }
 #[derive(Deserialize)]
@@ -553,6 +554,8 @@ pub(super) async fn token(
             )?;
             let challenge: String = row.try_get("code_challenge").map_err(db_error)?;
             if !verify_pkce(verifier, &challenge) {
+                telemetry::record_pkce_failure();
+                telemetry::record_oauth_error("token", "pkce_verification_failed");
                 return Err(oauth_error("invalid_grant"));
             }
             let code_user: Uuid = row.try_get("user_id").map_err(db_error)?;
@@ -652,7 +655,10 @@ pub(super) async fn token(
                 .refresh_token
                 .as_deref()
                 .filter(|x| x.len() == 96)
-                .ok_or(oauth_error("invalid_grant"))?;
+                .ok_or_else(|| {
+                    telemetry::record_token_refreshed("invalid_grant");
+                    oauth_error("invalid_grant")
+                })?;
             let row=sqlx::query("SELECT t.dpop_jkt,t.family_id,t.user_id,t.scope,t.consumed_at,t.revoked_at,t.session_hash,t.hook_claims,(SELECT ss.acr FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.realm_id=t.realm_id) AS session_acr FROM oauth_tokens t JOIN users u ON u.tenant_id=t.tenant_id AND u.id=t.user_id AND u.realm_id=t.realm_id AND u.enabled WHERE t.token_hash=$1 AND t.kind='refresh' AND t.realm_id=$2 AND t.client_pk=$3 AND t.tenant_id=$4 AND t.expires_at>now() AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now()) FOR UPDATE OF t")
       .bind(digest(refresh)).bind(realm_id).bind(client_pk).bind(tenant).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(oauth_error("invalid_grant"))?;
             dpop::require(
@@ -702,7 +708,7 @@ pub(super) async fn token(
                 Value::Object(claims) => claims,
                 _ => serde_json::Map::new(),
             };
-            issue(
+            let res = issue(
                 &mut tx,
                 TokenGrant {
                     realm: realm_id,
@@ -718,11 +724,21 @@ pub(super) async fn token(
                         .map_err(db_error)?,
                 },
             )
-            .await?
+            .await?;
+            telemetry::record_token_refreshed("success");
+            res
         }
         _ => return Err(oauth_error("unsupported_grant_type")),
     };
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_oauth_request("token", "success");
+    telemetry::record_token_issued("access_token");
+    if response.id_token.is_some() {
+        telemetry::record_token_issued("id_token");
+    }
+    if response.refresh_token.is_some() {
+        telemetry::record_token_issued("refresh_token");
+    }
     Ok(Json(response))
 }
 #[derive(Deserialize)]
