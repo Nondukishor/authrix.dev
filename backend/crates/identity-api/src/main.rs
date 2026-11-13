@@ -48,6 +48,7 @@ mod session_refresh;
 mod sessions;
 mod social;
 mod streams;
+mod telemetry;
 mod user_metadata;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -83,6 +84,7 @@ fn invalid(message: &'static str) -> ApiError {
     (StatusCode::BAD_REQUEST, message.into())
 }
 fn db_error(e: sqlx::Error) -> ApiError {
+    telemetry::record_db_error("query");
     // Never leak SQL or connection details to remote callers.
     if let sqlx::Error::Database(ref err) = e {
         return match err.code().as_deref() {
@@ -892,6 +894,7 @@ async fn login(
     Json(req): Json<Login>,
 ) -> Result<Json<LoginResult>, ApiError> {
     if req.username.len() > 200 || req.password.len() > 1024 || req.username.is_empty() {
+        telemetry::record_auth("password", "failure", None);
         return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
     }
     // Older API clients without an environment target remain pinned to the
@@ -900,15 +903,26 @@ async fn login(
     let realm = match req.realm_id {
         Some(realm) => realm,
         // The function yields one row holding NULL for an unknown or realm-less tenant.
-        None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT default_development_realm($1)")
+        None => match sqlx::query_scalar::<_, Option<Uuid>>("SELECT default_development_realm($1)")
             .bind(req.tenant_id)
             .fetch_one(&s.pool)
             .await
             .map_err(db_error)?
-            .ok_or((StatusCode::UNAUTHORIZED, "invalid credentials".into()))?,
+        {
+            Some(r) => r,
+            None => {
+                telemetry::record_auth("password", "failure", None);
+                return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+            }
+        },
     };
-    let identity =
-        password_identity(&s, req.tenant_id, Some(realm), &req.username, &req.password).await?;
+    let identity = match password_identity(&s, req.tenant_id, Some(realm), &req.username, &req.password).await {
+        Ok(id) => id,
+        Err(e) => {
+            telemetry::record_auth("password", "failure", None);
+            return Err(e);
+        }
+    };
     let user = identity.user;
     let enabled = sqlx::query(mfa::has_totp_query())
         .bind(req.tenant_id)
@@ -919,6 +933,7 @@ async fn login(
         .is_some();
     if enabled {
         let challenge = mfa::pending(&s, req.tenant_id, user, None, identity.auth_version).await?;
+        telemetry::record_mfa("totp", "pending");
         return Ok(Json(LoginResult {
             access_token: challenge,
             token_type: "MFAChallenge",
@@ -933,6 +948,9 @@ async fn login(
         identity.auth_version,
     )
     .await?;
+    telemetry::record_auth("password", "success", None);
+    telemetry::record_session_event("created");
+    telemetry::record_token_issued("access_token");
     let expires_in = security_policy::session_lifetime_seconds(&s.pool, req.tenant_id).await?;
     Ok(Json(LoginResult {
         access_token: token,
@@ -944,18 +962,35 @@ async fn session_identity(
     s: &AppState,
     headers: &HeaderMap,
 ) -> Result<(Uuid, Uuid, Vec<u8>), ApiError> {
-    let token = headers
+    let token = match headers
         .get(AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
         .filter(|t| t.len() == 96)
-        .ok_or((StatusCode::UNAUTHORIZED, "missing session".into()))?;
+    {
+        Some(t) => t,
+        None => {
+            telemetry::record_token_validated("invalid");
+            return Err((StatusCode::UNAUTHORIZED, "missing session".into()));
+        }
+    };
     // A browser cookie that has since been rotated must not keep working as a bearer token.
-    let hash = session_refresh::binding_hash(s, token, true)
-        .await?
-        .ok_or((StatusCode::UNAUTHORIZED, "invalid session".into()))?;
-    let row=sqlx::query("SELECT ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
-        .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid session".into()))?;
+    let hash = match session_refresh::binding_hash(s, token, true).await? {
+        Some(h) => h,
+        None => {
+            telemetry::record_token_validated("invalid");
+            return Err((StatusCode::UNAUTHORIZED, "invalid session".into()));
+        }
+    };
+    let row = match sqlx::query("SELECT ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
+        .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)? {
+            Some(r) => r,
+            None => {
+                telemetry::record_token_validated("invalid");
+                return Err((StatusCode::UNAUTHORIZED, "invalid session".into()));
+            }
+        };
+    telemetry::record_token_validated("valid");
     Ok((
         row.try_get("tenant_id").map_err(db_error)?,
         row.try_get("user_id").map_err(db_error)?,
@@ -984,6 +1019,7 @@ async fn logout(State(s): State<Shared>, headers: HeaderMap) -> Result<StatusCod
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    telemetry::record_session_event("revoked");
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1043,6 +1079,7 @@ async fn main() {
         oidc,
     });
     actions::init().await;
+    telemetry::init();
     hooks::spawn_worker(state.clone());
     streams::spawn_worker(state.clone());
     backchannel_logout::spawn_worker(state.clone());
@@ -1238,7 +1275,13 @@ async fn main() {
         )
         .route(
             "/realms/{realm_id}/buyer-api/branding/logo",
-            axum::routing::put(buyer::upload_realm_logo),
+            axum::routing::put(buyer::upload_realm_logo)
+                .delete(buyer::clear_realm_logo),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/favicon",
+            axum::routing::put(buyer::upload_realm_favicon)
+                .delete(buyer::clear_realm_favicon),
         )
         .route(
             "/realms/{realm_id}/buyer-api/domains",
@@ -1261,6 +1304,16 @@ async fn main() {
             get(buyer::branding_override)
                 .put(buyer::save_branding_override)
                 .delete(buyer::delete_branding_override),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/{scope}/{target}/logo",
+            axum::routing::put(buyer::upload_scoped_logo)
+                .delete(buyer::clear_scoped_logo),
+        )
+        .route(
+            "/realms/{realm_id}/buyer-api/branding/{scope}/{target}/favicon",
+            axum::routing::put(buyer::upload_scoped_favicon)
+                .delete(buyer::clear_scoped_favicon),
         )
         .route(
             "/realms/{realm_id}/buyer-api/email-provider",
@@ -1449,6 +1502,18 @@ async fn main() {
             post(console_admin::transfer_membership),
         )
         .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/membership",
+            axum::routing::delete(console_admin::remove_membership),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/memberships",
+            post(console_admin::add_membership),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/memberships/{target_org_id}",
+            axum::routing::delete(console_admin::remove_target_membership),
+        )
+        .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/lifecycle",
             post(console_admin::organization_lifecycle),
         )
@@ -1524,6 +1589,7 @@ async fn main() {
         .route_layer(middleware::from_fn(console::api_headers));
     let app = Router::new()
         .route("/health", get(health))
+        .route("/metrics", get(operations::metrics))
         .route("/v1/webhooks/paddle", post(paddle::webhook))
         .route("/v1/public/onboarding", post(onboarding::signup))
         .route("/v1/public/onboarding/resend", post(onboarding::resend))

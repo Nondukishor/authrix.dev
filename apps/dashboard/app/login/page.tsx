@@ -33,19 +33,25 @@ export default async function LoginPage({ searchParams }: Props) {
 
   const buyerLogin = !hasReturnTo;
   return (
-    <AuthShell
-      eyebrow={tx("ACCOUNT ACCESS")}
-      title={tx(buyerLogin ? "Sign in to your workspace" : "Sign in")}
-      description={tx(
-        config?.branding.welcome_message ??
-          (buyerLogin
-            ? "Use the verified work email and password you chose when creating your workspace. After sign-in, choose which workspace to open."
-            : "Use your account credentials or a passkey to continue to your organization."),
-      )}
-      brandName={config?.branding.brand_name ?? "Identity"}
-      primaryColor={config?.branding.primary_color ?? identityColors.primary}
-      brandLogo={config?.branding.logo_url ?? null}
-    >
+    <>
+      {config?.branding.custom_css ? (
+        <style dangerouslySetInnerHTML={{ __html: config.branding.custom_css }} />
+      ) : null}
+      <AuthShell
+        eyebrow={tx("ACCOUNT ACCESS")}
+        title={tx(buyerLogin ? "Sign in to your workspace" : "Sign in")}
+        description={tx(
+          config?.branding.welcome_message ??
+            (buyerLogin
+              ? "Use the verified work email and password you chose when creating your workspace. After sign-in, choose which workspace to open."
+              : "Use your account credentials or a passkey to continue to your organization."),
+        )}
+        brandName={config?.branding.brand_name ?? "Identity"}
+        primaryColor={config?.branding.primary_color ?? identityColors.primary}
+        brandLogo={config?.branding.logo_url ?? null}
+        faviconUrl={config?.branding.favicon_url ?? null}
+        backgroundColor={config?.branding.background_color ?? null}
+      >
       {buyerLogin ? (
         <>
           <BuyerLoginForm />
@@ -73,5 +79,6 @@ export default async function LoginPage({ searchParams }: Props) {
         </Alert>
       )}
     </AuthShell>
+    </>
   );
 }

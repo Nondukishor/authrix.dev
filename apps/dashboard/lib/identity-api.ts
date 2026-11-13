@@ -9,6 +9,9 @@ export type LoginConfig = {
     welcome_message: string;
     primary_color: string;
     logo_url: string | null;
+    favicon_url?: string | null;
+    background_color?: string | null;
+    custom_css?: string | null;
   };
   branding_scope: "realm" | "application" | "organization";
 };

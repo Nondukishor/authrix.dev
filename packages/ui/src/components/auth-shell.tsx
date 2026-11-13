@@ -13,6 +13,8 @@ export type AuthShellProps = {
   brandName?: string;
   primaryColor?: string;
   brandLogo?: string | null;
+  faviconUrl?: string | null;
+  backgroundColor?: string | null;
   children: ReactNode;
 };
 
@@ -25,6 +27,8 @@ export function AuthShell({
   brandName = "Identity",
   primaryColor = identityColors.primary,
   brandLogo = null,
+  faviconUrl = null,
+  backgroundColor = null,
   children,
 }: AuthShellProps) {
   return (
@@ -34,13 +38,14 @@ export function AuthShell({
         display: "grid",
         minHeight: "calc(100svh - 48px)",
         gridTemplateRows: "auto 1fr",
-        backgroundColor: identityColors.paper,
+        backgroundColor: backgroundColor || identityColors.paper,
         "@media (min-width:900px)": {
           gridTemplateColumns: "minmax(0,2fr) minmax(0,3fr)",
           gridTemplateRows: "repeat(1,minmax(0,1fr))",
         },
       }}
     >
+      {faviconUrl ? <link rel="icon" href={faviconUrl} /> : null}
       <Box
         component="aside"
         sx={{

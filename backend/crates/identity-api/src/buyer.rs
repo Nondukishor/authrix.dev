@@ -1940,13 +1940,19 @@ pub(crate) async fn update_security_policy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub(crate) struct LoginBranding {
-    brand_name: String,
-    welcome_message: String,
-    primary_color: String,
+    pub brand_name: String,
+    pub welcome_message: String,
+    pub primary_color: String,
     #[serde(skip_deserializing)]
-    logo_url: Option<String>,
+    pub logo_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_css: Option<String>,
 }
 
 impl Default for LoginBranding {
@@ -1957,6 +1963,9 @@ impl Default for LoginBranding {
                 "Use your account credentials or a passkey to continue to your organization.".into(),
             primary_color: "#174B70".into(),
             logo_url: None,
+            favicon_url: None,
+            background_color: None,
+            custom_css: None,
         }
     }
 }
@@ -2065,6 +2074,58 @@ fn validate_branding_png(bytes: &[u8]) -> Result<(i32, i32), ApiError> {
     Ok((width, height))
 }
 
+fn validate_branding_favicon(bytes: &[u8]) -> Result<(i32, i32, &'static str), ApiError> {
+    const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 45 || bytes.len() > 262_144 {
+        return Err(invalid("favicon must be between 45 B and 256 KiB"));
+    }
+    if bytes.starts_with(PNG_SIGNATURE) {
+        let (width, height) = validate_branding_png(bytes)?;
+        if width > 512 || height > 512 {
+            return Err(invalid("favicon dimensions must not exceed 512x512"));
+        }
+        return Ok((width, height, "image/png"));
+    }
+    if bytes.len() >= 22 && bytes[0..4] == [0, 0, 1, 0] {
+        let count = u16::from_le_bytes([bytes[4], bytes[5]]);
+        if count == 0 {
+            return Err(invalid("invalid ICO header"));
+        }
+        let width = if bytes[6] == 0 { 256 } else { bytes[6] as i32 };
+        let height = if bytes[7] == 0 { 256 } else { bytes[7] as i32 };
+        return Ok((width, height, "image/x-icon"));
+    }
+    Err(invalid("favicon must be a valid PNG or ICO file"))
+}
+
+async fn delete_asset_if_unused(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    asset_id: Uuid,
+) -> Result<(), ApiError> {
+    let is_used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM realm_login_branding WHERE logo_asset_id=$1 OR favicon_asset_id=$1
+           UNION ALL
+           SELECT 1 FROM application_login_branding WHERE logo_asset_id=$1 OR favicon_asset_id=$1
+           UNION ALL
+           SELECT 1 FROM organization_login_branding WHERE logo_asset_id=$1 OR favicon_asset_id=$1
+         )",
+    )
+    .bind(asset_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db_error)?;
+
+    if !is_used {
+        sqlx::query("DELETE FROM login_branding_assets WHERE id=$1")
+            .bind(asset_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn upload_realm_logo(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -2093,7 +2154,7 @@ pub(crate) async fn upload_realm_logo(
     .await
     .map_err(db_error)?
     .flatten();
-    sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height) VALUES($1,$2,$3,$4,$5,$6)")
+    sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,'image/png','logo')")
         .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height)
         .execute(&mut *tx).await.map_err(db_error)?;
     let result = sqlx::query(
@@ -2110,8 +2171,7 @@ pub(crate) async fn upload_realm_logo(
     audit_user(&mut tx, c.tenant, c.user, "realm.login_branding.logo_updated", realm,
         serde_json::json!({"content_type":"image/png","width":width,"height":height,"sha256":hex::encode(hash)})).await?;
     if let Some(previous) = previous {
-        sqlx::query("DELETE FROM login_branding_assets WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM realm_login_branding WHERE logo_asset_id=$1)")
-            .bind(previous).execute(&mut *tx).await.map_err(db_error)?;
+        delete_asset_if_unused(&mut tx, previous).await?;
     }
     tx.commit().await.map_err(db_error)?;
     Ok((
@@ -2157,11 +2217,387 @@ pub(crate) async fn clear_realm_logo(
         serde_json::json!({"asset_id":asset}),
     )
     .await?;
-    sqlx::query("DELETE FROM login_branding_assets WHERE id=$1")
-        .bind(asset)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    delete_asset_if_unused(&mut tx, asset).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn upload_realm_favicon(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+    Json(req): Json<BrandingLogoUpload>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    if req.data_base64.len() > 349_525 {
+        return Err(invalid("favicon data is too large"));
+    }
+    let content = STANDARD
+        .decode(req.data_base64)
+        .map_err(|_| invalid("favicon must be base64 data"))?;
+    let (width, height, content_type) = validate_branding_favicon(&content)?;
+    let id = Uuid::new_v4();
+    let hash = sha2::Sha256::digest(&content).to_vec();
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let previous = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT b.favicon_asset_id FROM realm_login_branding b JOIN realms r ON r.id=b.realm_id
+         WHERE b.realm_id=$1 AND r.tenant_id=$2 AND r.enabled",
+    )
+    .bind(realm)
+    .bind(c.tenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .flatten();
+    sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,$7,'favicon')")
+        .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height).bind(content_type)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    let result = sqlx::query(
+        "INSERT INTO realm_login_branding(realm_id,brand_name,welcome_message,primary_color,favicon_asset_id)
+         SELECT r.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$3
+         FROM realms r WHERE r.id=$1 AND r.tenant_id=$2 AND r.enabled
+         ON CONFLICT(realm_id) DO UPDATE SET favicon_asset_id=EXCLUDED.favicon_asset_id,updated_at=now()",
+    )
+    .bind(realm).bind(c.tenant).bind(id)
+    .execute(&mut *tx).await.map_err(db_error)?;
+    if result.rows_affected() != 1 {
+        return Err((StatusCode::NOT_FOUND, "realm not found".into()));
+    }
+    audit_user(&mut tx, c.tenant, c.user, "realm.login_branding.favicon_updated", realm,
+        serde_json::json!({"content_type":content_type,"width":width,"height":height,"sha256":hex::encode(hash)})).await?;
+    if let Some(previous) = previous {
+        delete_asset_if_unused(&mut tx, previous).await?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"favicon_url":format!("/browser/login-assets/{id}")})),
+    ))
+}
+
+pub(crate) async fn clear_realm_favicon(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row = sqlx::query_as::<_, (Option<Uuid>,)>(
+        "SELECT b.favicon_asset_id FROM realm_login_branding b JOIN realms r ON r.id=b.realm_id
+         WHERE b.realm_id=$1 AND r.tenant_id=$2 AND r.enabled",
+    )
+    .bind(realm)
+    .bind(c.tenant)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::NOT_FOUND, "realm branding not found".into()))?;
+    let asset = row
+        .0
+        .ok_or((StatusCode::NOT_FOUND, "favicon not configured".into()))?;
+    sqlx::query(
+        "UPDATE realm_login_branding SET favicon_asset_id=NULL,updated_at=now() WHERE realm_id=$1",
+    )
+    .bind(realm)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    audit_user(
+        &mut tx,
+        c.tenant,
+        c.user,
+        "realm.login_branding.favicon_cleared",
+        realm,
+        serde_json::json!({"asset_id":asset}),
+    )
+    .await?;
+    delete_asset_if_unused(&mut tx, asset).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn upload_scoped_logo(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, scope, target)): Path<(Uuid, String, Uuid)>,
+    Json(req): Json<BrandingLogoUpload>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    if req.data_base64.len() > 1_398_104 {
+        return Err(invalid("logo PNG data is too large"));
+    }
+    let content = STANDARD
+        .decode(req.data_base64)
+        .map_err(|_| invalid("logo must be base64 PNG data"))?;
+    let (width, height) = validate_branding_png(&content)?;
+    let id = Uuid::new_v4();
+    let hash = sha2::Sha256::digest(&content).to_vec();
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    let (previous, affected) = match scope.as_str() {
+        "application" => {
+            let prev = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.logo_asset_id FROM application_login_branding b
+                 JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+            )
+            .bind(target).bind(realm).bind(c.tenant)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+
+            sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,'image/png','logo')")
+                .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height)
+                .execute(&mut *tx).await.map_err(db_error)?;
+
+            let aff = sqlx::query(
+                "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,logo_asset_id)
+                 SELECT c.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
+                 FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL
+                 ON CONFLICT(application_id) DO UPDATE SET logo_asset_id=EXCLUDED.logo_asset_id,updated_at=now()",
+            )
+            .bind(target).bind(realm).bind(c.tenant).bind(id)
+            .execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+            (prev, aff)
+        }
+        "organization" => {
+            let prev = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.logo_asset_id FROM organization_login_branding b
+                 JOIN organizations o ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
+                 JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
+            )
+            .bind(target).bind(c.tenant).bind(realm)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+
+            sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,'image/png','logo')")
+                .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height)
+                .execute(&mut *tx).await.map_err(db_error)?;
+
+            let aff = sqlx::query(
+                "INSERT INTO organization_login_branding(tenant_id,organization_id,brand_name,welcome_message,primary_color,logo_asset_id)
+                 SELECT o.tenant_id,o.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
+                 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE o.id=$1 AND o.tenant_id=$2 AND r.id=$3 AND r.enabled
+                 ON CONFLICT(tenant_id,organization_id) DO UPDATE SET logo_asset_id=EXCLUDED.logo_asset_id,updated_at=now()",
+            )
+            .bind(target).bind(c.tenant).bind(realm).bind(id)
+            .execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+            (prev, aff)
+        }
+        _ => return Err(invalid("unknown branding scope")),
+    };
+
+    if affected != 1 {
+        return Err((StatusCode::NOT_FOUND, "branding target not found".into()));
+    }
+
+    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_logo_updated"), target,
+        serde_json::json!({"content_type":"image/png","width":width,"height":height,"sha256":hex::encode(hash)})).await?;
+
+    if let Some(prev) = previous {
+        delete_asset_if_unused(&mut tx, prev).await?;
+    }
+
+    tx.commit().await.map_err(db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"logo_url":format!("/browser/login-assets/{id}")})),
+    ))
+}
+
+pub(crate) async fn clear_scoped_logo(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, scope, target)): Path<(Uuid, String, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    let asset = match scope.as_str() {
+        "application" => {
+            let row = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.logo_asset_id FROM application_login_branding b
+                 JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+            )
+            .bind(target).bind(realm).bind(c.tenant)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
+            .ok_or((StatusCode::NOT_FOUND, "logo not configured".into()))?;
+
+            sqlx::query("UPDATE application_login_branding SET logo_asset_id=NULL,updated_at=now() WHERE application_id=$1")
+                .bind(target).execute(&mut *tx).await.map_err(db_error)?;
+            row
+        }
+        "organization" => {
+            let row = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.logo_asset_id FROM organization_login_branding b
+                 JOIN organizations o ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
+                 JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
+            )
+            .bind(target).bind(c.tenant).bind(realm)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
+            .ok_or((StatusCode::NOT_FOUND, "logo not configured".into()))?;
+
+            sqlx::query("UPDATE organization_login_branding SET logo_asset_id=NULL,updated_at=now() WHERE organization_id=$1 AND tenant_id=$2")
+                .bind(target).bind(c.tenant).execute(&mut *tx).await.map_err(db_error)?;
+            row
+        }
+        _ => return Err(invalid("unknown branding scope")),
+    };
+
+    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_logo_cleared"), target,
+        serde_json::json!({"asset_id":asset})).await?;
+
+    delete_asset_if_unused(&mut tx, asset).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn upload_scoped_favicon(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, scope, target)): Path<(Uuid, String, Uuid)>,
+    Json(req): Json<BrandingLogoUpload>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    if req.data_base64.len() > 349_525 {
+        return Err(invalid("favicon data is too large"));
+    }
+    let content = STANDARD
+        .decode(req.data_base64)
+        .map_err(|_| invalid("favicon must be base64 data"))?;
+    let (width, height, content_type) = validate_branding_favicon(&content)?;
+    let id = Uuid::new_v4();
+    let hash = sha2::Sha256::digest(&content).to_vec();
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    let (previous, affected) = match scope.as_str() {
+        "application" => {
+            let prev = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.favicon_asset_id FROM application_login_branding b
+                 JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+            )
+            .bind(target).bind(realm).bind(c.tenant)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+
+            sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,$7,'favicon')")
+                .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height).bind(content_type)
+                .execute(&mut *tx).await.map_err(db_error)?;
+
+            let aff = sqlx::query(
+                "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,favicon_asset_id)
+                 SELECT c.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
+                 FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL
+                 ON CONFLICT(application_id) DO UPDATE SET favicon_asset_id=EXCLUDED.favicon_asset_id,updated_at=now()",
+            )
+            .bind(target).bind(realm).bind(c.tenant).bind(id)
+            .execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+            (prev, aff)
+        }
+        "organization" => {
+            let prev = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.favicon_asset_id FROM organization_login_branding b
+                 JOIN organizations o ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
+                 JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
+            )
+            .bind(target).bind(c.tenant).bind(realm)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
+
+            sqlx::query("INSERT INTO login_branding_assets(id,realm_id,content,sha256,width,height,content_type,asset_type) VALUES($1,$2,$3,$4,$5,$6,$7,'favicon')")
+                .bind(id).bind(realm).bind(content).bind(&hash).bind(width).bind(height).bind(content_type)
+                .execute(&mut *tx).await.map_err(db_error)?;
+
+            let aff = sqlx::query(
+                "INSERT INTO organization_login_branding(tenant_id,organization_id,brand_name,welcome_message,primary_color,favicon_asset_id)
+                 SELECT o.tenant_id,o.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
+                 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE o.id=$1 AND o.tenant_id=$2 AND r.id=$3 AND r.enabled
+                 ON CONFLICT(tenant_id,organization_id) DO UPDATE SET favicon_asset_id=EXCLUDED.favicon_asset_id,updated_at=now()",
+            )
+            .bind(target).bind(c.tenant).bind(realm).bind(id)
+            .execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+            (prev, aff)
+        }
+        _ => return Err(invalid("unknown branding scope")),
+    };
+
+    if affected != 1 {
+        return Err((StatusCode::NOT_FOUND, "branding target not found".into()));
+    }
+
+    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_favicon_updated"), target,
+        serde_json::json!({"content_type":content_type,"width":width,"height":height,"sha256":hex::encode(hash)})).await?;
+
+    if let Some(prev) = previous {
+        delete_asset_if_unused(&mut tx, prev).await?;
+    }
+
+    tx.commit().await.map_err(db_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"favicon_url":format!("/browser/login-assets/{id}")})),
+    ))
+}
+
+pub(crate) async fn clear_scoped_favicon(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, scope, target)): Path<(Uuid, String, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    let asset = match scope.as_str() {
+        "application" => {
+            let row = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.favicon_asset_id FROM application_login_branding b
+                 JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+            )
+            .bind(target).bind(realm).bind(c.tenant)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
+            .ok_or((StatusCode::NOT_FOUND, "favicon not configured".into()))?;
+
+            sqlx::query("UPDATE application_login_branding SET favicon_asset_id=NULL,updated_at=now() WHERE application_id=$1")
+                .bind(target).execute(&mut *tx).await.map_err(db_error)?;
+            row
+        }
+        "organization" => {
+            let row = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT b.favicon_asset_id FROM organization_login_branding b
+                 JOIN organizations o ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
+                 JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+                 WHERE b.organization_id=$1 AND b.tenant_id=$2 AND r.id=$3 AND r.enabled",
+            )
+            .bind(target).bind(c.tenant).bind(realm)
+            .fetch_optional(&mut *tx).await.map_err(db_error)?
+            .ok_or((StatusCode::NOT_FOUND, "branding target not found".into()))?
+            .ok_or((StatusCode::NOT_FOUND, "favicon not configured".into()))?;
+
+            sqlx::query("UPDATE organization_login_branding SET favicon_asset_id=NULL,updated_at=now() WHERE organization_id=$1 AND tenant_id=$2")
+                .bind(target).bind(c.tenant).execute(&mut *tx).await.map_err(db_error)?;
+            row
+        }
+        _ => return Err(invalid("unknown branding scope")),
+    };
+
+    audit_user(&mut tx, c.tenant, c.user, &format!("realm.login_branding.{scope}_favicon_cleared"), target,
+        serde_json::json!({"asset_id":asset})).await?;
+
+    delete_asset_if_unused(&mut tx, asset).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2170,19 +2606,26 @@ pub(crate) async fn serve_realm_logo(
     State(s): State<Shared>,
     Path(asset): Path<Uuid>,
 ) -> Result<Response, ApiError> {
-    let row = sqlx::query_as::<_, (Vec<u8>,)>(
-        "SELECT a.content FROM login_branding_assets a JOIN realms r ON r.id=a.realm_id
-         JOIN realm_login_branding b ON b.realm_id=a.realm_id AND b.logo_asset_id=a.id
-         WHERE a.id=$1 AND r.enabled",
+    let row = sqlx::query_as::<_, (Vec<u8>, String)>(
+        "SELECT a.content, a.content_type FROM login_branding_assets a JOIN realms r ON r.id=a.realm_id
+         WHERE a.id=$1 AND r.enabled
+           AND (
+             EXISTS (SELECT 1 FROM realm_login_branding b WHERE b.realm_id=a.realm_id AND (b.logo_asset_id=a.id OR b.favicon_asset_id=a.id))
+             OR EXISTS (SELECT 1 FROM application_login_branding ab JOIN oauth_clients c ON c.id=ab.application_id WHERE c.realm_id=a.realm_id AND (ab.logo_asset_id=a.id OR ab.favicon_asset_id=a.id))
+             OR EXISTS (SELECT 1 FROM organization_login_branding ob JOIN organizations o ON o.id=ob.organization_id AND o.tenant_id=ob.tenant_id WHERE o.realm_id=a.realm_id AND (ob.logo_asset_id=a.id OR ob.favicon_asset_id=a.id))
+           )",
     )
     .bind(asset)
     .fetch_optional(&s.pool)
     .await
     .map_err(db_error)?
-    .ok_or((StatusCode::NOT_FOUND, "logo not found".into()))?;
+    .ok_or((StatusCode::NOT_FOUND, "asset not found".into()))?;
+
+    let content_type = if row.1.is_empty() { "image/png" } else { &row.1 };
+
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "image/png")
+        .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, row.0.len())
         .header(header::CACHE_CONTROL, "public, max-age=300")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
@@ -2191,7 +2634,7 @@ pub(crate) async fn serve_realm_logo(
             "default-src 'none'; sandbox",
         )
         .body(Body::from(row.0))
-        .map_err(|_| invalid("logo response unavailable"))
+        .map_err(|_| invalid("asset response unavailable"))
 }
 
 #[derive(Deserialize)]
@@ -2458,8 +2901,9 @@ pub(crate) async fn read_login_branding(
     tenant: Uuid,
     realm: Uuid,
 ) -> Result<LoginBranding, ApiError> {
-    let row = sqlx::query_as::<_, (String, String, String, Option<Uuid>)>(
-        "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id
+    let row = sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+        "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
+                b.favicon_asset_id, b.background_color, b.custom_css
          FROM realm_login_branding b JOIN realms r ON r.id=b.realm_id
          WHERE b.realm_id=$1 AND r.tenant_id=$2 AND r.enabled",
     )
@@ -2470,11 +2914,14 @@ pub(crate) async fn read_login_branding(
     .map_err(db_error)?;
     Ok(row
         .map(
-            |(brand_name, welcome_message, primary_color, logo_asset_id)| LoginBranding {
+            |(brand_name, welcome_message, primary_color, logo_asset_id, favicon_asset_id, background_color, custom_css)| LoginBranding {
                 brand_name,
                 welcome_message,
                 primary_color,
                 logo_url: logo_asset_id.map(|id| format!("/browser/login-assets/{id}")),
+                favicon_url: favicon_asset_id.map(|id| format!("/browser/login-assets/{id}")),
+                background_color,
+                custom_css,
             },
         )
         .unwrap_or_default())
@@ -2537,8 +2984,9 @@ async fn read_branding_override(
     target: Uuid,
 ) -> Result<Option<LoginBranding>, ApiError> {
     let row = match scope {
-        "application" => sqlx::query_as::<_, (String, String, String)>(
-            "SELECT b.brand_name,b.welcome_message,b.primary_color
+        "application" => sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+            "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
+                    b.favicon_asset_id, b.background_color, b.custom_css
              FROM application_login_branding b JOIN oauth_clients c ON c.id=b.application_id
              JOIN realms r ON r.id=c.realm_id
              WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3
@@ -2550,8 +2998,9 @@ async fn read_branding_override(
         .fetch_optional(&s.pool)
         .await
         .map_err(db_error)?,
-        "organization" => sqlx::query_as::<_, (String, String, String)>(
-            "SELECT b.brand_name,b.welcome_message,b.primary_color
+        "organization" => sqlx::query_as::<_, (String, String, String, Option<Uuid>, Option<Uuid>, Option<String>, Option<String>)>(
+            "SELECT b.brand_name, b.welcome_message, b.primary_color, b.logo_asset_id,
+                    b.favicon_asset_id, b.background_color, b.custom_css
              FROM organization_login_branding b JOIN organizations o
                ON o.id=b.organization_id AND o.tenant_id=b.tenant_id
              JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
@@ -2566,11 +3015,14 @@ async fn read_branding_override(
         _ => return Err(invalid("unknown branding scope")),
     };
     Ok(row.map(
-        |(brand_name, welcome_message, primary_color)| LoginBranding {
+        |(brand_name, welcome_message, primary_color, logo_asset_id, favicon_asset_id, background_color, custom_css)| LoginBranding {
             brand_name,
             welcome_message,
             primary_color,
-            logo_url: None,
+            logo_url: logo_asset_id.map(|id| format!("/browser/login-assets/{id}")),
+            favicon_url: favicon_asset_id.map(|id| format!("/browser/login-assets/{id}")),
+            background_color,
+            custom_css,
         },
     ))
 }
@@ -2603,6 +3055,38 @@ fn normalize_branding(mut branding: LoginBranding) -> Result<LoginBranding, ApiE
     {
         return Err(invalid("invalid login branding"));
     }
+    if let Some(bg) = &mut branding.background_color {
+        let trimmed = bg.trim().to_ascii_uppercase();
+        if trimmed.is_empty() {
+            branding.background_color = None;
+        } else if trimmed.len() != 7 || !trimmed.starts_with('#') || !trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid("invalid background color hex value"));
+        } else {
+            branding.background_color = Some(trimmed);
+        }
+    }
+    if let Some(css) = &mut branding.custom_css {
+        let trimmed = css.trim().to_owned();
+        if trimmed.is_empty() {
+            branding.custom_css = None;
+        } else {
+            if trimmed.len() > 8192 {
+                return Err(invalid("custom CSS exceeds 8192 characters"));
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.contains("<script")
+                || lower.contains("</style")
+                || lower.contains("javascript:")
+                || lower.contains("expression(")
+                || lower.contains("@import")
+                || lower.contains("behavior:")
+                || lower.contains("-moz-binding")
+            {
+                return Err(invalid("custom CSS contains disallowed content or directives"));
+            }
+            branding.custom_css = Some(trimmed);
+        }
+    }
     Ok(branding)
 }
 
@@ -2618,12 +3102,14 @@ pub(crate) async fn save_branding_override(
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let result = match scope.as_str() {
         "application" => sqlx::query(
-            "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color)
-             SELECT c.id,$4,$5,$6 FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+            "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,background_color,custom_css)
+             SELECT c.id,$4,$5,$6,$7,$8 FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
              WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
                AND c.buyer_deleted_at IS NULL
              ON CONFLICT (application_id) DO UPDATE SET brand_name=EXCLUDED.brand_name,
-               welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,updated_at=now()",
+               welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,
+               background_color=EXCLUDED.background_color,custom_css=EXCLUDED.custom_css,
+               updated_at=now()",
         )
         .bind(target)
         .bind(realm)
@@ -2631,15 +3117,19 @@ pub(crate) async fn save_branding_override(
         .bind(&branding.brand_name)
         .bind(&branding.welcome_message)
         .bind(&branding.primary_color)
+        .bind(&branding.background_color)
+        .bind(&branding.custom_css)
         .execute(&mut *tx)
         .await
         .map_err(db_error)?,
         "organization" => sqlx::query(
-            "INSERT INTO organization_login_branding(tenant_id,organization_id,brand_name,welcome_message,primary_color)
-             SELECT o.tenant_id,o.id,$4,$5,$6 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
+            "INSERT INTO organization_login_branding(tenant_id,organization_id,brand_name,welcome_message,primary_color,background_color,custom_css)
+             SELECT o.tenant_id,o.id,$4,$5,$6,$7,$8 FROM organizations o JOIN realms r ON r.tenant_id=o.tenant_id AND r.id=o.realm_id
              WHERE o.id=$1 AND o.tenant_id=$3 AND r.id=$2 AND r.enabled
              ON CONFLICT (tenant_id,organization_id) DO UPDATE SET brand_name=EXCLUDED.brand_name,
-               welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,updated_at=now()",
+               welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,
+               background_color=EXCLUDED.background_color,custom_css=EXCLUDED.custom_css,
+               updated_at=now()",
         )
         .bind(target)
         .bind(realm)
@@ -2647,6 +3137,8 @@ pub(crate) async fn save_branding_override(
         .bind(&branding.brand_name)
         .bind(&branding.welcome_message)
         .bind(&branding.primary_color)
+        .bind(&branding.background_color)
+        .bind(&branding.custom_css)
         .execute(&mut *tx)
         .await
         .map_err(db_error)?,
@@ -2666,6 +3158,8 @@ pub(crate) async fn save_branding_override(
             "brand_name": branding.brand_name,
             "welcome_message": branding.welcome_message,
             "primary_color": branding.primary_color,
+            "background_color": branding.background_color,
+            "has_custom_css": branding.custom_css.is_some(),
         }),
     )
     .await?;
@@ -2681,30 +3175,47 @@ pub(crate) async fn delete_branding_override(
 ) -> Result<StatusCode, ApiError> {
     let c = owner(&s, &headers, &method, realm, BRANDING_MANAGE).await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let result = match scope.as_str() {
-        "application" => sqlx::query(
-            "DELETE FROM application_login_branding b USING oauth_clients c,realms r
-             WHERE b.application_id=$1 AND c.id=b.application_id AND c.realm_id=$2
-               AND r.id=c.realm_id AND r.tenant_id=$3",
-        )
-        .bind(target)
-        .bind(realm)
-        .bind(c.tenant)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?,
-        "organization" => sqlx::query(
-            "DELETE FROM organization_login_branding WHERE organization_id=$1 AND tenant_id=$2",
-        )
-        .bind(target)
-        .bind(c.tenant)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?,
+    let (affected, logo_id, favicon_id) = match scope.as_str() {
+        "application" => {
+            let row = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
+                "DELETE FROM application_login_branding b USING oauth_clients c,realms r
+                 WHERE b.application_id=$1 AND c.id=b.application_id AND c.realm_id=$2
+                   AND r.id=c.realm_id AND r.tenant_id=$3
+                 RETURNING b.logo_asset_id, b.favicon_asset_id",
+            )
+            .bind(target)
+            .bind(realm)
+            .bind(c.tenant)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            match row {
+                Some((logo, fav)) => (1, logo, fav),
+                None => (0, None, None),
+            }
+        }
+        "organization" => {
+            let row = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
+                "DELETE FROM organization_login_branding WHERE organization_id=$1 AND tenant_id=$2
+                 RETURNING logo_asset_id, favicon_asset_id",
+            )
+            .bind(target)
+            .bind(c.tenant)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            match row {
+                Some((logo, fav)) => (1, logo, fav),
+                None => (0, None, None),
+            }
+        }
         _ => return Err(invalid("unknown branding scope")),
     };
-    if result.rows_affected() != 1 {
+    if affected != 1 {
         return Err((StatusCode::NOT_FOUND, "branding override not found".into()));
+    }
+    for asset in [logo_id, favicon_id].into_iter().flatten() {
+        delete_asset_if_unused(&mut tx, asset).await?;
     }
     audit_user(
         &mut tx,
@@ -2742,6 +3253,25 @@ pub(crate) async fn resolve_login_branding(
         }
     }
     let base = read_login_branding(s, tenant, realm).await?;
+
+    let mut app_branding = None;
+    if let Some(client_id_val) = client_id {
+        let target = sqlx::query_scalar::<_, Uuid>(
+            "SELECT c.id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+             WHERE c.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND c.enabled
+               AND c.buyer_deleted_at IS NULL AND c.client_id=$3",
+        )
+        .bind(realm)
+        .bind(tenant)
+        .bind(client_id_val)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or(invalid("application context unavailable"))?;
+        app_branding = read_branding_override(s, tenant, realm, "application", target).await?;
+    }
+
+    let mut org_branding = None;
     if let Some(value) = organization_id {
         let target =
             Uuid::parse_str(&value).map_err(|_| invalid("invalid organization context"))?;
@@ -2758,43 +3288,36 @@ pub(crate) async fn resolve_login_branding(
         if !exists {
             return Err(invalid("organization context unavailable"));
         }
-        if let Some(branding) =
-            read_branding_override(s, tenant, realm, "organization", target).await?
-        {
-            return Ok((
-                LoginBranding {
-                    logo_url: base.logo_url.clone(),
-                    ..branding
-                },
-                "organization".into(),
-            ));
-        }
+        org_branding = read_branding_override(s, tenant, realm, "organization", target).await?;
     }
-    if let Some(client_id) = client_id {
-        let target = sqlx::query_scalar::<_, Uuid>(
-            "SELECT c.id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
-             WHERE c.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND c.enabled
-               AND c.buyer_deleted_at IS NULL AND c.client_id=$3",
-        )
-        .bind(realm)
-        .bind(tenant)
-        .bind(client_id)
-        .fetch_optional(&s.pool)
-        .await
-        .map_err(db_error)?
-        .ok_or(invalid("application context unavailable"))?;
-        if let Some(branding) =
-            read_branding_override(s, tenant, realm, "application", target).await?
-        {
-            return Ok((
-                LoginBranding {
-                    logo_url: base.logo_url.clone(),
-                    ..branding
-                },
-                "application".into(),
-            ));
-        }
+
+    if let Some(org) = org_branding {
+        let app = app_branding.as_ref();
+        let effective = LoginBranding {
+            brand_name: org.brand_name,
+            welcome_message: org.welcome_message,
+            primary_color: org.primary_color,
+            background_color: org.background_color.or_else(|| app.and_then(|a| a.background_color.clone())).or(base.background_color),
+            custom_css: org.custom_css.or_else(|| app.and_then(|a| a.custom_css.clone())).or(base.custom_css),
+            logo_url: org.logo_url.or_else(|| app.and_then(|a| a.logo_url.clone())).or(base.logo_url),
+            favicon_url: org.favicon_url.or_else(|| app.and_then(|a| a.favicon_url.clone())).or(base.favicon_url),
+        };
+        return Ok((effective, "organization".into()));
     }
+
+    if let Some(app) = app_branding {
+        let effective = LoginBranding {
+            brand_name: app.brand_name,
+            welcome_message: app.welcome_message,
+            primary_color: app.primary_color,
+            background_color: app.background_color.or(base.background_color),
+            custom_css: app.custom_css.or(base.custom_css),
+            logo_url: app.logo_url.or(base.logo_url),
+            favicon_url: app.favicon_url.or(base.favicon_url),
+        };
+        return Ok((effective, "application".into()));
+    }
+
     Ok((base, "realm".into()))
 }
 
@@ -3346,10 +3869,11 @@ pub(crate) async fn update_login_branding(
     let branding = normalize_branding(branding)?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     let result = sqlx::query(
-        "INSERT INTO realm_login_branding(realm_id,brand_name,welcome_message,primary_color)
-         SELECT r.id,$3,$4,$5 FROM realms r WHERE r.id=$1 AND r.tenant_id=$2 AND r.enabled
+        "INSERT INTO realm_login_branding(realm_id,brand_name,welcome_message,primary_color,background_color,custom_css)
+         SELECT r.id,$3,$4,$5,$6,$7 FROM realms r WHERE r.id=$1 AND r.tenant_id=$2 AND r.enabled
          ON CONFLICT (realm_id) DO UPDATE SET brand_name=EXCLUDED.brand_name,
            welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,
+           background_color=EXCLUDED.background_color,custom_css=EXCLUDED.custom_css,
            updated_at=now()",
     )
     .bind(realm)
@@ -3357,6 +3881,8 @@ pub(crate) async fn update_login_branding(
     .bind(&branding.brand_name)
     .bind(&branding.welcome_message)
     .bind(&branding.primary_color)
+    .bind(&branding.background_color)
+    .bind(&branding.custom_css)
     .execute(&mut *tx)
     .await
     .map_err(db_error)?;
@@ -3373,6 +3899,8 @@ pub(crate) async fn update_login_branding(
             "brand_name": branding.brand_name,
             "welcome_message": branding.welcome_message,
             "primary_color": branding.primary_color,
+            "background_color": branding.background_color,
+            "has_custom_css": branding.custom_css.is_some(),
         }),
     )
     .await?;

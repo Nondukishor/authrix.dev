@@ -1,0 +1,79 @@
+{
+  "task": "SAAS-01",
+  "feature": "Universal Login Branding, Favicons, Multi-Asset Precedence Cascade, and Custom CSS",
+  "date": "2026-11-13",
+  "status": "complete",
+  "implementation": {
+    "database": {
+      "migration": "0078_branding_assets_and_overrides.sql",
+      "changes": [
+        "Added content_type (image/png, image/x-icon) and asset_type (logo, favicon) to login_branding_assets",
+        "Added favicon_asset_id, background_color, and custom_css to realm_login_branding",
+        "Added logo_asset_id, favicon_asset_id, background_color, and custom_css to application_login_branding and organization_login_branding",
+        "Added foreign keys and check constraints on hex color formats and custom_css <= 8192 bytes"
+      ]
+    },
+    "backend": {
+      "file": "backend/crates/identity-api/src/buyer.rs",
+      "features": [
+        "LoginBranding struct extended with favicon_url, background_color, and custom_css",
+        "validate_branding_favicon supporting PNG and ICO up to 512x512 and 256 KiB",
+        "Safe orphan asset cleanup via delete_asset_if_unused helper",
+        "Realm favicon upload/delete endpoints (/buyer-api/branding/favicon)",
+        "Application-scoped logo and favicon endpoints (/buyer-api/branding/application/{target}/[logo|favicon])",
+        "Organization-scoped logo and favicon endpoints (/buyer-api/branding/organization/{target}/[logo|favicon])",
+        "Public asset serving (/browser/login-assets/{asset_id}) with dynamic Content-Type, X-Content-Type-Options: nosniff, and CSP sandbox",
+        "normalize_branding sanitizing custom_css against script, import, javascript, expression, and vendor-binding injection",
+        "resolve_login_branding enforcing 3-tier cascade: Organization > Application > Realm default with partial inheritance"
+      ]
+    },
+    "frontend": {
+      "components": [
+        "apps/dashboard/app/components/branding-management.tsx (modular full-featured branding dashboard)",
+        "apps/dashboard/lib/identity-api.ts (LoginConfig typing updated)",
+        "packages/ui/src/components/auth-shell.tsx (faviconUrl and backgroundColor support)",
+        "apps/dashboard/app/login/page.tsx (Universal Login page applying favicon, background color, and sanitized custom CSS)"
+      ]
+    }
+  },
+  "verification": {
+    "commands": [
+      {
+        "command": "docker compose build identity-saas",
+        "result": "passed"
+      },
+      {
+        "command": "docker compose up -d --no-deps identity-saas",
+        "result": "passed"
+      },
+      {
+        "command": "npm run --prefix apps/dashboard build",
+        "result": "passed",
+        "summary": "Next.js 16.4.5 Turbopack production build succeeded in 626ms with zero TypeScript or route errors"
+      },
+      {
+        "command": "python3 scripts/branding_regression.py",
+        "result": "passed",
+        "summary": "All 8/8 regression suites passed: isolated fixtures, auth boundaries, realm CRUD & CSS injection defense, logo/favicon upload & orphan deletion, application overrides & scoped assets, organization overrides & 3-tier cascade, asset removal & reset defaults, and complete audit trail attribution"
+      },
+      {
+        "command": "ADMIN_API_TOKEN=... OIDC_ISSUER_BASE=https://identity.example.com python3 scripts/integration_smoke.py",
+        "result": "passed"
+      }
+    ]
+  },
+  "audit_events_verified": [
+    "realm.login_branding.updated",
+    "realm.login_branding.logo_updated",
+    "realm.login_branding.logo_cleared",
+    "realm.login_branding.favicon_updated",
+    "realm.login_branding.favicon_cleared",
+    "realm.login_branding.application_updated",
+    "realm.login_branding.application_cleared",
+    "realm.login_branding.application_logo_updated",
+    "realm.login_branding.application_favicon_updated",
+    "realm.login_branding.organization_updated",
+    "realm.login_branding.organization_cleared",
+    "realm.login_branding.organization_logo_updated"
+  ]
+}
