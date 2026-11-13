@@ -262,7 +262,8 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Suggested command: `cargo test --workspace email`
   - Done when: Editable verify/reset/welcome/invite/MFA templates with an escaped variable set (no arbitrary template code); per-tenant SMTP/API provider with encrypted credentials and a TLS requirement; preview/test send; audited; injection and tenant-isolation negative tests.
 
-- [ ] **GAP-USER-META [P1]** User metadata and app metadata custom profile attributes
+- [x] **GAP-USER-META [P1]** User metadata and app metadata custom profile attributes
+  - Status 2026-11-13: done. Migration 0077, `user_metadata.rs`, `metadata-editor.tsx`, `docs/USER-METADATA.md`; `scripts/user_metadata_regression.py` and cargo unit tests pass (`evidence/GAP-USER-META/user-metadata.json`).
   - Depends: CLIENTS-01, AUTHZ-01
   - Suggested command: `cargo test --workspace users`
   - Done when: user_metadata (user-editable) and app_metadata (admin-only) JSON with size/depth limits; exposed to protocol mappers and hooks; app_metadata is not writable from account console/self-service; SCIM mapping documented; privilege-escalation negative tests.

@@ -44,7 +44,7 @@ The event is the same one blocking webhooks receive. It never contains passwords
 
 Answer: `{"allow": true, "claims": {...}}`, `{"allow": true}`, or `{"allow": false, "reason": "…"}`. Anything else denies. The rules of `hooks::decision` apply: no unknown keys, at most 32 claims and 4096 bytes, and no reserved protocol claims (`iss`, `sub`, `aud`, `exp`, `nonce`, `acr`, `amr`, `sid`, `cnf`, `scope`, `client_id`, …).
 
-Fixed limits: source 128 KiB, module 256 KiB, input 16 KiB, answer 8 KiB, memory 16 MiB, 20 000 000 fuel units, one instance, one table of at most 10 000 elements. The action's own wall-clock timeout is 100–10 000 ms (default 2000).
+Fixed limits: source 128 KiB, module 256 KiB, input 64 KiB (room for two 16 KiB metadata objects in `event.user`), answer 8 KiB, memory 16 MiB, 20 000 000 fuel units, one instance, one table of at most 10 000 elements. The action's own wall-clock timeout is 100–10 000 ms (default 2000).
 
 A minimal action that always allows and adds `tier`:
 

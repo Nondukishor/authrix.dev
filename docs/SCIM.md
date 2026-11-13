@@ -39,4 +39,4 @@ The suite uses a disposable database and the synthetic address `ada@example.test
 
 ## Limits
 
-There is no Groups resource, no more than one email, and no password set or change. SCIM cannot mark an address verified. Bulk work is not a single transaction. The credential is the operator bearer, not a per-realm SCIM client. This is not an RFC 7643/7644 certification or a Keycloak parity claim.
+There is no Groups resource, no more than one email, and no password set or change. Custom profile attributes (`user_metadata`, `app_metadata`) are not mapped to SCIM: incoming attributes or extension schemas targeting them are refused, and tombstone deprovisioning clears them to empty objects. SCIM cannot mark an address verified. Bulk work is not a single transaction. The credential is the operator bearer, not a per-realm SCIM client. This is not an RFC 7643/7644 certification or a Keycloak parity claim.

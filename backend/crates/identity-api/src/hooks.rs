@@ -551,7 +551,7 @@ pub(crate) async fn user_summary(
     user: Uuid,
 ) -> Result<Value, ApiError> {
     let row =
-        sqlx::query("SELECT username,email,email_verified FROM users WHERE tenant_id=$1 AND id=$2")
+        sqlx::query("SELECT username,email,email_verified,user_metadata,app_metadata FROM users WHERE tenant_id=$1 AND id=$2")
             .bind(tenant)
             .bind(user)
             .fetch_one(pool)
@@ -562,6 +562,9 @@ pub(crate) async fn user_summary(
         "username": row.try_get::<String, _>("username").map_err(db_error)?,
         "email": row.try_get::<Option<String>, _>("email").map_err(db_error)?,
         "email_verified": row.try_get::<bool, _>("email_verified").map_err(db_error)?,
+        // GAP-USER-META: bounded JSON objects (16 KiB each); see `user_metadata`.
+        "user_metadata": row.try_get::<Value, _>("user_metadata").map_err(db_error)?,
+        "app_metadata": row.try_get::<Value, _>("app_metadata").map_err(db_error)?,
     }))
 }
 

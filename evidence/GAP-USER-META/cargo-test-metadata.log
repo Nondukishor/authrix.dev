@@ -1,0 +1,19 @@
+   Compiling libgssapi-sys v0.3.4
+   Compiling libgssapi v0.9.1
+   Compiling identity-api v0.2.0 (/Users/nipu/Desktop/identity/backend/crates/identity-api)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.32s
+     Running unittests src/main.rs (backend/target/debug/deps/identity_api-9c8284e9257d425f)
+
+running 9 tests
+test client_scopes::tests::metadata_claims_skip_absent_and_empty_values ... ok
+test user_metadata::tests::rejects_unsafe_keys ... ok
+test user_metadata::tests::accepts_bounded_objects ... ok
+test user_metadata::tests::admin_update_refuses_unknown_members ... ok
+test user_metadata::tests::self_service_cannot_carry_app_metadata ... ok
+test scim::tests::metadata_is_not_provisioned_through_scim ... ok
+test federation_admin::tests::rejects_secret_in_provider_metadata ... ok
+test buyer::tests::metadata_documents_prefill_types ... ok
+test user_metadata::tests::rejects_non_objects_and_limits ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out; finished in 0.00s
+

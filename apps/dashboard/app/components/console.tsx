@@ -2,6 +2,7 @@
 import { sessionFetch } from "@/lib/session-fetch";
 import { EmailCodes } from "./email-codes";
 import { RecoveryCodes } from "./recovery-codes";
+import { MetadataEditor } from "./metadata-editor";
 
 import { landingUrl } from "@identity/ui/utils/urls";
 import { useText } from "@identity/i18n/text";
@@ -32,6 +33,7 @@ type Account = {
   email_mfa: boolean;
   passkeys: Passkey[];
   linked_accounts: LinkedAccount[];
+  user_metadata?: Record<string, unknown>;
 };
 type Session = { id: string; created_at: string; expires_at: string; current: boolean };
 type ScopePermission = { permission: string; subtree: boolean };
@@ -60,6 +62,8 @@ type UserDetail = {
   memberships: Membership[];
   linked_providers: string[];
   assignments: Assignment[];
+  user_metadata?: Record<string, unknown>;
+  app_metadata?: Record<string, unknown>;
 };
 type Role = { id: string; name: string };
 
@@ -402,6 +406,7 @@ function AccountConsole({
         <Box component="ul" sx={{"display":"grid","gridTemplateColumns":"repeat(2, minmax(0, 1fr))","gap":0.5,"@media (min-width:600px)":{"gridTemplateColumns":"repeat(3, minmax(0, 1fr))"},"@media (min-width:1200px)":{"gridTemplateColumns":"repeat(1, minmax(0, 1fr))"}}}>
           {[
             ["profile", "Profile"],
+            ["preferences", "Preferences"],
             ["password", "Password"],
             ["two-factor", "Two-factor"],
             ["passkeys", "Passkeys"],
@@ -436,6 +441,27 @@ function AccountConsole({
               <PrimaryButton>{tx("Save profile")}</PrimaryButton>
             </Box>
           </Box>
+        </Section>
+
+        <Section id="preferences" title={tx("Preferences")}>
+          <MetadataEditor
+            id="account-metadata"
+            fields={[
+              {
+                name: "user_metadata",
+                label: "Your metadata (JSON object)",
+                help: "Applications may read these values. At most 16 KiB, 4 levels deep.",
+                value: account.user_metadata ?? {},
+              },
+            ]}
+            onSave={async (body) => {
+              await run(
+                () => api(realm, "/account-api/metadata", "PUT", body),
+                "Metadata saved.",
+                true,
+              );
+            }}
+          />
         </Section>
 
         <Section id="password" title={tx("Password")}>
@@ -1243,6 +1269,35 @@ function UserDetailPanel({
           </Box>
         ) : null}
       </Box>
+
+      {permissions.has("admin:users:manage") ? (
+        <Box component="div" sx={{"mt":3,"borderTopWidth":"1px","borderStyle":"solid","borderColor":identityColors.border,"pt":2.5}}>
+          <Box component="h4" sx={{"fontSize":"1rem","fontWeight":600,"color":identityColors.ink,"mb":1.5}}>{tx("Metadata")}</Box>
+          <MetadataEditor
+            id="admin-user-metadata"
+            fields={[
+              {
+                name: "user_metadata",
+                label: "User metadata (editable by user)",
+                help: "Custom attributes visible and editable by the user.",
+                value: detail.user_metadata ?? {},
+              },
+              {
+                name: "app_metadata",
+                label: "App metadata (administrators only)",
+                help: "Custom attributes restricted to administrators and relying parties.",
+                value: detail.app_metadata ?? {},
+              },
+            ]}
+            onSave={async (body) => {
+              await runAction(
+                () => api(realm, `/admin-api/orgs/${organizationId}/users/${detail.id}/metadata`, "PUT", body),
+                "User metadata updated.",
+              );
+            }}
+          />
+        </Box>
+      ) : null}
     </Box>
   );
 }

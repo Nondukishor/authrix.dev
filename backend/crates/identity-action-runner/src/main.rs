@@ -34,7 +34,8 @@ use std::io::{Read, Write};
 use wasmtime::{Config, Engine, Instance, Module, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
 pub const MAX_MODULE_BYTES: usize = 256 * 1024;
-pub const MAX_INPUT_BYTES: usize = 16 * 1024;
+/// Room for an event carrying two 16 KiB metadata objects (GAP-USER-META) plus its envelope.
+pub const MAX_INPUT_BYTES: usize = 64 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 8 * 1024;
 pub const MEMORY_BYTES: usize = 16 * 1024 * 1024;
 pub const FUEL: u64 = 20_000_000;

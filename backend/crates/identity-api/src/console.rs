@@ -195,6 +195,8 @@ pub(crate) struct Account {
     email_mfa: bool,
     passkeys: Vec<Passkey>,
     linked_accounts: Vec<LinkedAccount>,
+    /// Self-editable attributes. `app_metadata` is administrator-only and never shown here.
+    user_metadata: serde_json::Value,
 }
 pub(crate) async fn account(
     State(s): State<Shared>,
@@ -238,6 +240,9 @@ pub(crate) async fn account(
         email_mfa: email_mfa::enabled(&s, c.tenant, c.user).await?,
         passkeys,
         linked_accounts,
+        user_metadata: crate::user_metadata::read(&s.pool, c.tenant, c.user)
+            .await?
+            .user_metadata,
     }))
 }
 
@@ -246,6 +251,12 @@ pub(crate) struct ProfileUpdate {
     email: Option<String>,
     first_name: Option<String>,
     last_name: Option<String>,
+    /// Optional replacement of the user's own `user_metadata`.
+    #[serde(default)]
+    user_metadata: Option<serde_json::Value>,
+    /// Other members are ignored as before, except `app_metadata`, which is refused.
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 /// A changed address is unverified until the emailed link is opened; if the realm requires
 /// verification the next console request is sent through VERIFY_EMAIL.
@@ -257,6 +268,10 @@ pub(crate) async fn update_profile(
     Json(p): Json<ProfileUpdate>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
+    crate::user_metadata::refuse_app_metadata(&p.extra)?;
+    if let Some(metadata) = &p.user_metadata {
+        crate::user_metadata::validate(metadata).map_err(invalid)?;
+    }
     let email = p.email.as_deref().map(str::trim).filter(|v| !v.is_empty());
     if email.is_some_and(|e| !flows::valid_email(e)) {
         return Err(invalid("invalid email address"));
@@ -264,6 +279,9 @@ pub(crate) async fn update_profile(
     let first = flows::clean_name(p.first_name.as_deref())?;
     let last = flows::clean_name(p.last_name.as_deref())?;
     flows::store_profile(&s.pool, c.tenant, c.user, email, first, last).await?;
+    if let Some(metadata) = &p.user_metadata {
+        crate::user_metadata::store_own(&s, &c, metadata).await?;
+    }
     audit_by(
         &s.pool,
         &c,

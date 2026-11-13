@@ -179,7 +179,7 @@ pub(crate) async fn claims(
 ) -> Result<Map<String, Value>, ApiError> {
     let granted: Vec<&str> = scope.split_ascii_whitespace().collect();
     let user_row = sqlx::query(
-        "SELECT username,email,email_verified,first_name,last_name FROM users WHERE tenant_id=$1 AND id=$2 AND enabled",
+        "SELECT username,email,email_verified,first_name,last_name,user_metadata,app_metadata FROM users WHERE tenant_id=$1 AND id=$2 AND enabled",
     )
     .bind(tenant)
     .bind(user)
@@ -212,6 +212,8 @@ pub(crate) async fn claims(
     let verified: bool = user_row.try_get("email_verified").map_err(db_error)?;
     let given: Option<String> = user_row.try_get("first_name").map_err(db_error)?;
     let family: Option<String> = user_row.try_get("last_name").map_err(db_error)?;
+    let user_metadata: Value = user_row.try_get("user_metadata").map_err(db_error)?;
+    let app_metadata: Value = user_row.try_get("app_metadata").map_err(db_error)?;
     let mut out = Map::new();
     for row in mappers {
         let name: String = row.try_get("name").map_err(db_error)?;
@@ -241,6 +243,8 @@ pub(crate) async fn claims(
                 _ => None,
             },
             "realm_roles" if !roles.is_empty() => Some(json!(roles)),
+            "user_metadata" => metadata_claim(&user_metadata, config["property"].as_str()),
+            "app_metadata" => metadata_claim(&app_metadata, config["property"].as_str()),
             _ => None,
         };
         if let Some(value) = value
@@ -250,6 +254,20 @@ pub(crate) async fn claims(
         }
     }
     Ok(out)
+}
+
+/// One top-level attribute, or the whole object when no property is configured. Absent, null
+/// and empty values add no claim.
+fn metadata_claim(metadata: &Value, property: Option<&str>) -> Option<Value> {
+    let value = match property {
+        Some(key) => metadata.get(key)?.clone(),
+        None => metadata.clone(),
+    };
+    match &value {
+        Value::Null => None,
+        Value::Object(map) if map.is_empty() => None,
+        _ => Some(value),
+    }
 }
 
 pub(crate) async fn discovery_lists(
@@ -381,6 +399,21 @@ pub(crate) fn canonical_mapper(kind: &str, config: &Value) -> Result<Value, &'st
             Ok(
                 json!({"claim": fields.claim, "property": fields.property, "id_token": fields.id_token, "userinfo": fields.userinfo}),
             )
+        }
+        "user_metadata" | "app_metadata" => {
+            // `property` names one top-level metadata key; without it the whole object is mapped.
+            if fields
+                .property
+                .as_deref()
+                .is_some_and(|key| !crate::user_metadata::key_ok(key))
+            {
+                return Err("invalid mapper");
+            }
+            let mut out = json!({"claim": fields.claim, "id_token": fields.id_token, "userinfo": fields.userinfo});
+            if let Some(property) = fields.property {
+                out["property"] = json!(property);
+            }
+            Ok(out)
         }
         "realm_roles" => {
             if fields.property.is_some() {
@@ -569,6 +602,17 @@ mod tests {
     }
 
     #[test]
+    fn metadata_claims_skip_absent_and_empty_values() {
+        let md = json!({"plan":"pro","empty":{},"none":null});
+        assert_eq!(metadata_claim(&md, Some("plan")), Some(json!("pro")));
+        assert_eq!(metadata_claim(&md, Some("missing")), None);
+        assert_eq!(metadata_claim(&md, Some("empty")), None);
+        assert_eq!(metadata_claim(&md, Some("none")), None);
+        assert_eq!(metadata_claim(&md, None), Some(md.clone()));
+        assert_eq!(metadata_claim(&json!({}), None), None);
+    }
+
+    #[test]
     fn mapper_config_cannot_replace_protocol_claims() {
         let ok = json!({"claim":"email","property":"email","id_token":true,"userinfo":true});
         assert!(canonical_mapper("user_property", &ok).is_ok());
@@ -580,6 +624,17 @@ mod tests {
         let roles = json!({"claim":"roles","id_token":true,"userinfo":true});
         assert!(canonical_mapper("realm_roles", &roles).is_ok());
         assert!(canonical_mapper("script", &roles).is_err());
+        let plan = json!({"claim":"plan","property":"plan","id_token":true,"userinfo":true});
+        assert!(canonical_mapper("app_metadata", &plan).is_ok());
+        assert!(
+            canonical_mapper("user_metadata", &roles).is_ok(),
+            "whole object"
+        );
+        let bad_key =
+            json!({"claim":"plan","property":"__proto__","id_token":true,"userinfo":false});
+        assert!(canonical_mapper("app_metadata", &bad_key).is_err());
+        let reserved = json!({"claim":"sub","property":"plan","id_token":true,"userinfo":false});
+        assert!(canonical_mapper("user_metadata", &reserved).is_err());
         assert!(canonical_mapper("openid-policy", &json!({})).is_err());
     }
 }

@@ -48,6 +48,7 @@ mod session_refresh;
 mod sessions;
 mod social;
 mod streams;
+mod user_metadata;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
@@ -1082,6 +1083,10 @@ async fn main() {
             axum::routing::put(flows::put_profile),
         )
         .route(
+            "/v1/tenants/{tenant_id}/users/{user_id}/metadata",
+            get(user_metadata::operator_get).put(user_metadata::operator_put),
+        )
+        .route(
             "/v1/realms/{realm_id}/authentication-policy",
             get(flows::get_policy).put(flows::put_policy),
         )
@@ -1171,6 +1176,10 @@ async fn main() {
         .route(
             "/realms/{realm_id}/account-api/profile",
             axum::routing::put(console::update_profile),
+        )
+        .route(
+            "/realms/{realm_id}/account-api/metadata",
+            axum::routing::put(user_metadata::account_put),
         )
         .route(
             "/realms/{realm_id}/account-api/password",
@@ -1457,7 +1466,32 @@ async fn main() {
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}",
-            get(console_admin::user),
+            get(console_admin::user).delete(console_admin::delete_user),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/permissions",
+            get(console_admin::permissions_catalog),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/roles",
+            get(console_admin::all_roles).post(console_admin::create_role),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/roles/{role_id}",
+            get(console_admin::role_detail).delete(console_admin::delete_role),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/roles/{role_id}/permissions",
+            axum::routing::put(console_admin::update_role_permissions)
+                .post(console_admin::add_role_permission),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/roles/{role_id}/permissions/{permission}",
+            axum::routing::delete(console_admin::remove_role_permission),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/metadata",
+            axum::routing::put(console_admin::set_metadata),
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/enabled",

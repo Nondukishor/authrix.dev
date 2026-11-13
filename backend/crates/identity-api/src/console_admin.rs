@@ -507,6 +507,8 @@ pub(crate) struct UserDetail {
     memberships: Vec<Membership>,
     assignments: Vec<Assignment>,
     linked_providers: Vec<String>,
+    user_metadata: serde_json::Value,
+    app_metadata: serde_json::Value,
 }
 pub(crate) async fn user(
     State(s): State<Shared>,
@@ -519,7 +521,7 @@ pub(crate) async fn user(
     if !placement(&s, &c, org, subtree, target).await?.0 {
         return Err((StatusCode::NOT_FOUND, "user not found".into()));
     }
-    let u = sqlx::query("SELECT u.username,u.email,u.email_verified,u.first_name,u.last_name,u.enabled,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp,(SELECT count(*) FROM user_sessions ss WHERE ss.tenant_id=u.tenant_id AND ss.user_id=u.id AND ss.expires_at>now()) AS sessions,ARRAY(SELECT a.action::text FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.completed_at IS NULL ORDER BY a.action) AS actions,ARRAY(SELECT p.alias::text FROM external_identity_links l JOIN external_identity_providers p ON p.id=l.provider_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND l.realm_id=$3 ORDER BY p.alias) AS linked FROM users u WHERE u.tenant_id=$1 AND u.id=$2")
+    let u = sqlx::query("SELECT u.username,u.email,u.email_verified,u.first_name,u.last_name,u.enabled,EXISTS(SELECT 1 FROM user_totp t WHERE t.tenant_id=u.tenant_id AND t.user_id=u.id AND t.enabled) AS totp,(SELECT count(*) FROM user_sessions ss WHERE ss.tenant_id=u.tenant_id AND ss.user_id=u.id AND ss.expires_at>now()) AS sessions,ARRAY(SELECT a.action::text FROM user_required_actions a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.completed_at IS NULL ORDER BY a.action) AS actions,ARRAY(SELECT p.alias::text FROM external_identity_links l JOIN external_identity_providers p ON p.id=l.provider_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND l.realm_id=$3 ORDER BY p.alias) AS linked,u.user_metadata,u.app_metadata FROM users u WHERE u.tenant_id=$1 AND u.id=$2")
         .bind(c.tenant).bind(target).bind(c.realm).fetch_one(&s.pool).await.map_err(db_error)?;
     let memberships = sqlx::query("SELECT o.id,o.name FROM memberships m JOIN organization_reach($1,$2,$3) r ON r.id=m.organization_id JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active ORDER BY r.depth,o.name")
         .bind(c.tenant).bind(org).bind(subtree).bind(target)
@@ -554,7 +556,24 @@ pub(crate) async fn user(
         memberships,
         assignments,
         linked_providers: u.try_get("linked").map_err(db_error)?,
+        user_metadata: u.try_get("user_metadata").map_err(db_error)?,
+        app_metadata: u.try_get("app_metadata").map_err(db_error)?,
     }))
+}
+
+pub(crate) async fn set_metadata(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<crate::user_metadata::AdminUpdate>,
+) -> Result<Json<crate::user_metadata::Metadata>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    crate::user_metadata::admin_store(&s, &c, target, &req).await?;
+    crate::user_metadata::read(&s.pool, c.tenant, target)
+        .await
+        .map(Json)
 }
 
 async fn end_all_sessions(
@@ -993,4 +1012,816 @@ pub(crate) async fn transfer_membership(
         serde_json::json!({"from_organization_id": source, "to_organization_id": req.destination_organization_id})).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_user(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, user_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    if user_id == c.user {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot delete your own account".into(),
+        ));
+    }
+    manageable(&s, &c, org, user_id, USERS_MANAGE).await?;
+
+    let is_owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM role_assignments ra JOIN roles r ON r.tenant_id=ra.tenant_id AND r.id=ra.role_id WHERE ra.tenant_id=$1 AND ra.user_id=$2 AND r.name='Workspace owner')",
+    )
+    .bind(c.tenant)
+    .bind(user_id)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    if is_owner {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot delete workspace owner".into(),
+        ));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    for statement in [
+        "DELETE FROM role_assignments WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM group_members WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM memberships WHERE tenant_id=$1 AND user_id=$2",
+        "DELETE FROM users WHERE tenant_id=$1 AND id=$2",
+    ] {
+        sqlx::query(statement)
+            .bind(c.tenant)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "user.deleted",
+        user_id,
+        serde_json::json!({ "organization_id": org }),
+    )
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+pub(crate) struct PermissionCatalogItem {
+    pub permission: String,
+    pub category: String,
+    pub description: String,
+}
+
+pub(crate) async fn permissions_catalog(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+) -> Result<Json<Vec<PermissionCatalogItem>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let standard = [
+        (
+            "admin:users:read",
+            "Users",
+            "Read users and their organization memberships",
+        ),
+        (
+            "admin:users:manage",
+            "Users",
+            "Create, edit, enable/disable and manage users",
+        ),
+        (
+            "admin:roles:assign",
+            "Roles",
+            "Assign and delegate roles to users in organization reach",
+        ),
+        (
+            "admin:sessions:manage",
+            "Sessions",
+            "Inspect and terminate active sign-in sessions",
+        ),
+        (
+            "admin:organizations:manage",
+            "Organizations",
+            "Create, rename, move and manage organizations",
+        ),
+        (
+            "admin:realms:manage",
+            "Realms",
+            "Manage environment realm settings and life cycle",
+        ),
+        (
+            "admin:authentication:manage",
+            "Authentication",
+            "Configure authentication flows, policies and MFA",
+        ),
+        (
+            "admin:applications:manage",
+            "Applications",
+            "Register and manage applications and client credentials",
+        ),
+        (
+            "admin:environments:promote",
+            "Environments",
+            "Promote configurations across workspace environments",
+        ),
+        (
+            "admin:audit:read",
+            "Audit",
+            "View security events and administrative audit logs",
+        ),
+        (
+            "admin:branding:manage",
+            "Branding",
+            "Configure custom login branding and visual appearance",
+        ),
+        (
+            "admin:subscription:read",
+            "Subscription",
+            "View billing, subscription tiers and usage metrics",
+        ),
+        (
+            "admin:subscription:request",
+            "Subscription",
+            "Request plan changes and manage billing preferences",
+        ),
+    ];
+
+    let mut map: std::collections::BTreeMap<String, PermissionCatalogItem> =
+        std::collections::BTreeMap::new();
+    for (p, cat, desc) in standard {
+        map.insert(
+            p.to_string(),
+            PermissionCatalogItem {
+                permission: p.to_string(),
+                category: cat.to_string(),
+                description: desc.to_string(),
+            },
+        );
+    }
+
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT permission FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 ORDER BY permission",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    for perm in rows {
+        if !map.contains_key(&perm) {
+            let cat = if let Some(prefix) = perm.split(':').next() {
+                prefix.to_string()
+            } else {
+                "Custom".to_string()
+            };
+            map.insert(
+                perm.clone(),
+                PermissionCatalogItem {
+                    permission: perm,
+                    category: cat,
+                    description: "Custom role permission".to_string(),
+                },
+            );
+        }
+    }
+
+    Ok(Json(map.into_values().collect()))
+}
+
+async fn may_manage_roles(s: &AppState, c: &Caller) -> Result<(), ApiError> {
+    let ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM organizations o
+           CROSS JOIN LATERAL effective_permissions($1,$2,o.id) p
+           WHERE o.tenant_id=$1 AND o.realm_id=$3
+             AND p.permission IN ('admin:roles:assign', 'admin:realms:manage')
+         ) OR EXISTS (
+           SELECT 1 FROM role_assignments ra
+           JOIN roles r ON r.tenant_id=ra.tenant_id AND r.id=ra.role_id
+           WHERE ra.tenant_id=$1 AND ra.user_id=$2 AND (r.name='Workspace owner' OR r.workspace_operator)
+         )",
+    )
+    .bind(c.tenant)
+    .bind(c.user)
+    .bind(c.realm)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    if ok { Ok(()) } else { Err(forbidden()) }
+}
+
+pub(crate) fn validate_role_name(name: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+        return Err(invalid("invalid role name"));
+    }
+    if name == "Workspace owner" {
+        return Err(invalid("reserved role name"));
+    }
+    Ok(name.to_string())
+}
+
+pub(crate) fn validate_permission_name(perm: &str) -> Result<String, ApiError> {
+    let p = perm.trim();
+    if p.is_empty() || p.len() > 200 || p.chars().any(char::is_control) {
+        return Err(invalid("invalid permission"));
+    }
+    Ok(p.to_string())
+}
+
+#[derive(Serialize)]
+pub(crate) struct RoleSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub is_system: bool,
+    pub permissions: Vec<String>,
+    pub assigned_users_count: i64,
+}
+
+pub(crate) async fn all_roles(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+) -> Result<Json<Vec<RoleSummary>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let rows = sqlx::query(
+        "SELECT r.id, r.name,
+                (r.name = 'Workspace owner' OR r.workspace_operator) AS is_system,
+                ARRAY(SELECT permission FROM role_permissions_expanded($1, r.id) ORDER BY permission) AS permissions,
+                COALESCE((SELECT count(DISTINCT ra.user_id) FROM role_assignments ra WHERE ra.tenant_id=$1 AND ra.realm_id=$2 AND ra.role_id=r.id), 0)::bigint AS assigned_users_count
+         FROM roles r
+         WHERE r.tenant_id=$1 AND r.realm_id=$2
+         ORDER BY (r.name = 'Workspace owner' OR r.workspace_operator) DESC, r.name ASC LIMIT 500",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        out.push(RoleSummary {
+            id: r.try_get("id").map_err(db_error)?,
+            name: r.try_get("name").map_err(db_error)?,
+            is_system: r.try_get("is_system").map_err(db_error)?,
+            permissions: r.try_get("permissions").map_err(db_error)?,
+            assigned_users_count: r.try_get("assigned_users_count").map_err(db_error)?,
+        });
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CreateRolePayload {
+    pub name: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+}
+
+pub(crate) async fn create_role(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+    Json(req): Json<CreateRolePayload>,
+) -> Result<(StatusCode, Json<RoleSummary>), ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+
+    let name = validate_role_name(&req.name)?;
+    for p in &req.permissions {
+        validate_permission_name(p)?;
+    }
+
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND lower(name)=lower($3))",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&name)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    if exists {
+        return Err((
+            StatusCode::CONFLICT,
+            "a role with this name already exists".into(),
+        ));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let id = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO roles(id, tenant_id, realm_id, name, workspace_operator) VALUES($1, $2, $3, $4, false)",
+    )
+    .bind(id)
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&name)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    let mut assigned_perms = Vec::new();
+    for p in req.permissions {
+        let p_trimmed = p.trim().to_string();
+        if !assigned_perms.contains(&p_trimmed) {
+            sqlx::query(
+                "INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission) VALUES($1, $2, $3, $4)",
+            )
+            .bind(c.tenant)
+            .bind(c.realm)
+            .bind(id)
+            .bind(&p_trimmed)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            assigned_perms.push(p_trimmed);
+        }
+    }
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "role.created",
+        id,
+        serde_json::json!({ "name": name, "permissions": assigned_perms }),
+    )
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(RoleSummary {
+            id,
+            name,
+            is_system: false,
+            permissions: assigned_perms,
+            assigned_users_count: 0,
+        }),
+    ))
+}
+
+#[derive(Serialize)]
+pub(crate) struct RoleUserAssignment {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub username: String,
+    pub email: Option<String>,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+    pub scope: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct RoleDetail {
+    pub id: Uuid,
+    pub name: String,
+    pub is_system: bool,
+    pub permissions: Vec<String>,
+    pub assignments: Vec<RoleUserAssignment>,
+}
+
+pub(crate) async fn role_detail(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<RoleDetail>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    let role_row = sqlx::query(
+        "SELECT id, name, (name='Workspace owner' OR workspace_operator) AS is_system,
+                ARRAY(SELECT permission FROM role_permissions_expanded($1, id) ORDER BY permission) AS permissions
+         FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    let Some(r) = role_row else {
+        return Err((StatusCode::NOT_FOUND, "role not found".into()));
+    };
+
+    let assign_rows = sqlx::query(
+        "SELECT ra.id, ra.user_id, u.username, u.email, ra.organization_id, o.name AS organization_name, ra.scope
+         FROM role_assignments ra
+         JOIN users u ON u.tenant_id=ra.tenant_id AND u.realm_id=ra.realm_id AND u.id=ra.user_id
+         JOIN organizations o ON o.tenant_id=ra.tenant_id AND o.realm_id=ra.realm_id AND o.id=ra.organization_id
+         WHERE ra.tenant_id=$1 AND ra.realm_id=$2 AND ra.role_id=$3
+         ORDER BY u.username ASC LIMIT 200",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    let mut assignments = Vec::with_capacity(assign_rows.len());
+    for row in assign_rows {
+        assignments.push(RoleUserAssignment {
+            id: row.try_get("id").map_err(db_error)?,
+            user_id: row.try_get("user_id").map_err(db_error)?,
+            username: row.try_get("username").map_err(db_error)?,
+            email: row.try_get("email").map_err(db_error)?,
+            organization_id: row.try_get("organization_id").map_err(db_error)?,
+            organization_name: row.try_get("organization_name").map_err(db_error)?,
+            scope: row.try_get("scope").map_err(db_error)?,
+        });
+    }
+
+    Ok(Json(RoleDetail {
+        id: r.try_get("id").map_err(db_error)?,
+        name: r.try_get("name").map_err(db_error)?,
+        is_system: r.try_get("is_system").map_err(db_error)?,
+        permissions: r.try_get("permissions").map_err(db_error)?,
+        assignments,
+    }))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SetPermissionsPayload {
+    pub permissions: Vec<String>,
+}
+
+pub(crate) async fn update_role_permissions(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<SetPermissionsPayload>,
+) -> Result<Json<RoleSummary>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+
+    let role = sqlx::query("SELECT id, name, (name='Workspace owner' OR workspace_operator) AS is_system FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant).bind(c.realm).bind(role_id)
+        .fetch_optional(&s.pool).await.map_err(db_error)?;
+
+    let Some(r) = role else {
+        return Err((StatusCode::NOT_FOUND, "role not found".into()));
+    };
+    let is_system: bool = r.try_get("is_system").map_err(db_error)?;
+    let role_name: String = r.try_get("name").map_err(db_error)?;
+    if is_system {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot modify system role permissions".into(),
+        ));
+    }
+
+    for p in &req.permissions {
+        validate_permission_name(p)?;
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("DELETE FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    let mut assigned = Vec::new();
+    for p in req.permissions {
+        let p_trimmed = p.trim().to_string();
+        if !assigned.contains(&p_trimmed) {
+            sqlx::query(
+                "INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission) VALUES($1, $2, $3, $4)",
+            )
+            .bind(c.tenant)
+            .bind(c.realm)
+            .bind(role_id)
+            .bind(&p_trimmed)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            assigned.push(p_trimmed);
+        }
+    }
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "role.permissions_updated",
+        role_id,
+        serde_json::json!({ "role": role_name, "permissions": assigned }),
+    )
+    .await?;
+
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT user_id) FROM role_assignments WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+
+    Ok(Json(RoleSummary {
+        id: role_id,
+        name: role_name,
+        is_system: false,
+        permissions: assigned,
+        assigned_users_count: count,
+    }))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AddPermissionPayload {
+    pub permission: String,
+}
+
+pub(crate) async fn add_role_permission(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<AddPermissionPayload>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+
+    let p_trimmed = validate_permission_name(&req.permission)?;
+    let is_system: bool = sqlx::query_scalar(
+        "SELECT (name='Workspace owner' OR workspace_operator) FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3",
+    )
+    .bind(c.tenant).bind(c.realm).bind(role_id)
+    .fetch_optional(&s.pool).await.map_err(db_error)?
+    .ok_or_else(|| (StatusCode::NOT_FOUND, "role not found".into()))?;
+
+    if is_system {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot modify system role permissions".into(),
+        ));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO role_permissions(tenant_id, realm_id, role_id, permission) VALUES($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .bind(&p_trimmed)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "role.permission_added",
+        role_id,
+        serde_json::json!({ "permission": p_trimmed }),
+    )
+    .await?;
+
+    Ok(StatusCode::OK)
+}
+
+pub(crate) async fn remove_role_permission(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id, permission)): Path<(Uuid, Uuid, String)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+
+    let is_system: bool = sqlx::query_scalar(
+        "SELECT (name='Workspace owner' OR workspace_operator) FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3",
+    )
+    .bind(c.tenant).bind(c.realm).bind(role_id)
+    .fetch_optional(&s.pool).await.map_err(db_error)?
+    .ok_or_else(|| (StatusCode::NOT_FOUND, "role not found".into()))?;
+
+    if is_system {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cannot modify system role permissions".into(),
+        ));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query(
+        "DELETE FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3 AND permission=$4",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .bind(&permission)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "role.permission_removed",
+        role_id,
+        serde_json::json!({ "permission": permission }),
+    )
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_role(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+
+    let role = sqlx::query("SELECT name, (name='Workspace owner' OR workspace_operator) AS is_system FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant).bind(c.realm).bind(role_id)
+        .fetch_optional(&s.pool).await.map_err(db_error)?;
+
+    let Some(r) = role else {
+        return Err((StatusCode::NOT_FOUND, "role not found".into()));
+    };
+    let is_system: bool = r.try_get("is_system").map_err(db_error)?;
+    let role_name: String = r.try_get("name").map_err(db_error)?;
+    if is_system {
+        return Err((StatusCode::FORBIDDEN, "cannot delete system role".into()));
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+
+    sqlx::query("DELETE FROM role_assignments WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    sqlx::query(
+        "DELETE FROM group_role_assignments WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(role_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    sqlx::query(
+        "DELETE FROM role_composites WHERE tenant_id=$1 AND (parent_role_id=$2 OR child_role_id=$2)",
+    )
+    .bind(c.tenant)
+    .bind(role_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+
+    sqlx::query("DELETE FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    sqlx::query("DELETE FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+    tx.commit().await.map_err(db_error)?;
+
+    audit_by(
+        &s.pool,
+        &c,
+        "role.deleted",
+        role_id,
+        serde_json::json!({ "name": role_name }),
+    )
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_role_name() {
+        assert_eq!(
+            validate_role_name("  Security Auditor  ").unwrap(),
+            "Security Auditor"
+        );
+        assert!(validate_role_name("").is_err());
+        assert!(validate_role_name("   ").is_err());
+        assert!(validate_role_name("Workspace owner").is_err());
+        assert!(validate_role_name(&"a".repeat(201)).is_err());
+        assert!(validate_role_name("Role\x00Bad").is_err());
+        assert!(validate_role_name("Role\nNewline").is_err());
+    }
+
+    #[test]
+    fn validates_permission_name() {
+        assert_eq!(
+            validate_permission_name(" admin:users:read ").unwrap(),
+            "admin:users:read"
+        );
+        assert_eq!(
+            validate_permission_name("custom:reports:export").unwrap(),
+            "custom:reports:export"
+        );
+        assert!(validate_permission_name("").is_err());
+        assert!(validate_permission_name("   ").is_err());
+        assert!(validate_permission_name(&"p".repeat(201)).is_err());
+        assert!(validate_permission_name("admin:\x00read").is_err());
+        assert!(validate_permission_name("admin:\nread").is_err());
+    }
+
+    #[test]
+    fn role_payload_serde() {
+        let json =
+            r#"{"name":"Support Tier 1","permissions":["admin:users:read","admin:audit:read"]}"#;
+        let payload: CreateRolePayload = serde_json::from_str(json).unwrap();
+        assert_eq!(payload.name, "Support Tier 1");
+        assert_eq!(payload.permissions.len(), 2);
+    }
+
+    #[test]
+    fn role_summary_and_detail_serialization() {
+        let id = Uuid::new_v4();
+        let summary = RoleSummary {
+            id,
+            name: "Custom Role".into(),
+            is_system: false,
+            permissions: vec!["admin:users:read".into()],
+            assigned_users_count: 5,
+        };
+        let val = serde_json::to_value(&summary).unwrap();
+        assert_eq!(val["name"], "Custom Role");
+        assert_eq!(val["is_system"], false);
+        assert_eq!(val["assigned_users_count"], 5);
+
+        let detail = RoleDetail {
+            id,
+            name: "Custom Role".into(),
+            is_system: false,
+            permissions: vec!["admin:users:read".into()],
+            assignments: vec![RoleUserAssignment {
+                id: Uuid::new_v4(),
+                user_id: Uuid::new_v4(),
+                username: "alice".into(),
+                email: Some("alice@example.com".into()),
+                organization_id: Uuid::new_v4(),
+                organization_name: "Acme Corp".into(),
+                scope: "local".into(),
+            }],
+        };
+        let dval = serde_json::to_value(&detail).unwrap();
+        assert_eq!(dval["assignments"][0]["username"], "alice");
+        assert_eq!(dval["assignments"][0]["scope"], "local");
+
+        let catalog_item = PermissionCatalogItem {
+            permission: "admin:users:manage".into(),
+            category: "Users".into(),
+            description: "Manage users".into(),
+        };
+        let cval = serde_json::to_value(&catalog_item).unwrap();
+        assert_eq!(cval["category"], "Users");
+    }
 }

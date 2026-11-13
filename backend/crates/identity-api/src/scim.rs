@@ -901,7 +901,7 @@ async fn tombstone(
     id: Uuid,
 ) -> Result<bool, ScimError> {
     let username = format!("scim-deleted-{id}");
-    let done = sqlx::query("UPDATE users SET enabled=false, username=$4, email=NULL, email_verified=false, external_id=NULL, first_name=NULL, last_name=NULL, scim_deleted_at=now(), scim_updated_at=now() WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND scim_deleted_at IS NULL")
+    let done = sqlx::query("UPDATE users SET enabled=false, username=$4, email=NULL, email_verified=false, external_id=NULL, first_name=NULL, last_name=NULL, user_metadata='{}'::jsonb, app_metadata='{}'::jsonb, scim_deleted_at=now(), scim_updated_at=now() WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND scim_deleted_at IS NULL")
         .bind(tenant).bind(realm).bind(id).bind(&username).execute(&mut **tx).await.map_err(db)?;
     Ok(done.rows_affected() == 1)
 }
@@ -1410,6 +1410,29 @@ mod tests {
         assert!(parse_filter(r#"userName eq ada"#).is_err());
         assert_eq!(like_pattern("a%b_c", false), "a\\%b\\_c%");
         assert_eq!(like_pattern("a%b", true), "%a\\%b%");
+    }
+
+    #[test]
+    fn metadata_is_not_provisioned_through_scim() {
+        // GAP-USER-META: SCIM carries only the core User schema. Metadata attributes and
+        // extension schemas are refused instead of silently dropped.
+        for body in [
+            json!({"schemas":[USER],"userName":"ada","app_metadata":{"plan":"pro"}}),
+            json!({"schemas":[USER],"userName":"ada","userMetadata":{}}),
+            json!({"schemas":[USER,"urn:identity:scim:schemas:extension:metadata:2.0:User"],"userName":"ada"}),
+        ] {
+            assert!(read_user(&body, false).is_err(), "{body}");
+        }
+        let mut draft = Draft {
+            username: "ada".into(),
+            external_id: None,
+            active: true,
+            given: None,
+            family: None,
+            email: None,
+        };
+        let patch = json!({"schemas":[PATCH],"Operations":[{"op":"replace","path":"app_metadata","value":{"plan":"pro"}}]});
+        assert!(apply_patch(&patch, &mut draft).is_err());
     }
 
     #[test]

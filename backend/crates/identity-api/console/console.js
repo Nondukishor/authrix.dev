@@ -101,9 +101,9 @@ async function account() {
     bar('Your account', me.username),
     h('main', { class: 'page account' },
       h('nav', { class: 'account-nav', 'aria-label': 'Account settings' },
-        [['profile', 'Profile'], ['password', 'Password'], ['two-factor', 'Two-factor'], ['passkeys', 'Passkeys'],
+        [['profile', 'Profile'], ['preferences', 'Preferences'], ['password', 'Password'], ['two-factor', 'Two-factor'], ['passkeys', 'Passkeys'],
           ['sessions', 'Sessions'], ['linked', 'Linked accounts']].map(([id, label]) => h('a', { href: `#${id}` }, label))),
-      profilePanel(me), passwordPanel(me), twoFactorPanel(me),
+      profilePanel(me), metadataPanel(me), passwordPanel(me), twoFactorPanel(me),
       passkeyPanel(me), sessionsPanel(sessions), linkedPanel(me)));
 }
 
@@ -129,6 +129,35 @@ function profilePanel(me) {
     account();
   });
   return h('section', { class: 'panel', id: 'profile' }, h('h2', { id: 'profile-h' }, 'Profile'), form);
+}
+
+// user_metadata only: application metadata is administrator-only and is not shown here.
+function metadataPanel(me) {
+  const text = h('textarea', {
+    name: 'user_metadata', rows: 6, maxlength: 16384, spellcheck: 'false',
+    'aria-describedby': 'metadata-help',
+  });
+  text.value = JSON.stringify(me.user_metadata ?? {}, null, 2);
+  const form = h('form', { 'aria-labelledby': 'preferences-h' },
+    h('label', {}, 'Your metadata (JSON object)', text),
+    h('p', { class: 'field-help', id: 'metadata-help' },
+      'Applications may read these values. At most 16 KiB, 4 levels deep.'),
+    h('button', { type: 'submit' }, 'Save metadata'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let value;
+    try {
+      value = JSON.parse(text.value || '{}');
+    } catch {
+      return toast('Metadata must be valid JSON.', true);
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return toast('Metadata must be a JSON object.', true);
+    }
+    await attempt(() => api('PUT', '/account-api/metadata', { user_metadata: value }), 'Metadata saved');
+    account();
+  });
+  return h('section', { class: 'panel', id: 'preferences' }, h('h2', { id: 'preferences-h' }, 'Preferences'), form);
 }
 
 function passwordPanel(me) {
@@ -431,6 +460,31 @@ function userDetail(u) {
       refreshUser('Role granted');
     });
   }
+  let metadataForm = null;
+  if (held.has('admin:users:manage')) {
+    const field = (name, value) => {
+      const area = h('textarea', { name, rows: 5, maxlength: 16384, spellcheck: 'false' });
+      area.value = JSON.stringify(value ?? {}, null, 2);
+      return area;
+    };
+    const userArea = field('user_metadata', u.user_metadata);
+    const appArea = field('app_metadata', u.app_metadata);
+    metadataForm = h('form', { id: 'user-metadata' },
+      h('label', {}, 'User metadata (editable by the user)', userArea),
+      h('label', {}, 'App metadata (administrators only)', appArea),
+      h('button', { type: 'submit' }, 'Save metadata'));
+    metadataForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      let body;
+      try {
+        body = { user_metadata: JSON.parse(userArea.value || '{}'), app_metadata: JSON.parse(appArea.value || '{}') };
+      } catch {
+        return toast('Metadata must be valid JSON.', true);
+      }
+      await attempt(() => api('PUT', `${userPath}/metadata`, body));
+      refreshUser('Metadata saved');
+    });
+  }
   const assignments = u.assignments.length === 0
     ? h('p', { class: 'muted' }, 'No roles granted directly within your reach.')
     : scrollTable('Role assignments', { id: 'assignments' }, h('tbody', {}, u.assignments.map((a) => h('tr', {},
@@ -454,7 +508,8 @@ function userDetail(u) {
       h('dt', {}, 'Member of'), h('dd', {}, u.memberships.map((m) => h('span', { class: 'tag' }, m.name))),
       h('dt', {}, 'Linked providers'), h('dd', {}, u.linked_providers.join(', ') || '—')),
     actions, actionForm,
-    h('h3', {}, 'Roles'), assignments, grantForm);
+    h('h3', {}, 'Roles'), assignments, grantForm,
+    metadataForm ? h('h3', {}, 'Metadata') : null, metadataForm);
 }
 
 const start = kind === 'admin' ? admin : account;

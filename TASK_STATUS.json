@@ -841,10 +841,16 @@
         "AUTHZ-01"
       ],
       "title": "User metadata and app metadata custom profile attributes",
-      "status": "todo",
+      "status": "done",
       "acceptance": "user_metadata (user-editable) and app_metadata (admin-only) JSON with size/depth limits; exposed to protocol mappers and hooks; app_metadata is not writable from account console/self-service; SCIM mapping documented; privilege-escalation negative tests.",
-      "evidence": [],
-      "source": "docs/AUTH0-FEATURE-GAP.md"
+      "evidence": [
+        "evidence/GAP-USER-META/user-metadata.json",
+        "evidence/GAP-USER-META/user-metadata-regression.log",
+        "evidence/GAP-USER-META/cargo-test-metadata.log",
+        "docs/USER-METADATA.md"
+      ],
+      "source": "docs/AUTH0-FEATURE-GAP.md",
+      "notes": "Implemented and verified 2026-11-13 (migration 0077, user_metadata.rs, docs/USER-METADATA.md). Stored as jsonb with size (16 KiB compact, 32 KiB db), depth (4), key and array bounds; self-service account console reads and replaces user_metadata only and refuses app_metadata with 403 Forbidden; delegated organization admin and operator APIs manage both with audit; protocol mappers support user_metadata and app_metadata; webhook events and action runner receive metadata in event.user (MAX_INPUT_BYTES expanded to 64 KiB); SCIM does not map metadata and resets on tombstone."
     },
     {
       "id": "GAP-RT-LIFETIME",

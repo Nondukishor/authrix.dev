@@ -810,3 +810,20 @@
 - Negative tests: template code expressions (`{{{x}}}`, `{% if %}`, `${x}`), unknown/cross-template variables (`{{secret_token}}`, `{{code}}` in `verify_email`), raw HTML tags (`<script>`), CRLF header injection in `subject`/`from_address`/`from_name` and interpolated variables, XSS in interpolated `organization_name` escaped in HTML, `mfa` template missing `{{code}}` or containing `button_label`/URLs, non-TLS or opportunistic-TLS `smtp://` URLs (400), password embedded in `smtp_url` (400), loopback/link-local SSRF targets in `smtp_url` and `api_url` (400), tampered ciphertext in DB failing closed (503), missing CSRF `Origin` (403), unprivileged user denied (403), and cross-tenant realm access denied (403).
 - Blockers: none.
 - Next task: GAP-USER-META or GAP-RT-LIFETIME.
+
+
+#### 2026-11-13 — USER-MGMT-RBAC
+- Changes: Added backend endpoints in `console_admin.rs` (`GET /realms/{realm_id}/admin-api/permissions`, `GET /realms/{realm_id}/admin-api/roles`, `POST /realms/{realm_id}/admin-api/roles`, `GET /realms/{realm_id}/admin-api/roles/{role_id}`, `PUT /realms/{realm_id}/admin-api/roles/{role_id}/permissions`, `POST /realms/{realm_id}/admin-api/roles/{role_id}/permissions`, `DELETE /realms/{realm_id}/admin-api/roles/{role_id}/permissions/{permission}`, `DELETE /realms/{realm_id}/admin-api/roles/{role_id}`, `DELETE /realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}`).
+- Added Next.js/MUI components `user-management.tsx` and `roles-management.tsx` with user drawer, direct role assignments, permission catalog, role creation, and role detail drawer. Integrated navigation in `buyer-dashboard.tsx`.
+- Command and exit code: `cargo fmt --check` (0); `cargo clippy` (0); `cargo test -p identity-api console_admin` (0, 4 passed); dashboard `tsc --noEmit` (0); `eslint` (0); Next.js `next build` (0).
+- Evidence location: `evidence/ADMIN-01/`.
+- Negative tests: invalid role name (empty, too long, invalid characters), invalid permission format, system role deletion prevention, role name duplicate 409, cross-tenant/cross-realm isolation, unauthorized delete/create/grant 403.
+- Blockers: none.
+
+#### 2026-11-13 — GAP-USER-META
+- Changes: Added migration `0077_user_metadata.sql` (columns `user_metadata` and `app_metadata` on `users` with jsonb constraints and mapper check update), Rust module `backend/crates/identity-api/src/user_metadata.rs` (bounds validation: 16 KiB compact, depth 4, 64 keys/obj, 256 total keys, key pattern, no prototype keys, 100 array items, no NUL; operator API endpoints; account self-service endpoints with 403 `app_metadata` defense), protocol mappers in `client_scopes.rs` (`user_metadata` and `app_metadata` types with attribute extraction or whole-object mapping, reserved claims protected), hook/action event summary in `hooks.rs` (`event.user.user_metadata` and `app_metadata`), expanded action runner `MAX_INPUT_BYTES` to 64 KiB, SCIM tombstone reset in `scim.rs`, OpenAPI documentation in `openapi.rs`, Next.js/MUI `MetadataEditor` (`metadata-editor.tsx`) and integration into account Preferences and admin User Detail in `console.tsx` and `console.js`, `docs/USER-METADATA.md`, updated `docs/SCIM.md`, and regression suite `scripts/user_metadata_regression.py`.
+- Command and exit code: `cargo check --workspace --all-targets` (0); `cargo test --bin identity-api metadata` (0, 9 passed); `cargo test --bin identity-api` (0, 128 passed); `PG_BIN=/Applications/Postgres.app/Contents/Versions/latest/bin python3 scripts/user_metadata_regression.py` (0, 6 PASS sections).
+- Evidence location: `evidence/GAP-USER-META/`.
+- Negative tests: non-object (400), nesting depth > 4 (400), size > 16 KiB (400), unsafe keys (`__proto__`, `constructor`, `prototype`, invalid regex) (400), array length > 100 (400), NUL bytes (400), unknown fields (422), self-service carrying `app_metadata` (403), delegated admin self-grant (403/404), out-of-reach org user modification (404), cross-tenant access (404), mapper overriding reserved claims (`sub`, `iss`, etc.) (400), and SCIM metadata injection rejection.
+- Blockers: none.
+- Next task: GAP-RT-LIFETIME.
