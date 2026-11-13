@@ -1019,6 +1019,441 @@
       ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "2026-11-14: migration 0089, themes.rs, login-config messages, i18n withOverrides, dashboard Login themes section. docs/THEMES.md. Login page rendering of overrides checked by helper test and typecheck, not by a browser test."
+    },
+    {
+      "id": "KC-ACCOUNT-API",
+      "priority": "P1",
+      "dependencies": [
+        "ADMIN-01"
+      ],
+      "title": "Keycloak-compatible Account Management REST API (/realms/{realm}/account)",
+      "status": "todo",
+      "acceptance": "Account REST resources for profile, credentials, sessions, linked accounts, applications and consents with Keycloak paths and JSON shapes; bearer access token with the account audience; tenant/realm isolation; positive and negative HTTP checks against a recorded Keycloak 26.4.2 response set.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ACCOUNT_API (DEFAULT). Current gap: There is no Account Management REST API. The account console is a separate local page."
+    },
+    {
+      "id": "KC-ACCOUNT-V3",
+      "priority": "P1",
+      "dependencies": [
+        "KC-ACCOUNT-API"
+      ],
+      "title": "Account Console v3 equivalent built on the Account REST API",
+      "status": "todo",
+      "acceptance": "Account console pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API; accessibility and Playwright checks pass.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ACCOUNT_V3 (DEFAULT). Current gap: The account pages are this server's own shell. They are not Account Console version 3."
+    },
+    {
+      "id": "KC-ADMIN-FINE-GRAINED-AUTHZ",
+      "priority": "P2",
+      "dependencies": [
+        "KC-ADMIN-API",
+        "KC-GAPS-VERIFY"
+      ],
+      "title": "Fine-grained admin permissions v1 (per-client/user/group/role/IdP permissions)",
+      "status": "todo",
+      "acceptance": "Admin permissions modeled on authorization-services resources and policies for users, groups, roles, clients and identity providers; admin API enforces them; deny by default; escalation negatives.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ADMIN_FINE_GRAINED_AUTHZ (PREVIEW). Current gap: Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."
+    },
+    {
+      "id": "KC-ADMIN-API",
+      "priority": "P1",
+      "dependencies": [
+        "ADMIN-01",
+        "KC-GAPS-VERIFY"
+      ],
+      "title": "Keycloak-compatible Admin REST API (/admin/realms/...)",
+      "status": "todo",
+      "acceptance": "Admin REST endpoints for realms, users, groups, roles, clients, client scopes, identity providers and sessions with Keycloak paths and representations; admin-cli style bearer auth with realm-management roles; tenant isolation; contract tests against recorded Keycloak 26.4.2 responses.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ADMIN_API (DEFAULT). Current gap: The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer. Decision: Decide how Keycloak realm-management roles map to organization-scoped permissions."
+    },
+    {
+      "id": "KC-ADMIN-V2",
+      "priority": "P1",
+      "dependencies": [
+        "KC-ADMIN-API"
+      ],
+      "title": "New Admin Console equivalent on the Admin REST API",
+      "status": "todo",
+      "acceptance": "Dashboard admin sections for the Admin REST API resources; uses only the public admin API; Playwright and accessibility checks.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ADMIN_V2 (DEFAULT). Current gap: The admin console is this server's own shell. It is not the Keycloak admin console."
+    },
+    {
+      "id": "KC-LOGIN-V2",
+      "priority": "P1",
+      "dependencies": [
+        "GAP-THEMES"
+      ],
+      "title": "Login theme v2 parity (PatternFly 5 look and full page set)",
+      "status": "todo",
+      "acceptance": "Every Keycloak login page type (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) has a themed equivalent; installed themes can style all of them; visual regression snapshots.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature LOGIN_V2 (DEFAULT). Current gap: Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+    },
+    {
+      "id": "KC-LOGIN-V1",
+      "priority": "P3",
+      "dependencies": [
+        "KC-LOGIN-V2"
+      ],
+      "title": "Legacy login theme compatibility",
+      "status": "todo",
+      "acceptance": "Optional legacy look selectable per realm without new markup capabilities.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature LOGIN_V1 (DEPRECATED). Current gap: Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped. Decision: Deprecated in Keycloak; confirm it is wanted before building."
+    },
+    {
+      "id": "KC-QUICK-THEME",
+      "priority": "P2",
+      "dependencies": [
+        "GAP-THEMES"
+      ],
+      "title": "WYSIWYG theme configuration tool",
+      "status": "todo",
+      "acceptance": "Dashboard editor that edits colors, logo, favicon, CSS and text with live preview and produces an installable theme package; no template or script editing.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature QUICK_THEME (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-DOCKER",
+      "priority": "P2",
+      "dependencies": [
+        "OAUTH-01"
+      ],
+      "title": "Docker Registry v2 token authentication protocol",
+      "status": "todo",
+      "acceptance": "Docker registry token endpoint issuing scoped JWTs per registry client; scope parsing and denial; checked with a disposable registry:2 container.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature DOCKER (DISABLED_BY_DEFAULT). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Disabled by default in Keycloak; confirm demand."
+    },
+    {
+      "id": "KC-SCRIPTS",
+      "priority": "P2",
+      "dependencies": [
+        "ACTIONS-01"
+      ],
+      "title": "Custom authenticators and mappers as sandboxed scripts",
+      "status": "todo",
+      "acceptance": "Script authenticators and protocol mappers run in the existing WASM sandbox with time and memory limits, review and publish workflow; no host access; abuse and escape negatives.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature SCRIPTS (PREVIEW). Current gap: Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected. Decision: Security policy decision: AGENTS.md forbids arbitrary script mappers today."
+    },
+    {
+      "id": "KC-TOKEN-EXCHANGE",
+      "priority": "P2",
+      "dependencies": [
+        "EXT-01"
+      ],
+      "title": "Legacy token exchange (v1) profiles",
+      "status": "todo",
+      "acceptance": "Keycloak v1 token-exchange variants (internal-to-internal with audience, impersonation, external token) behind explicit per-client permission; every variant deny-by-default with negatives.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature TOKEN_EXCHANGE (PREVIEW). Current gap: The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile. Decision: Impersonation and external-token variants need a security policy decision."
+    },
+    {
+      "id": "KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2",
+      "priority": "P2",
+      "dependencies": [
+        "EXT-01",
+        "FED-OIDC"
+      ],
+      "title": "External-to-internal token exchange v2",
+      "status": "todo",
+      "acceptance": "Exchange a token from a configured external OIDC provider for a local token; issuer, signature, audience and expiry verified against the provider JWKS; no auto-linking by email; negatives for forged and foreign tokens.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2 (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-DYNAMIC-SCOPES",
+      "priority": "P2",
+      "dependencies": [
+        "CLIENTS-01"
+      ],
+      "title": "Dynamic OAuth 2.0 scopes (parameterized scopes)",
+      "status": "todo",
+      "acceptance": "Scopes with a regex parameter (e.g. group:{id}) validated per client; parameter reaches tokens and consent; injection and wildcard negatives.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature DYNAMIC_SCOPES (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-CLIENT-AUTH-FEDERATED",
+      "priority": "P2",
+      "dependencies": [
+        "GAP-JWKS-URI-SECRET-JWT",
+        "FED-OIDC"
+      ],
+      "title": "Client authentication with assertions issued by an identity provider",
+      "status": "todo",
+      "acceptance": "Clients authenticate with JWTs issued by a trusted external IdP (federated JWT bearer); issuer/subject mapping per client; replay and audience checks; negatives.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature CLIENT_AUTH_FEDERATED (PREVIEW). Current gap: Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."
+    },
+    {
+      "id": "KC-SPIFFE",
+      "priority": "P2",
+      "dependencies": [
+        "KC-CLIENT-AUTH-FEDERATED"
+      ],
+      "title": "SPIFFE JWT-SVID client authentication",
+      "status": "todo",
+      "acceptance": "Clients authenticate with SPIFFE JWT-SVIDs from a configured trust domain bundle; SPIFFE ID mapping; expiry and audience checks; disposable SPIRE test.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature SPIFFE (PREVIEW). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-KUBERNETES-SERVICE-ACCOUNTS",
+      "priority": "P2",
+      "dependencies": [
+        "KC-CLIENT-AUTH-FEDERATED"
+      ],
+      "title": "Kubernetes service-account token client authentication",
+      "status": "todo",
+      "acceptance": "Clients authenticate with projected Kubernetes service-account tokens verified against the cluster issuer JWKS; namespace/account mapping; tested with a disposable kind cluster.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature KUBERNETES_SERVICE_ACCOUNTS (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-FIPS",
+      "priority": "P2",
+      "dependencies": [
+        "OPER-01"
+      ],
+      "title": "FIPS 140-2/140-3 mode",
+      "status": "todo",
+      "acceptance": "Build and runtime mode that uses only a validated cryptographic module, disables non-approved algorithms, and fails closed; documented module certificate.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature FIPS (DISABLED_BY_DEFAULT). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Needs a FIPS-validated crypto module and build decision (e.g. aws-lc-rs FIPS)."
+    },
+    {
+      "id": "KC-TRANSIENT-USERS",
+      "priority": "P2",
+      "dependencies": [
+        "FED-OIDC",
+        "FLOWS-01"
+      ],
+      "title": "Transient users for identity brokering",
+      "status": "todo",
+      "acceptance": "Per-provider option to sign in brokered users without storing them; session-only identity; no persistence after logout; audit; negatives for linking and admin access.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature TRANSIENT_USERS (EXPERIMENTAL). Current gap: An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."
+    },
+    {
+      "id": "KC-MULTI-SITE",
+      "priority": "P2",
+      "dependencies": [
+        "OPER-01"
+      ],
+      "title": "Multi-site (active/passive, two data centers)",
+      "status": "todo",
+      "acceptance": "Two-site deployment with replicated database and session state, site failover runbook and tested switchover.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature MULTI_SITE (DISABLED_BY_DEFAULT). Current gap: A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented. Decision: Needs staging infrastructure."
+    },
+    {
+      "id": "KC-CLUSTERLESS",
+      "priority": "P2",
+      "dependencies": [
+        "OPER-01"
+      ],
+      "title": "External session and work-cache store",
+      "status": "todo",
+      "acceptance": "Sessions, login failures and work cache in an external store with documented consistency; restart and node-loss tests.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature CLUSTERLESS (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Sessions already live in PostgreSQL; decide whether an external cache is needed."
+    },
+    {
+      "id": "KC-CLIENT-TYPES",
+      "priority": "P2",
+      "dependencies": [
+        "CLIENTS-01",
+        "GAP-CLIENT-POLICIES"
+      ],
+      "title": "Client types (templates that fix allowed client settings)",
+      "status": "todo",
+      "acceptance": "Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature CLIENT_TYPES (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-HOSTNAME-V2",
+      "priority": "P1",
+      "dependencies": [
+        "BASE-04"
+      ],
+      "title": "Hostname v2 options (frontend, backchannel and admin URLs)",
+      "status": "todo",
+      "acceptance": "Configurable hostname, backchannel-dynamic and admin hostname; issuer and endpoints derived consistently; proxy header handling with trusted proxies only; tests for each mode.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature HOSTNAME_V2 (DEFAULT). Current gap: The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."
+    },
+    {
+      "id": "KC-OID4VC-VCI",
+      "priority": "P2",
+      "dependencies": [
+        "OIDC-01"
+      ],
+      "title": "OpenID for Verifiable Credential Issuance (OID4VCI)",
+      "status": "todo",
+      "acceptance": "Credential issuer metadata, credential offer, pre-authorized code and credential endpoint for SD-JWT VC; key binding proof verified; conformance-style tests.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature OID4VC_VCI (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-DECLARATIVE-UI",
+      "priority": "P2",
+      "dependencies": [
+        "KC-ADMIN-V2"
+      ],
+      "title": "Declarative admin UI extension points",
+      "status": "todo",
+      "acceptance": "Providers declare admin UI forms in data; the dashboard renders them without custom code; validation of declarations.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature DECLARATIVE_UI (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR",
+      "priority": "P3",
+      "dependencies": [
+        "MFA-01"
+      ],
+      "title": "Passkeys conditional-UI authenticator",
+      "status": "todo",
+      "acceptance": "Login form offers passkeys through browser autofill (conditional mediation) as an authenticator step; Chrome Playwright test with a virtual authenticator.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR (DEPRECATED). Current gap: Passkeys are an explicit ceremony. The deprecated conditional-UI authenticator is not implemented. Decision: Deprecated in Keycloak; confirm before building."
+    },
+    {
+      "id": "KC-IPA-TUURA-FEDERATION",
+      "priority": "P2",
+      "dependencies": [
+        "LDAP-01"
+      ],
+      "title": "IPA-Tuura user federation",
+      "status": "todo",
+      "acceptance": "User lookup and authentication through an ipa-tuura bridge to FreeIPA/AD; read-only sync; disposable FreeIPA test.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature IPA_TUURA_FEDERATION (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Needs a FreeIPA test environment."
+    },
+    {
+      "id": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "priority": "P3",
+      "dependencies": [
+        "MFA-01"
+      ],
+      "title": "Logout-all that skips offline sessions",
+      "status": "todo",
+      "acceptance": "Option for logout-all to end regular sessions and keep offline tokens, matching Keycloak v1 behavior; tests both modes.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature LOGOUT_ALL_SESSIONS_V1 (DEPRECATED). Current gap: A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag. Decision: Deprecated in Keycloak; confirm before building."
+    },
+    {
+      "id": "KC-ROLLING-UPDATES-V1",
+      "priority": "P1",
+      "dependencies": [
+        "OPER-01"
+      ],
+      "title": "Rolling updates compatibility check",
+      "status": "todo",
+      "acceptance": "Command that reports whether a new version can roll over the running one (schema and config compatibility); tested across two versions.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ROLLING_UPDATES_V1 (DEFAULT). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-ROLLING-UPDATES-V2",
+      "priority": "P2",
+      "dependencies": [
+        "KC-ROLLING-UPDATES-V1"
+      ],
+      "title": "Rolling updates for patch releases",
+      "status": "todo",
+      "acceptance": "Patch releases roll without downtime; mixed-version cluster test.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature ROLLING_UPDATES_V2 (PREVIEW). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+    },
+    {
+      "id": "KC-WORKFLOWS",
+      "priority": "P2",
+      "dependencies": [
+        "ACTIONS-01"
+      ],
+      "title": "Configurable workflows (lifecycle automation)",
+      "status": "todo",
+      "acceptance": "Event-triggered workflows with conditions and steps (e.g. disable after inactivity, notify) defined as data; scheduler; audit; safe-failure tests.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature WORKFLOWS (EXPERIMENTAL). Current gap: Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."
+    },
+    {
+      "id": "KC-LOG-MDC",
+      "priority": "P2",
+      "dependencies": [
+        "OBS-OTEL"
+      ],
+      "title": "Mapped Diagnostic Context in logs",
+      "status": "todo",
+      "acceptance": "Structured logs carry realm, client, user and session identifiers where known (never secrets); configurable keys; tests that sensitive values are absent.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature LOG_MDC (PREVIEW). Current gap: Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."
+    },
+    {
+      "id": "KC-DB-TIDB",
+      "priority": "P2",
+      "dependencies": [
+        "BASE-04"
+      ],
+      "title": "TiDB database support",
+      "status": "todo",
+      "acceptance": "Migrations and the full regression suite pass on TiDB, or a documented decision not to support it.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature DB_TIDB (EXPERIMENTAL). Current gap: The only tested database is PostgreSQL. Decision: Large porting effort from PostgreSQL-specific SQL; confirm demand."
+    },
+    {
+      "id": "KC-INSTAGRAM-BROKER",
+      "priority": "P3",
+      "dependencies": [
+        "GAP-SOCIAL"
+      ],
+      "title": "Instagram identity broker",
+      "status": "todo",
+      "acceptance": "Instagram social login preset tested against a mock provider.",
+      "evidence": [],
+      "source": "docs/KEYCLOAK-COMPATIBILITY.md",
+      "notes": "Keycloak feature INSTAGRAM_BROKER (DEPRECATED). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Deprecated in Keycloak; Instagram Basic Display API is retired; confirm before building."
     }
   ]
 }

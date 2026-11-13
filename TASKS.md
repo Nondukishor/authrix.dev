@@ -310,6 +310,155 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
   - Depends: SAAS-01
   - 2026-11-14: done. Migration 0089, `themes.rs`, `login-themes.tsx`, `docs/THEMES.md`; track 8 of `runtime_regression.py --keycloak-gaps` passes. No templates, scripts or inheritance by design.
 
+## Keycloak parity backlog
+
+Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBILITY.md`, added 2026-11-14 as `todo`. Priority follows the Keycloak feature type: DEFAULT P1; PREVIEW, EXPERIMENTAL and DISABLED_BY_DEFAULT P2; DEPRECATED P3. A task is done only when its matrix row is `local` with evidence. Items marked **Decision** need owner input before work starts.
+
+- [ ] **KC-ACCOUNT-API [P1]** Keycloak-compatible Account Management REST API (/realms/{realm}/account)
+  - Keycloak: `ACCOUNT_API` (DEFAULT). Depends: ADMIN-01
+  - Done when: Account REST resources for profile, credentials, sessions, linked accounts, applications and consents with Keycloak paths and JSON shapes; bearer access token with the account audience; tenant/realm isolation; positive and negative HTTP checks against a recorded Keycloak 26.4.2 response set.
+
+- [ ] **KC-ACCOUNT-V3 [P1]** Account Console v3 equivalent built on the Account REST API
+  - Keycloak: `ACCOUNT_V3` (DEFAULT). Depends: KC-ACCOUNT-API
+  - Done when: Account console pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API; accessibility and Playwright checks pass.
+
+- [ ] **KC-ADMIN-FINE-GRAINED-AUTHZ [P2]** Fine-grained admin permissions v1 (per-client/user/group/role/IdP permissions)
+  - Keycloak: `ADMIN_FINE_GRAINED_AUTHZ` (PREVIEW). Depends: KC-ADMIN-API, KC-GAPS-VERIFY
+  - Done when: Admin permissions modeled on authorization-services resources and policies for users, groups, roles, clients and identity providers; admin API enforces them; deny by default; escalation negatives.
+
+- [ ] **KC-ADMIN-API [P1]** Keycloak-compatible Admin REST API (/admin/realms/...)
+  - Keycloak: `ADMIN_API` (DEFAULT). Depends: ADMIN-01, KC-GAPS-VERIFY
+  - Done when: Admin REST endpoints for realms, users, groups, roles, clients, client scopes, identity providers and sessions with Keycloak paths and representations; admin-cli style bearer auth with realm-management roles; tenant isolation; contract tests against recorded Keycloak 26.4.2 responses.
+  - **Decision:** Decide how Keycloak realm-management roles map to organization-scoped permissions.
+
+- [ ] **KC-ADMIN-V2 [P1]** New Admin Console equivalent on the Admin REST API
+  - Keycloak: `ADMIN_V2` (DEFAULT). Depends: KC-ADMIN-API
+  - Done when: Dashboard admin sections for the Admin REST API resources; uses only the public admin API; Playwright and accessibility checks.
+
+- [ ] **KC-LOGIN-V2 [P1]** Login theme v2 parity (PatternFly 5 look and full page set)
+  - Keycloak: `LOGIN_V2` (DEFAULT). Depends: GAP-THEMES
+  - Done when: Every Keycloak login page type (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) has a themed equivalent; installed themes can style all of them; visual regression snapshots.
+
+- [ ] **KC-LOGIN-V1 [P3]** Legacy login theme compatibility
+  - Keycloak: `LOGIN_V1` (DEPRECATED). Depends: KC-LOGIN-V2
+  - Done when: Optional legacy look selectable per realm without new markup capabilities.
+  - **Decision:** Deprecated in Keycloak; confirm it is wanted before building.
+
+- [ ] **KC-QUICK-THEME [P2]** WYSIWYG theme configuration tool
+  - Keycloak: `QUICK_THEME` (EXPERIMENTAL). Depends: GAP-THEMES
+  - Done when: Dashboard editor that edits colors, logo, favicon, CSS and text with live preview and produces an installable theme package; no template or script editing.
+
+- [ ] **KC-DOCKER [P2]** Docker Registry v2 token authentication protocol
+  - Keycloak: `DOCKER` (DISABLED_BY_DEFAULT). Depends: OAUTH-01
+  - Done when: Docker registry token endpoint issuing scoped JWTs per registry client; scope parsing and denial; checked with a disposable registry:2 container.
+  - **Decision:** Disabled by default in Keycloak; confirm demand.
+
+- [ ] **KC-SCRIPTS [P2]** Custom authenticators and mappers as sandboxed scripts
+  - Keycloak: `SCRIPTS` (PREVIEW). Depends: ACTIONS-01
+  - Done when: Script authenticators and protocol mappers run in the existing WASM sandbox with time and memory limits, review and publish workflow; no host access; abuse and escape negatives.
+  - **Decision:** Security policy decision: AGENTS.md forbids arbitrary script mappers today.
+
+- [ ] **KC-TOKEN-EXCHANGE [P2]** Legacy token exchange (v1) profiles
+  - Keycloak: `TOKEN_EXCHANGE` (PREVIEW). Depends: EXT-01
+  - Done when: Keycloak v1 token-exchange variants (internal-to-internal with audience, impersonation, external token) behind explicit per-client permission; every variant deny-by-default with negatives.
+  - **Decision:** Impersonation and external-token variants need a security policy decision.
+
+- [ ] **KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2 [P2]** External-to-internal token exchange v2
+  - Keycloak: `TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2` (EXPERIMENTAL). Depends: EXT-01, FED-OIDC
+  - Done when: Exchange a token from a configured external OIDC provider for a local token; issuer, signature, audience and expiry verified against the provider JWKS; no auto-linking by email; negatives for forged and foreign tokens.
+
+- [ ] **KC-DYNAMIC-SCOPES [P2]** Dynamic OAuth 2.0 scopes (parameterized scopes)
+  - Keycloak: `DYNAMIC_SCOPES` (EXPERIMENTAL). Depends: CLIENTS-01
+  - Done when: Scopes with a regex parameter (e.g. group:{id}) validated per client; parameter reaches tokens and consent; injection and wildcard negatives.
+
+- [ ] **KC-CLIENT-AUTH-FEDERATED [P2]** Client authentication with assertions issued by an identity provider
+  - Keycloak: `CLIENT_AUTH_FEDERATED` (PREVIEW). Depends: GAP-JWKS-URI-SECRET-JWT, FED-OIDC
+  - Done when: Clients authenticate with JWTs issued by a trusted external IdP (federated JWT bearer); issuer/subject mapping per client; replay and audience checks; negatives.
+
+- [ ] **KC-SPIFFE [P2]** SPIFFE JWT-SVID client authentication
+  - Keycloak: `SPIFFE` (PREVIEW). Depends: KC-CLIENT-AUTH-FEDERATED
+  - Done when: Clients authenticate with SPIFFE JWT-SVIDs from a configured trust domain bundle; SPIFFE ID mapping; expiry and audience checks; disposable SPIRE test.
+
+- [ ] **KC-KUBERNETES-SERVICE-ACCOUNTS [P2]** Kubernetes service-account token client authentication
+  - Keycloak: `KUBERNETES_SERVICE_ACCOUNTS` (EXPERIMENTAL). Depends: KC-CLIENT-AUTH-FEDERATED
+  - Done when: Clients authenticate with projected Kubernetes service-account tokens verified against the cluster issuer JWKS; namespace/account mapping; tested with a disposable kind cluster.
+
+- [ ] **KC-FIPS [P2]** FIPS 140-2/140-3 mode
+  - Keycloak: `FIPS` (DISABLED_BY_DEFAULT). Depends: OPER-01
+  - Done when: Build and runtime mode that uses only a validated cryptographic module, disables non-approved algorithms, and fails closed; documented module certificate.
+  - **Decision:** Needs a FIPS-validated crypto module and build decision (e.g. aws-lc-rs FIPS).
+
+- [ ] **KC-TRANSIENT-USERS [P2]** Transient users for identity brokering
+  - Keycloak: `TRANSIENT_USERS` (EXPERIMENTAL). Depends: FED-OIDC, FLOWS-01
+  - Done when: Per-provider option to sign in brokered users without storing them; session-only identity; no persistence after logout; audit; negatives for linking and admin access.
+
+- [ ] **KC-MULTI-SITE [P2]** Multi-site (active/passive, two data centers)
+  - Keycloak: `MULTI_SITE` (DISABLED_BY_DEFAULT). Depends: OPER-01
+  - Done when: Two-site deployment with replicated database and session state, site failover runbook and tested switchover.
+  - **Decision:** Needs staging infrastructure.
+
+- [ ] **KC-CLUSTERLESS [P2]** External session and work-cache store
+  - Keycloak: `CLUSTERLESS` (EXPERIMENTAL). Depends: OPER-01
+  - Done when: Sessions, login failures and work cache in an external store with documented consistency; restart and node-loss tests.
+  - **Decision:** Sessions already live in PostgreSQL; decide whether an external cache is needed.
+
+- [ ] **KC-CLIENT-TYPES [P2]** Client types (templates that fix allowed client settings)
+  - Keycloak: `CLIENT_TYPES` (EXPERIMENTAL). Depends: CLIENTS-01, GAP-CLIENT-POLICIES
+  - Done when: Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.
+
+- [ ] **KC-HOSTNAME-V2 [P1]** Hostname v2 options (frontend, backchannel and admin URLs)
+  - Keycloak: `HOSTNAME_V2` (DEFAULT). Depends: BASE-04
+  - Done when: Configurable hostname, backchannel-dynamic and admin hostname; issuer and endpoints derived consistently; proxy header handling with trusted proxies only; tests for each mode.
+
+- [ ] **KC-OID4VC-VCI [P2]** OpenID for Verifiable Credential Issuance (OID4VCI)
+  - Keycloak: `OID4VC_VCI` (EXPERIMENTAL). Depends: OIDC-01
+  - Done when: Credential issuer metadata, credential offer, pre-authorized code and credential endpoint for SD-JWT VC; key binding proof verified; conformance-style tests.
+
+- [ ] **KC-DECLARATIVE-UI [P2]** Declarative admin UI extension points
+  - Keycloak: `DECLARATIVE_UI` (EXPERIMENTAL). Depends: KC-ADMIN-V2
+  - Done when: Providers declare admin UI forms in data; the dashboard renders them without custom code; validation of declarations.
+
+- [ ] **KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR [P3]** Passkeys conditional-UI authenticator
+  - Keycloak: `PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR` (DEPRECATED). Depends: MFA-01
+  - Done when: Login form offers passkeys through browser autofill (conditional mediation) as an authenticator step; Chrome Playwright test with a virtual authenticator.
+  - **Decision:** Deprecated in Keycloak; confirm before building.
+
+- [ ] **KC-IPA-TUURA-FEDERATION [P2]** IPA-Tuura user federation
+  - Keycloak: `IPA_TUURA_FEDERATION` (EXPERIMENTAL). Depends: LDAP-01
+  - Done when: User lookup and authentication through an ipa-tuura bridge to FreeIPA/AD; read-only sync; disposable FreeIPA test.
+  - **Decision:** Needs a FreeIPA test environment.
+
+- [ ] **KC-LOGOUT-ALL-SESSIONS-V1 [P3]** Logout-all that skips offline sessions
+  - Keycloak: `LOGOUT_ALL_SESSIONS_V1` (DEPRECATED). Depends: MFA-01
+  - Done when: Option for logout-all to end regular sessions and keep offline tokens, matching Keycloak v1 behavior; tests both modes.
+  - **Decision:** Deprecated in Keycloak; confirm before building.
+
+- [ ] **KC-ROLLING-UPDATES-V1 [P1]** Rolling updates compatibility check
+  - Keycloak: `ROLLING_UPDATES_V1` (DEFAULT). Depends: OPER-01
+  - Done when: Command that reports whether a new version can roll over the running one (schema and config compatibility); tested across two versions.
+
+- [ ] **KC-ROLLING-UPDATES-V2 [P2]** Rolling updates for patch releases
+  - Keycloak: `ROLLING_UPDATES_V2` (PREVIEW). Depends: KC-ROLLING-UPDATES-V1
+  - Done when: Patch releases roll without downtime; mixed-version cluster test.
+
+- [ ] **KC-WORKFLOWS [P2]** Configurable workflows (lifecycle automation)
+  - Keycloak: `WORKFLOWS` (EXPERIMENTAL). Depends: ACTIONS-01
+  - Done when: Event-triggered workflows with conditions and steps (e.g. disable after inactivity, notify) defined as data; scheduler; audit; safe-failure tests.
+
+- [ ] **KC-LOG-MDC [P2]** Mapped Diagnostic Context in logs
+  - Keycloak: `LOG_MDC` (PREVIEW). Depends: OBS-OTEL
+  - Done when: Structured logs carry realm, client, user and session identifiers where known (never secrets); configurable keys; tests that sensitive values are absent.
+
+- [ ] **KC-DB-TIDB [P2]** TiDB database support
+  - Keycloak: `DB_TIDB` (EXPERIMENTAL). Depends: BASE-04
+  - Done when: Migrations and the full regression suite pass on TiDB, or a documented decision not to support it.
+  - **Decision:** Large porting effort from PostgreSQL-specific SQL; confirm demand.
+
+- [ ] **KC-INSTAGRAM-BROKER [P3]** Instagram identity broker
+  - Keycloak: `INSTAGRAM_BROKER` (DEPRECATED). Depends: GAP-SOCIAL
+  - Done when: Instagram social login preset tested against a mock provider.
+  - **Decision:** Deprecated in Keycloak; Instagram Basic Display API is retired; confirm before building.
+
 ## Auth0 dashboard reference roadmap
 
 - Planning only: [`docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md`](docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md) maps the reviewed dashboard areas to the current Rust/Next.js implementation and orders the next vertical slices. It does not mark any feature complete. The first implementation gate is the active UI-01 verification; environment identity isolation is the foundational product/data-boundary issue after that.

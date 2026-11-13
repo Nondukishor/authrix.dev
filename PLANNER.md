@@ -29,6 +29,7 @@ Use `TASKS.md` for the detailed steps, `TASK_STATUS.json` for machine-readable d
 - **P1 / Federation:** signed inbound SAML validation, encrypted assertions, both directions of SLO, cert rollover, external OIDC brokering, LDAP/AD, Kerberos.
 - **P1 / Keycloak functional parity:** groups and composite roles, client scopes/mappers, configurable authentication flows, user/admin consoles, account actions, themes, identity provider mappers, permissions.
 - **P2 / Advanced protocols and operations:** device flow, PAR, DPoP, CIBA, token exchange, SCIM, workflows, HA, SDKs, SaaS metering.
+- **Keycloak parity backlog (2026-11-14):** the 33 Keycloak 26.4.2 features still `absent` in `docs/KEYCLOAK-COMPATIBILITY.md` are `KC-*` tasks with status `todo` in `TASKS.md` ("Keycloak parity backlog") and `TASK_STATUS.json`. Order: P1 first (`KC-ACCOUNT-API`, `KC-ADMIN-API`, `KC-HOSTNAME-V2`, `KC-ROLLING-UPDATES-V1`, `KC-LOGIN-V2`, then the consoles), then P2, then deprecated P3 items only on owner confirmation. Tasks marked **Decision** wait for the owner.
 
 ## Failure → repair loop
 

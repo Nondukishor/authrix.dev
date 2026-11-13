@@ -894,3 +894,6 @@
 - Changes: Migration `0089_login_themes.sql` (`login_themes`, `realms.login_theme_id` same-tenant FK, restrict delete). `themes.rs`: install/list/export/uninstall/select buyer routes, sandboxed asset serving, `apply` under realm branding. `buyer.rs` shares `check_login_css` and image validators. `login-config` returns `messages`; `@identity/i18n` `withOverrides` applies them in the login page and form. Dashboard Branding page gains a Login themes section. `docs/THEMES.md`; matrix Themes row `local`.
 - Command and exit code: `runtime_regression.py --keycloak-gaps --port 18193` (0, track 8); `environment_regression.py` via wrapper (0, branding sections pass); `tsc --noEmit` and eslint (0); `withOverrides` helper check (0).
 - Risk: no browser test renders a themed login page.
+
+#### 2026-11-14 — Keycloak parity backlog planned
+- Added 33 `KC-*` tasks with status `todo` (7 P1, 22 P2, 4 P3), one per Keycloak 26.4.2 feature still `absent` in the compatibility matrix, with dependencies, acceptance criteria and owner decisions. Recorded in `TASKS.md`, `TASK_STATUS.json` and `PLANNER.md`. No implementation yet.
