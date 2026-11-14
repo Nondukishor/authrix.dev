@@ -1184,11 +1184,17 @@
         "FED-OIDC"
       ],
       "title": "External-to-internal token exchange v2",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Exchange a token from a configured external OIDC provider for a local token; issuer, signature, audience and expiry verified against the provider JWKS; no auto-linking by email; negatives for forged and foreign tokens.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/summary.json",
+        "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/integration-smoke.log",
+        "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/runtime-results.json",
+        "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/mutation-check.txt",
+        "scripts/external_exchange_regression.py"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2 (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2 (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. 2026-11-15: implemented. Token exchange with subject_token_type jwt or id_token and subject_issuer=<OIDC provider alias> issues an access token to the requesting confidential client only with an explicit per-provider permission. The JWT is verified with the broker's existing checks against the provider JWKS (RS256, iss, aud = broker client id, exp/iat, azp), accepted once, and mapped only through an explicit link to an enabled user; email is never used. Removing the permission revokes issued tokens. Verified by runtime_regression.py --external-exchange (mock provider, real binary, disposable database) plus --fed and --ext. Not offered: opaque external tokens, SAML/social subject tokens, refresh or ID tokens, Keycloak fine-grained permission model."
     },
     {
       "id": "KC-DYNAMIC-SCOPES",

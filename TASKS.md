@@ -364,7 +364,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Keycloak v1 token-exchange variants (internal-to-internal with audience, impersonation, external token) behind explicit per-client permission; every variant deny-by-default with negatives.
   - **Decision:** Impersonation and external-token variants need a security policy decision.
 
-- [ ] **KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2 [P2]** External-to-internal token exchange v2
+- [x] **KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2 [P2]** External-to-internal token exchange v2
   - Keycloak: `TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2` (EXPERIMENTAL). Depends: EXT-01, FED-OIDC
   - Done when: Exchange a token from a configured external OIDC provider for a local token; issuer, signature, audience and expiry verified against the provider JWKS; no auto-linking by email; negatives for forged and foreign tokens.
 

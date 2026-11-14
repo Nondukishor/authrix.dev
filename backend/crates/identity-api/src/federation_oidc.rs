@@ -414,7 +414,6 @@ pub(crate) async fn callback(
     let issuer = p.effective_issuer()?;
     let client_id = p.client_id.clone();
     let d = discovery(&issuer).await?;
-    let http = client()?;
     let r = token_request(&s, realm, &alias, &p, &d.token_endpoint, form).await?;
     if !r.status().is_success() {
         return Err((
@@ -423,60 +422,9 @@ pub(crate) async fn callback(
         ));
     }
     let tokens: TokenResponse = bounded_json(r, "token").await?;
-    if tokens.id_token.len() > 16384 {
-        return Err(invalid("oversized ID token"));
-    }
-    let resp = http
-        .get(&d.jwks_uri)
-        .send()
-        .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "JWKS unavailable".into()))?;
-    let jwks: Value = bounded_json(resp, "JWKS").await?;
-    let h = decode_header(&tokens.id_token).map_err(|_| invalid("malformed ID token"))?;
-    if h.alg != Algorithm::RS256 {
-        return Err(invalid("unsupported upstream signature algorithm"));
-    }
-    let kid = h.kid.ok_or(invalid("missing key identifier"))?;
-    let k = jwks["keys"]
-        .as_array()
-        .and_then(|a| {
-            a.iter().find(|k| {
-                k["kid"].as_str() == Some(&kid)
-                    && k["kty"] == "RSA"
-                    && k["use"].as_str().is_none_or(|v| v == "sig")
-                    && k["alg"].as_str().is_none_or(|v| v == "RS256")
-            })
-        })
-        .ok_or(invalid("verification key not found"))?;
-    let n = k["n"].as_str().ok_or(invalid("missing RSA modulus"))?;
-    let e = k["e"].as_str().ok_or(invalid("missing RSA exponent"))?;
-    let key = DecodingKey::from_rsa_components(n, e).map_err(|_| invalid("invalid RSA key"))?;
-    let mut validation = Validation::new(Algorithm::RS256);
-    validation.set_issuer(&[issuer.as_str()]);
-    validation.set_audience(&[client_id.as_str()]);
-    validation.set_required_spec_claims(&["exp", "iat", "iss", "aud", "sub"]);
-    validation.leeway = 60;
-    let token = decode::<Value>(&tokens.id_token, &key, &validation)
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid upstream ID token".into()))?;
-    let claims = &token.claims;
-    // `iat` is mandatory in OIDC Core 2 but not enforced by jsonwebtoken's required claims.
-    let now = chrono::Utc::now().timestamp();
-    if claims["iat"].as_i64().is_none_or(|iat| iat > now + 60) {
-        return Err((StatusCode::UNAUTHORIZED, "invalid upstream ID token".into()));
-    }
-    if claims["nonce"].as_str() != Some(nonce.as_str()) {
-        return Err((StatusCode::UNAUTHORIZED, "nonce mismatch".into()));
-    }
-    // OIDC Core 3.1.3.7: with several audiences the token must be authorized for this client.
-    let multi_aud = claims["aud"].as_array().is_some_and(|a| a.len() > 1);
-    if (multi_aud || !claims["azp"].is_null()) && claims["azp"].as_str() != Some(client_id.as_str())
-    {
-        return Err((StatusCode::UNAUTHORIZED, "invalid authorized party".into()));
-    }
-    let sub = claims["sub"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.len() <= 512)
-        .ok_or(invalid("invalid external subject"))?;
+    let claims =
+        &verify_upstream_jwt(&d, &issuer, &client_id, &tokens.id_token, Some(&nonce)).await?;
+    let sub = subject(claims)?;
     let upstream_sid = claims["sid"].as_str().filter(|s| s.len() <= 512);
     finish(
         &s,
@@ -496,6 +444,115 @@ pub(crate) async fn callback(
         &ret,
     )
     .await
+}
+
+/// Verifies an RS256 JWT issued by the provider: signature with a key from its discovered JWKS,
+/// issuer, audience (this broker's client id), `exp`/`iat`, `azp` and, for a browser login, the
+/// nonce. Used for the login callback and for external-to-internal token exchange.
+async fn verify_upstream_jwt(
+    d: &Discovery,
+    issuer: &str,
+    client_id: &str,
+    jwt: &str,
+    nonce: Option<&str>,
+) -> Result<Value, ApiError> {
+    if jwt.len() > 16384 {
+        return Err(invalid("oversized ID token"));
+    }
+    let resp = client()?
+        .get(&d.jwks_uri)
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "JWKS unavailable".into()))?;
+    let jwks: Value = bounded_json(resp, "JWKS").await?;
+    let h = decode_header(jwt).map_err(|_| invalid("malformed ID token"))?;
+    if h.alg != Algorithm::RS256 {
+        return Err(invalid("unsupported upstream signature algorithm"));
+    }
+    let kid = h.kid.ok_or(invalid("missing key identifier"))?;
+    let k = jwks["keys"]
+        .as_array()
+        .and_then(|a| {
+            a.iter().find(|k| {
+                k["kid"].as_str() == Some(&kid)
+                    && k["kty"] == "RSA"
+                    && k["use"].as_str().is_none_or(|v| v == "sig")
+                    && k["alg"].as_str().is_none_or(|v| v == "RS256")
+            })
+        })
+        .ok_or(invalid("verification key not found"))?;
+    let n = k["n"].as_str().ok_or(invalid("missing RSA modulus"))?;
+    let e = k["e"].as_str().ok_or(invalid("missing RSA exponent"))?;
+    let key = DecodingKey::from_rsa_components(n, e).map_err(|_| invalid("invalid RSA key"))?;
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.set_issuer(&[issuer]);
+    validation.set_audience(&[client_id]);
+    validation.set_required_spec_claims(&["exp", "iat", "iss", "aud", "sub"]);
+    validation.leeway = 60;
+    let token = decode::<Value>(jwt, &key, &validation)
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid upstream ID token".into()))?;
+    let claims = token.claims;
+    // `iat` is mandatory in OIDC Core 2 but not enforced by jsonwebtoken's required claims.
+    let now = chrono::Utc::now().timestamp();
+    if claims["iat"].as_i64().is_none_or(|iat| iat > now + 60) {
+        return Err((StatusCode::UNAUTHORIZED, "invalid upstream ID token".into()));
+    }
+    if let Some(nonce) = nonce
+        && claims["nonce"].as_str() != Some(nonce)
+    {
+        return Err((StatusCode::UNAUTHORIZED, "nonce mismatch".into()));
+    }
+    // OIDC Core 3.1.3.7: with several audiences the token must be authorized for this client.
+    let multi_aud = claims["aud"].as_array().is_some_and(|a| a.len() > 1);
+    if (multi_aud || !claims["azp"].is_null()) && claims["azp"].as_str() != Some(client_id) {
+        return Err((StatusCode::UNAUTHORIZED, "invalid authorized party".into()));
+    }
+    Ok(claims)
+}
+
+fn subject(claims: &Value) -> Result<&str, ApiError> {
+    claims["sub"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 512)
+        .ok_or(invalid("invalid external subject"))
+}
+
+/// An external identity proven by a provider-signed JWT and resolved through an explicit link.
+pub(crate) struct ExchangedSubject {
+    pub provider: Uuid,
+    pub tenant: Uuid,
+    pub user: Uuid,
+    pub expires_at: i64,
+}
+
+/// External-to-internal token exchange (KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2): verifies `jwt`
+/// against the enabled OIDC provider `alias` and returns the explicitly linked local user.
+/// An unlinked subject is refused; there is no first broker login and no email matching here.
+/// OAuth 2.0 social presets issue no verifiable JWT and are refused.
+pub(crate) async fn exchanged_subject(
+    s: &AppState,
+    realm: Uuid,
+    alias: &str,
+    jwt: &str,
+) -> Result<Option<ExchangedSubject>, ApiError> {
+    let p = provider(s, realm, alias).await?;
+    if p.oauth2().is_some() {
+        return Err(invalid("provider issues no verifiable token"));
+    }
+    let issuer = p.effective_issuer()?;
+    let d = discovery(&issuer).await?;
+    let claims = verify_upstream_jwt(&d, &issuer, &p.client_id, jwt, None).await?;
+    let sub = subject(&claims)?;
+    let expires_at = claims["exp"].as_i64().ok_or(invalid("missing expiry"))?;
+    let user: Option<Uuid> = sqlx::query_scalar("SELECT l.user_id FROM external_identity_links l JOIN users u ON u.id=l.user_id AND u.tenant_id=l.tenant_id WHERE l.provider_id=$1 AND l.realm_id=$2 AND l.issuer=$3 AND l.external_sub=$4 AND l.tenant_id=$5 AND u.enabled")
+        .bind(p.id).bind(realm).bind(&p.issuer).bind(sub).bind(p.tenant)
+        .fetch_optional(&s.pool).await.map_err(db_error)?;
+    Ok(user.map(|user| ExchangedSubject {
+        provider: p.id,
+        tenant: p.tenant,
+        user,
+        expires_at,
+    }))
 }
 
 /// Exchanges the code at the pinned token endpoint and reads the pinned profile endpoint.

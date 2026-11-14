@@ -1,4 +1,5 @@
-//! Owner-approved, one-hop, same-realm exchange. No impersonation or external tokens.
+//! Owner-approved, one-hop, same-realm exchange, and external-to-internal exchange of a token
+//! signed by an explicitly permitted OIDC provider for an explicitly linked user. No impersonation.
 use crate::*;
 #[derive(Deserialize)]
 pub(super) struct Permission {
@@ -30,13 +31,95 @@ pub(super) async fn disallow(
 fn error(v: &'static str) -> ApiError {
     (StatusCode::BAD_REQUEST, v.into())
 }
+const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
+/// Subject token types accepted from an external provider: a JWT (RFC 8693) or an ID token.
+const EXTERNAL_TYPES: [&str; 2] = [
+    "urn:ietf:params:oauth:token-type:jwt",
+    "urn:ietf:params:oauth:token-type:id_token",
+];
+
+#[derive(Deserialize)]
+pub(super) struct ExternalPermission {
+    client: Uuid,
+    alias: String,
+}
+/// Lets a confidential client exchange tokens from one OIDC provider of the same realm.
+pub(super) async fn allow_external(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+    Json(q): Json<ExternalPermission>,
+) -> Result<StatusCode, ApiError> {
+    let done = sqlx::query("INSERT INTO oauth_external_exchange_permissions(realm_id,client_pk,provider_id) SELECT c.realm_id,c.id,p.id FROM oauth_clients c JOIN external_identity_providers p ON p.realm_id=c.realm_id AND p.alias=$3 AND p.protocol='oidc' WHERE c.realm_id=$1 AND c.id=$2 AND c.client_type='confidential' AND c.enabled ON CONFLICT DO NOTHING")
+        .bind(realm).bind(q.client).bind(&q.alias).execute(&s.pool).await.map_err(db_error)?;
+    if done.rows_affected() == 0 {
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oauth_external_exchange_permissions x JOIN external_identity_providers p ON p.id=x.provider_id WHERE x.realm_id=$1 AND x.client_pk=$2 AND p.alias=$3)")
+            .bind(realm).bind(q.client).bind(&q.alias).fetch_one(&s.pool).await.map_err(db_error)?;
+        return if exists {
+            Ok(StatusCode::NO_CONTENT)
+        } else {
+            Err((
+                StatusCode::NOT_FOUND,
+                "confidential client or OIDC provider not found".into(),
+            ))
+        };
+    }
+    Ok(StatusCode::CREATED)
+}
+/// Removes the permission; tokens already issued through it are revoked by a trigger.
+pub(super) async fn disallow_external(
+    Path((realm, client, alias)): Path<(Uuid, Uuid, String)>,
+    State(s): State<Shared>,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("DELETE FROM oauth_external_exchange_permissions x USING external_identity_providers p WHERE p.id=x.provider_id AND x.realm_id=$1 AND x.client_pk=$2 AND p.alias=$3")
+        .bind(realm).bind(client).bind(&alias).execute(&s.pool).await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The authenticated confidential client: `(id, tenant, third_party)`.
+async fn confidential_client(
+    s: &AppState,
+    realm: Uuid,
+    headers: &HeaderMap,
+    q: &oauth::TokenRequest,
+) -> Result<(Uuid, Uuid, bool), ApiError> {
+    let client=sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,c.third_party,r.tenant_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND c.client_type='confidential'")
+        .bind(realm).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(error("invalid_client"))?;
+    oauth::authenticate_client(
+        s,
+        realm,
+        &client,
+        headers,
+        &q.client_id,
+        oauth::ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await?;
+    Ok((
+        client.try_get("id").map_err(db_error)?,
+        client.try_get("tenant_id").map_err(db_error)?,
+        client.try_get("third_party").map_err(db_error)?,
+    ))
+}
+
 pub(super) async fn token(
     s: &AppState,
     realm: Uuid,
     headers: &HeaderMap,
     q: &oauth::TokenRequest,
 ) -> Result<Json<oauth::TokenResponse>, ApiError> {
-    if q.subject_token_type.as_deref() != Some("urn:ietf:params:oauth:token-type:access_token")
+    if q.subject_token_type
+        .as_deref()
+        .is_some_and(|t| EXTERNAL_TYPES.contains(&t))
+    {
+        return external(s, realm, headers, q).await;
+    }
+    if q.subject_issuer.is_some() {
+        return Err(error("invalid_request"));
+    }
+    if q.subject_token_type.as_deref() != Some(ACCESS_TOKEN)
         || q.requested_token_type
             .as_deref()
             .is_some_and(|v| v != "urn:ietf:params:oauth:token-type:access_token")
@@ -176,5 +259,157 @@ pub(super) async fn token(
         scope,
         id_token: None,
         issued_token_type: Some("urn:ietf:params:oauth:token-type:access_token"),
+    }))
+}
+
+/// External-to-internal exchange: a JWT signed by the OIDC provider named in `subject_issuer`
+/// becomes an access token for the requesting confidential client. Every check denies by default:
+/// the client needs an explicit permission for that provider, the token is verified against the
+/// provider's JWKS (signature, issuer, audience, expiry), each subject token is accepted once, and
+/// only an explicitly linked, enabled user qualifies. Email is never used to find or link a user.
+async fn external(
+    s: &AppState,
+    realm: Uuid,
+    headers: &HeaderMap,
+    q: &oauth::TokenRequest,
+) -> Result<Json<oauth::TokenResponse>, ApiError> {
+    let alias = q
+        .subject_issuer
+        .as_deref()
+        .filter(|a| (2..=100).contains(&a.len()))
+        .ok_or(error("invalid_request"))?;
+    if q
+        .requested_token_type
+        .as_deref()
+        .is_some_and(|v| v != ACCESS_TOKEN)
+        || q.actor_token.is_some()
+        || q.actor_token_type.is_some()
+        || q.requested_subject.is_some()
+        || q.resource.is_some()
+        // The token is issued to the requesting client only.
+        || q.audience.as_deref().is_some_and(|a| a != q.client_id)
+    {
+        return Err(error("invalid_request"));
+    }
+    let (client, tenant, third_party) = confidential_client(s, realm, headers, q).await?;
+    let proof = dpop::check(s, realm, headers, "POST", "token", None).await?;
+    let permitted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oauth_external_exchange_permissions x JOIN external_identity_providers p ON p.id=x.provider_id AND p.enabled WHERE x.realm_id=$1 AND x.client_pk=$2 AND p.alias=$3)")
+        .bind(realm).bind(client).bind(alias).fetch_one(&s.pool).await.map_err(db_error)?;
+    if !permitted {
+        return Err(error("invalid_target"));
+    }
+    let jwt = q
+        .subject_token
+        .as_deref()
+        .filter(|t| !t.is_empty() && t.len() <= 16384)
+        .ok_or(error("invalid_grant"))?;
+    // Verification failures are not distinguished to the caller; server faults stay visible.
+    let found = match crate::federation_oidc::exchanged_subject(s, realm, alias, jwt).await {
+        Ok(found) => found,
+        Err(e) if e.0.is_server_error() && e.0 != StatusCode::BAD_GATEWAY => return Err(e),
+        Err(_) => return Err(error("invalid_grant")),
+    };
+    let subject = found.ok_or(error("invalid_grant"))?;
+    if subject.tenant != tenant {
+        return Err(error("invalid_grant"));
+    }
+    let user = subject.user;
+    let lifetime = (subject.expires_at - chrono::Utc::now().timestamp())
+        .min(oauth::token_lifetimes(third_party).0);
+    if lifetime < 1 {
+        return Err(error("invalid_grant"));
+    }
+    let acr = "urn:identity:loa:1";
+    if flows::gate(&s.pool, realm, tenant, user, acr).await? != flows::Gate::Open {
+        return Err(error("invalid_grant"));
+    }
+    let requested = q.scope.as_deref().unwrap_or("openid");
+    if !oauth::scope_ok(requested) {
+        return Err(error("invalid_scope"));
+    }
+    let wanted: Vec<&str> = requested.split_ascii_whitespace().collect();
+    if !wanted.contains(&"openid") {
+        return Err(error("invalid_scope"));
+    }
+    // Role policies apply. No user consent is recorded, so only requested scopes are granted.
+    let current = client_scopes::prepare(&s.pool, realm, client, tenant, user, requested).await?;
+    let scope = current
+        .scope
+        .split_ascii_whitespace()
+        .filter(|v| wanted.contains(v))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query(
+        "DELETE FROM oauth_external_exchange_replay WHERE realm_id=$1 AND expires_at<now()",
+    )
+    .bind(realm)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    let fresh = sqlx::query("INSERT INTO oauth_external_exchange_replay(token_hash,realm_id,expires_at) VALUES($1,$2,to_timestamp($3)+interval '60 seconds') ON CONFLICT DO NOTHING")
+        .bind(oauth::digest(jwt)).bind(realm).bind(subject.expires_at as f64)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    if fresh.rows_affected() == 0 {
+        return Err(error("invalid_grant"));
+    }
+    let event = serde_json::json!({
+        "user": hooks::user_summary(&s.pool, tenant, user).await?,
+        "client": { "client_id": q.client_id },
+        "audience": q.client_id,
+        "subject_issuer": alias,
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "scope": scope,
+    });
+    let hook_claims = hooks::decide(
+        s,
+        tenant,
+        realm,
+        hooks::Trigger::CredentialsExchange,
+        Some(user),
+        event,
+    )
+    .await?
+    .ok_or(error("invalid_grant"))?;
+    // Tokens are bound to a server session so sign-out, logout-all and session expiry end them.
+    // The session token itself is never returned.
+    let auth_version = crate::current_auth_version(&s.pool, tenant, user).await?;
+    let session = crate::issue_session_with_source_and_details(
+        s,
+        tenant,
+        user,
+        &assurance::Assurance {
+            amr: vec!["federated".into()],
+            acr: acr.into(),
+        },
+        auth_version,
+        None,
+        serde_json::json!({ "realm_id": realm, "source": "external_token_exchange", "subject_issuer": alias }),
+    )
+    .await
+    .map_err(|_| error("invalid_grant"))?;
+    let access = oauth::opaque();
+    sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,hook_claims,external_provider_id) VALUES($1,$2,$3,$4,$5,$6,'access',$7,now()+make_interval(secs=>$8),$9,$10,$11,$12)")
+        .bind(oauth::digest(&access)).bind(Uuid::new_v4()).bind(realm).bind(client).bind(tenant).bind(user).bind(&scope).bind(lifetime as f64)
+        .bind(Sha256::digest(session.as_bytes()).to_vec()).bind(proof.as_deref()).bind(serde_json::Value::Object(hook_claims)).bind(subject.provider)
+        .execute(&mut *tx).await.map_err(db_error)?;
+    crate::audit_user(
+        &mut tx,
+        tenant,
+        user,
+        "token.issued",
+        user,
+        serde_json::json!({ "realm_id": realm, "client_pk": client, "scope": scope.clone(), "subject_issuer": alias }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(oauth::TokenResponse {
+        access_token: access,
+        token_type: if proof.is_some() { "DPoP" } else { "Bearer" },
+        expires_in: lifetime as u64,
+        refresh_token: None,
+        scope,
+        id_token: None,
+        issued_token_type: Some(ACCESS_TOKEN),
     }))
 }

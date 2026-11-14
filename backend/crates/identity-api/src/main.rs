@@ -1277,6 +1277,14 @@ async fn main() {
             axum::routing::delete(exchange::disallow),
         )
         .route(
+            "/v1/realms/{realm_id}/external-exchange-permissions",
+            post(exchange::allow_external),
+        )
+        .route(
+            "/v1/realms/{realm_id}/external-exchange-permissions/{client}/{alias}",
+            axum::routing::delete(exchange::disallow_external),
+        )
+        .route(
             "/v1/tenants/{tenant_id}/users/{user_id}/required-actions",
             get(required_actions::list),
         )

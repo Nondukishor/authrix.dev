@@ -440,6 +440,8 @@ pub(super) struct TokenRequest {
     pub audience: Option<String>,
     pub subject_token: Option<String>,
     pub subject_token_type: Option<String>,
+    /// External-to-internal exchange: the alias of the OIDC provider that issued `subject_token`.
+    pub subject_issuer: Option<String>,
     pub requested_token_type: Option<String>,
     pub actor_token: Option<String>,
     pub actor_token_type: Option<String>,

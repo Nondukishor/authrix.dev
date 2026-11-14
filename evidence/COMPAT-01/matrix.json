@@ -181,9 +181,11 @@
       "keycloak": "External to Internal Token Exchange version 2",
       "kc_key": "TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/summary.json"
+      ],
+      "difference": "A confidential client exchanges a JWT or ID token signed by an OIDC provider of its realm (`subject_issuer` = provider alias) for its own access token. It needs an explicit permission for that provider. The token is verified against the provider JWKS (RS256, issuer, audience = broker client id, expiry, azp), is accepted once, and maps only to an explicitly linked enabled user; email is never used. No refresh or ID token is issued. Opaque external tokens, SAML and OAuth 2.0 social presets are not accepted, and permissions are a /v1 operator API, not Keycloak fine-grained permissions."
     },
     {
       "id": "feature.WEB_AUTHN",

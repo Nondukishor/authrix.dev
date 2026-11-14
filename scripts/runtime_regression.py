@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--pkjwt', action='store_true')
     parser.add_argument('--telemetry', action='store_true')
     parser.add_argument('--dynamic-scopes', action='store_true')
+    parser.add_argument('--external-exchange', action='store_true')
     parser.add_argument('--account-console', action='store_true', help='Account Console v3 in a real browser through the Next.js dashboard')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
@@ -64,6 +65,7 @@ def main():
     if args.kerberos: OUT=ROOT/'evidence/KERB-01'
     if args.clients: OUT=ROOT/'evidence/CLIENTS-01'
     if args.dynamic_scopes: OUT=ROOT/'evidence/KC-DYNAMIC-SCOPES'
+    if args.external_exchange: OUT=ROOT/'evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2'
     if args.scim: OUT=ROOT/'evidence/SCIM-01'
     if args.ext: OUT=ROOT/'evidence/EXT-01'
     if args.authz: OUT=ROOT/'evidence/AUTHZ-01'
@@ -89,7 +91,7 @@ def main():
     if args.oidc:env['VERIFY_OIDC']='1'
     # The WebAuthn origin follows the browser origin so suites can run on any free port.
     env.update(BROWSER_ORIGIN=test_origin,WEBAUTHN_ORIGIN=test_origin,LISTEN_ADDR=f'127.0.0.1:{args.port}',ALLOW_INSECURE_BROWSER_COOKIES='true')
-    if args.fed:
+    if args.fed or args.external_exchange:
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
@@ -179,7 +181,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
@@ -190,6 +192,7 @@ def main():
                     elif args.scim:scripts=["scripts/scim_regression.py"]
                     elif args.clients:scripts=["scripts/clients_regression.py"]
                     elif args.dynamic_scopes:scripts=["scripts/dynamic_scopes_regression.py"]
+                    elif args.external_exchange:scripts=["scripts/external_exchange_regression.py"]
                     elif args.session:scripts=["scripts/session_refresh_regression.py"]
                     elif args.recovery_codes:scripts=["scripts/recovery_codes_regression.py"]
                     elif args.email_mfa:scripts=["scripts/email_mfa_regression.py"]

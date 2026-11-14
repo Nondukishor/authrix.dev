@@ -1,0 +1,42 @@
+{
+  "task": "KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2",
+  "date": "2026-11-15",
+  "environment": "macOS host; real identity-api debug binary; disposable PostgreSQL database in the Docker Compose postgres service; scriptable TLS mock OIDC provider from scripts/fed_oidc_regression.py with a per-run test CA",
+  "changes": [
+    "migrations/0094_external_token_exchange.sql: oauth_external_exchange_permissions (client x OIDC provider, deny by default), oauth_external_exchange_replay (single-use subject tokens), oauth_tokens.external_provider_id, trigger that revokes issued tokens when a permission is removed; provider deletion cascades",
+    "federation_oidc.rs: upstream JWT verification (RS256 key from discovered JWKS, iss, aud = broker client id, exp/iat, azp, optional nonce) moved into verify_upstream_jwt and shared by the login callback and exchanged_subject(); exchanged_subject resolves only an explicit external_identity_links row for an enabled user; OAuth 2.0 social presets are refused",
+    "exchange.rs: token-exchange with subject_token_type jwt or id_token plus subject_issuer=<provider alias>: confidential client, permission for that enabled provider, verification failures reported as invalid_grant, single use, flows gate, requested scopes only (role policies apply), CredentialsExchange hook, server session bound (amr federated, loa:1), lifetime capped by the subject token's exp and the client access lifetime, audit token.issued with subject_issuer; subject_issuer is refused on the internal exchange path",
+    "exchange.rs/main.rs: POST /v1/realms/{realm_id}/external-exchange-permissions {client, alias}; DELETE /v1/realms/{realm_id}/external-exchange-permissions/{client}/{alias} (operator token)",
+    "oauth.rs: TokenRequest.subject_issuer",
+    "scripts/external_exchange_regression.py and runtime_regression.py --external-exchange"
+  ],
+  "commands": [
+    {"command": ".venv/bin/python scripts/runtime_regression.py --external-exchange --port <free>", "exit": 0, "log": "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/integration-smoke.log", "result": "94 migrations, idempotent restart, regression PASS"},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --fed --port <free>", "exit": 0, "log": "evidence/FED-OIDC/integration-smoke.log", "result": "login callback still passes every malicious-provider negative after the refactor"},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --ext --port <free>", "exit": 0, "log": "evidence/EXT-01/integration-smoke.log", "result": "internal exchange unchanged"},
+    {"command": "cargo test -p identity-api", "exit": 0, "result": "148 passed"},
+    {"command": "cargo clippy -p identity-api --all-targets -- -D warnings", "exit": 0},
+    {"command": "runtime mutation check", "log": "evidence/KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2/mutation-check.txt", "result": "permission, replay and audience checks each removed in turn; the regression fails every time"}
+  ],
+  "positive_cases": [
+    "permitted confidential client exchanges a provider-signed JWT for the explicitly linked user; token introspects as that user and works at UserInfo",
+    "subject_token_type id_token is accepted as well as jwt",
+    "audit token.issued records subject_issuer"
+  ],
+  "negative_cases": [
+    "no permission, public client permission, unknown provider, disabled provider, permission removed (invalid_target / 404)",
+    "missing subject_issuer, foreign audience, refresh token requested, requested_subject, actor token, scope without openid, empty or oversized subject token, subject_issuer on the internal access_token path",
+    "replayed subject token",
+    "wrong issuer, wrong audience, several audiences without azp, wrong azp, expired, future iat, missing exp, unknown kid, foreign key with the same kid, tampered signature, alg none, HS256 keyed with the provider public key",
+    "unlinked subject whose email and username match a local user: refused, no link created",
+    "disabled linked user; wrong client secret (401); admin endpoints without the operator token (401)",
+    "removing the permission revokes the token issued through it"
+  ],
+  "not_covered": [
+    "Keycloak request details: subject_issuer is the provider alias as in Keycloak, but the Keycloak per-provider token-exchange permission model and the Admin REST API representation are not implemented (KC-ADMIN-API, KC-ADMIN-FINE-GRAINED-AUTHZ)",
+    "opaque external access tokens validated through userinfo or introspection; only provider-signed RS256 JWTs are accepted",
+    "SAML assertions and OAuth 2.0 social presets as subject tokens",
+    "no refresh token or ID token is issued; unlinking an identity does not revoke tokens already issued",
+    "tested against the local mock provider and not against a running Keycloak"
+  ]
+}
