@@ -435,6 +435,22 @@ pub(super) async fn jwks(
     }).collect();
     Ok(Json(json!({"keys":keys?})))
 }
+/// A live, unrevoked user access token of this realm whose client, user, session and (for an
+/// exchanged token) parent are all still valid. Columns: `dpop_jkt`, `user_id`, `tenant_id`,
+/// `client_pk`, `scope`, `session_hash`.
+pub(crate) async fn active_user_token(
+    pool: &PgPool,
+    realm: Uuid,
+    token: &str,
+) -> Result<Option<sqlx::postgres::PgRow>, ApiError> {
+    let hash = Sha256::digest(token.as_bytes()).to_vec();
+    sqlx::query("SELECT t.dpop_jkt,t.user_id,t.tenant_id,t.client_pk,t.scope,t.session_hash FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled JOIN oauth_clients own_client ON own_client.id=t.client_pk AND own_client.realm_id=t.realm_id AND own_client.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())")
+        .bind(hash)
+        .bind(realm)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_error)
+}
 pub(super) async fn userinfo(
     method: axum::http::Method,
     Path(realm): Path<Uuid>,
@@ -451,9 +467,9 @@ pub(super) async fn userinfo(
         })
         .filter(|x| x.len() == 96)
         .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
-    let hash = Sha256::digest(token.as_bytes()).to_vec();
-    let row=sqlx::query("SELECT t.dpop_jkt,t.user_id,t.tenant_id,t.client_pk,t.scope FROM oauth_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id AND u.realm_id=t.realm_id AND u.enabled JOIN oauth_clients own_client ON own_client.id=t.client_pk AND own_client.realm_id=t.realm_id AND own_client.enabled WHERE t.token_hash=$1 AND t.realm_id=$2 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at>now() AND (t.parent_token_hash IS NULL OR EXISTS (SELECT 1 FROM oauth_tokens parent JOIN oauth_clients source ON source.id=parent.client_pk AND source.enabled WHERE parent.token_hash=t.parent_token_hash AND parent.revoked_at IS NULL AND parent.consumed_at IS NULL AND parent.expires_at>now())) AND EXISTS (SELECT 1 FROM user_sessions ss WHERE ss.token_hash=t.session_hash AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id AND ss.realm_id=t.realm_id AND ss.expires_at>now())")
- .bind(hash).bind(realm).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"invalid_token".into()))?;
+    let row = active_user_token(&s.pool, realm, token)
+        .await?
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
     let bound: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
     let scheme = headers
         .get(AUTHORIZATION)

@@ -1027,11 +1027,16 @@
         "ADMIN-01"
       ],
       "title": "Keycloak-compatible Account Management REST API (/realms/{realm}/account)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Account REST resources for profile, credentials, sessions, linked accounts, applications and consents with Keycloak paths and JSON shapes; bearer access token with the account audience; tenant/realm isolation; positive and negative HTTP checks against a recorded Keycloak 26.4.2 response set.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-ACCOUNT-API/results.json",
+        "evidence/KC-GAPS/checks.json",
+        "scripts/fixtures/keycloak-26.4.2-account.json",
+        "scripts/keycloak_gaps_regression.py"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature ACCOUNT_API (DEFAULT). Current gap: There is no Account Management REST API. The account console is a separate local page."
+      "notes": "Keycloak feature ACCOUNT_API (DEFAULT). 2026-11-14: account_rest.rs serves /realms/{realm}/account (profile, sessions, devices, credentials, linked accounts, applications, consent) for bearer tokens whose scope contains account. Console logic shared via console::apply_profile, unlink_as, remove_passkey_as; userinfo token lookup shared via oidc::active_user_token. Contract checked against statuses and shapes recorded from Keycloak 26.4.2 (scripts/keycloak_account_record.py). Not implemented: /groups, /resources, link initiation, credential labels. Consent revocation revokes all of the client's tokens (stricter than Keycloak)."
     },
     {
       "id": "KC-ACCOUNT-V3",

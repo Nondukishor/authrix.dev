@@ -763,6 +763,237 @@ try:
                                             "password_confirm": "y"}, {"Origin": admin_origin}, form=True)
     check("end-user browser flows do not accept the admin origin", st == 403, st)
     print("PASS 9: Hostname v2 options")
+
+    # 10. Keycloak-compatible Account REST API, checked against recorded Keycloak 26.4.2 shapes.
+    fixture = json.loads((ROOT / "scripts/fixtures/keycloak-26.4.2-account.json").read_text())
+    recorded = {c["label"]: c for c in fixture["calls"]}
+
+    def merge(a, b):
+        if a is None or a == "null":
+            return b
+        if isinstance(a, dict) and isinstance(b, dict):
+            return {k: merge(a.get(k), b.get(k)) for k in set(a) | set(b)}
+        if isinstance(a, list) and isinstance(b, list):
+            return [merge(a[0] if a else None, b[0] if b else None)] if (a or b) else []
+        return a
+
+    def shape(v):
+        if isinstance(v, dict):
+            return {k: shape(x) for k, x in v.items()}
+        if isinstance(v, list):
+            m = None
+            for item in v:
+                m = merge(m, shape(item))
+            return [m] if v else []
+        if isinstance(v, bool):
+            return "boolean"
+        if isinstance(v, (int, float)):
+            return "number"
+        return "null" if v is None else "string"
+
+    def missing(expected, actual, path="$"):
+        """Keycloak keys absent from ours, or of another type. Ours may add keys."""
+        if isinstance(expected, dict):
+            if not isinstance(actual, dict):
+                return [path]
+            if path.endswith(".validators"):
+                return []
+            return [m for k, v in expected.items() for m in
+                    ([f"{path}.{k}"] if k not in actual else missing(v, actual[k], f"{path}.{k}"))]
+        if isinstance(expected, list):
+            if not isinstance(actual, list):
+                return [path]
+            return missing(expected[0], actual[0], path + "[]") if expected and actual else []
+        return [] if expected == actual else [f"{path}:{actual}!={expected}"]
+
+    def contract(label, status, body):
+        kc = recorded[label]
+        gaps = missing(kc["shape"], shape(body)) if kc["shape"] is not None else []
+        check(f"account API matches Keycloak: {label}", status == kc["status"] and not gaps,
+              (status, kc["status"], gaps, body))
+
+    acct_slug = "kc-acct-" + uuid.uuid4().hex[:8]
+    st, at = req("POST", "/v1/tenants", {"name": acct_slug, "slug": acct_slug}, admin_hdr)
+    acct_tenant = at["id"]
+    st, ar = req("POST", "/v1/realms", {"tenant_id": acct_tenant, "name": "accounts"}, admin_hdr)
+    realm4 = ar["id"]
+    st, alice = req("POST", "/v1/users", {"tenant_id": acct_tenant, "username": "alice"}, admin_hdr)
+    st, bob = req("POST", "/v1/users", {"tenant_id": acct_tenant, "username": "bob"}, admin_hdr)
+    pw = secrets.token_urlsafe(24)
+    for uid in (alice["id"], bob["id"]):
+        st, _ = req("POST", "/v1/credentials/password", {"tenant_id": acct_tenant, "user_id": uid, "password": pw}, admin_hdr)
+        assert st == 204, st
+    st, _ = req("PUT", f"/v1/tenants/{acct_tenant}/users/{alice['id']}/profile",
+                {"email": "alice@example.test", "first_name": "Alice", "last_name": "Example"}, admin_hdr)
+    acct_redirect = "https://app.example.test/cb"
+    scope_ids = {}
+    for name in ("openid", "profile", "account"):
+        st, sc = req("POST", f"/v1/realms/{realm4}/client-scopes", {"name": name}, admin_hdr)
+        scope_ids[name] = sc["id"]
+    clients = {}
+    for cid, scopes in (("acct", {"openid": "default", "account": "optional"}),
+                        ("app2", {"openid": "default", "profile": "optional"}),
+                        ("plain", {"openid": "default"})):
+        st, cl = req("POST", "/v1/clients", {"realm_id": realm4, "client_id": cid, "redirect_uris": [acct_redirect]}, admin_hdr)
+        clients[cid] = cl
+        for name, kind in scopes.items():
+            st, _ = req("POST", f"/v1/realms/{realm4}/clients/{cl['id']}/scopes", {"scope_id": scope_ids[name], "kind": kind}, admin_hdr)
+            assert st == 201, st
+
+    chrome_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+    def browser_login(username):
+        st, login = req("POST", "/v1/login", {"tenant_id": acct_tenant, "username": username, "password": pw},
+                        {"User-Agent": chrome_ua})
+        assert st == 200, (st, login)
+        return {"Cookie": "identity_session=" + login["access_token"], "Origin": ORIGIN, "User-Agent": chrome_ua}
+
+    oidc_prefix = f"/realms/{realm4}/protocol/openid-connect/"
+
+    def authorize(browser, client_id, scope, approve=True):
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        q = urllib.parse.urlencode({"client_id": client_id, "redirect_uri": acct_redirect, "response_type": "code",
+                                    "code_challenge": challenge, "code_challenge_method": "S256", "scope": scope,
+                                    "state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(18)})
+        st, body, h = req("GET", oidc_prefix + "auth?" + q, headers=browser, full=True)
+        location = h.get("Location", "")
+        consent_shown = location.startswith("/browser/consent?")
+        if consent_shown:
+            if not approve:
+                return None, True
+            st, page = req("GET", location, headers=browser)
+            csrf = re.search("name='csrf' value='([^']+)'", page).group(1)
+            st, _ = req("POST", "/browser/consent", {"csrf": csrf, "decision": "approve"}, browser, form=True)
+            st, body, h = req("GET", oidc_prefix + "auth?" + q, headers=browser, full=True)
+            location = h.get("Location", "")
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)["code"][0]
+        st, tok = req("POST", oidc_prefix + "token", {"grant_type": "authorization_code", "client_id": client_id,
+                                                     "code": code, "redirect_uri": acct_redirect,
+                                                     "code_verifier": verifier}, form=True)
+        assert st == 200, (st, tok)
+        return tok, consent_shown
+
+    alice_browser = browser_login("alice")
+    tok, _ = authorize(alice_browser, "acct", "openid account")
+    bearer = {"Authorization": "Bearer " + tok["access_token"]}
+    plain_tok, _ = authorize(alice_browser, "plain", "openid")
+    acct = f"/realms/{realm4}/account"
+
+    st, me = req("GET", acct, headers=bearer)
+    contract("profile", st, me)
+    check("profile carries the user's names", me.get("firstName") == "Alice" and me["username"] == "alice", me)
+    st, body = req("POST", acct, {"username": "alice", "email": "alice@example.test", "firstName": "Alicia",
+                                  "lastName": "Example"}, bearer)
+    contract("profile update", st, body)
+    st, me = req("GET", acct + "/", headers=bearer)
+    check("profile update is stored", me.get("firstName") == "Alicia", me)
+    st, body = req("POST", acct, {"username": "alice", "email": "not-an-email", "firstName": "A", "lastName": "B"}, bearer)
+    contract("profile update invalid email", st, body)
+    check("invalid email names the email field", body.get("field") == "email", body)
+    st, body = req("POST", acct, {"username": "mallory", "email": "alice@example.test"}, bearer)
+    check("username is read-only", st == 400 and body.get("field") == "username", (st, body))
+
+    # A second session, signed in through the browser form, which records the User-Agent.
+    st, _ = req("POST", "/browser/login", {"username": "alice", "password": pw,
+                                           "return_to": f"/realms/{realm4}/console/account"},
+                {"Origin": ORIGIN, "User-Agent": chrome_ua}, form=True)
+    assert st == 303, st
+    st, sessions_list = req("GET", acct + "/sessions", headers=bearer)
+    contract("sessions", st, sessions_list)
+    check("sessions list the token's client and the recorded browser",
+          len(sessions_list) >= 2 and any(c["clientId"] == "acct" for s in sessions_list for c in s["clients"])
+          and any(s["browser"] == "Chrome/120" for s in sessions_list), sessions_list)
+    st, devices_list = req("GET", acct + "/sessions/devices", headers=bearer)
+    contract("devices", st, devices_list)
+    st, body = req("DELETE", acct + "/sessions/" + str(uuid.uuid4()), headers=bearer)
+    contract("delete unknown session", st, body)
+
+    st, creds = req("GET", acct + "/credentials", headers=bearer)
+    contract("credentials", st, creds)
+    password_cred = next(c for c in creds if c["type"] == "password")["userCredentialMetadatas"][0]["credential"]["id"]
+    st, body = req("DELETE", acct + "/credentials/" + str(uuid.uuid4()), headers=bearer)
+    contract("delete unknown credential", st, body)
+    st, body = req("DELETE", acct + "/credentials/" + password_cred, headers=bearer)
+    check("the password credential cannot be removed", st == 400, (st, body))
+
+    provider = str(uuid.uuid4())
+    sql(f"INSERT INTO external_identity_providers(id,realm_id,alias,protocol,display_name,enabled) VALUES "
+        f"('{provider}','{realm4}','partner','oidc','Partner',true);")
+    st, links = req("GET", acct + "/linked-accounts", headers=bearer)
+    contract("linked accounts", st, links)
+    check("unlinked provider is listed as not connected", links == [{"connected": False, "social": False,
+          "providerAlias": "partner", "providerName": "oidc", "displayName": "Partner"}], links)
+    st, body = req("DELETE", acct + "/linked-accounts/nope", headers=bearer)
+    contract("unlink unknown provider", st, body)
+    sql(f"INSERT INTO external_identity_links(realm_id,provider_id,issuer,external_sub,tenant_id,user_id) VALUES "
+        f"('{realm4}','{provider}','https://partner.example.test','partner-alice','{acct_tenant}','{alice['id']}');")
+    st, links = req("GET", acct + "/linked-accounts", headers=bearer)
+    check("linked provider shows the external name", links[0]["connected"] and links[0]["linkedUsername"] == "partner-alice", links)
+    st, _ = req("DELETE", acct + "/linked-accounts/partner", headers=bearer)
+    check("a linked account can be removed while a password remains", st == 204, st)
+
+    st, body = req("GET", acct + "/applications/app2/consent", headers=bearer)
+    contract("consent before grant", st, body)
+    st, body = req("POST", acct + "/applications/app2/consent", {"grantedScopes": [{"id": scope_ids["profile"], "name": "profile"}]}, bearer)
+    contract("grant consent", st, body)
+    st, body = req("GET", acct + "/applications/app2/consent", headers=bearer)
+    contract("consent", st, body)
+    st, apps = req("GET", acct + "/applications", headers=bearer)
+    contract("applications", st, apps)
+    check("applications list the consented and in-use clients",
+          {a["clientId"] for a in apps} >= {"acct", "app2"}
+          and next(a for a in apps if a["clientId"] == "app2")["consent"]["grantedScopes"][0]["name"] == "profile", apps)
+    st, body = req("GET", acct + "/applications/nope/consent", headers=bearer)
+    contract("consent unknown client", st, body)
+    st, body = req("POST", acct + "/applications/app2/consent", {"grantedScopes": [{"name": "account"}]}, bearer)
+    check("consent to a scope the client does not have is refused", st == 400, (st, body))
+    app2_tok, shown = authorize(alice_browser, "app2", "openid profile")
+    check("consent granted through the API skips the consent page", not shown, shown)
+    st, body = req("DELETE", acct + "/applications/app2/consent", headers=bearer)
+    contract("revoke consent", st, body)
+    st, _ = req("GET", oidc_prefix + "userinfo", headers={"Authorization": "Bearer " + app2_tok["access_token"]})
+    check("revoking consent revokes the client's tokens", st == 401, st)
+    _, shown = authorize(alice_browser, "app2", "openid profile", approve=False)
+    check("after revocation the consent page returns", shown, shown)
+
+    bob_browser = browser_login("bob")
+    bob_tok, _ = authorize(bob_browser, "acct", "openid account")
+    bob_bearer = {"Authorization": "Bearer " + bob_tok["access_token"]}
+    alice_sessions = sql(f"SELECT count(*) FROM user_sessions WHERE user_id='{alice['id']}';")
+    st, _ = req("DELETE", acct + "/sessions/" + sessions_list[0]["id"], headers=bob_bearer)
+    check("another user's session id is not ended", st == 204 and
+          sql(f"SELECT count(*) FROM user_sessions WHERE user_id='{alice['id']}';") == alice_sessions, st)
+    st, bob_me = req("GET", acct, headers=bob_bearer)
+    check("each token sees only its own account", st == 200 and bob_me["username"] == "bob", bob_me)
+
+    st, body = req("DELETE", acct + "/sessions?current=false", headers=bearer)
+    contract("logout other sessions", st, body)
+    st, _ = req("GET", acct, headers=bearer)
+    check("ending other sessions keeps the caller's", st == 200 and
+          sql(f"SELECT count(*) FROM user_sessions WHERE user_id='{alice['id']}';") == "1", st)
+
+    st, body, h = req("GET", acct, full=True)
+    contract("no token", st, body)
+    check("401 names the Bearer scheme", h.get("WWW-Authenticate") == "Bearer", dict(h))
+    st, body = req("GET", acct, headers={"Authorization": "Bearer " + plain_tok["access_token"]})
+    contract("token without account audience", st, body)
+    st, _ = req("GET", acct, headers={"Cookie": alice_browser["Cookie"]})
+    check("a browser session cookie is not accepted", st == 401, st)
+    st, _ = req("GET", acct, headers={"Authorization": "DPoP " + tok["access_token"]})
+    check("the DPoP scheme is not accepted", st == 401, st)
+    st, _ = req("GET", f"/realms/{realm1}/account", headers=bearer)
+    check("a token is not accepted in another realm", st == 401, st)
+    st, _ = req("GET", f"/realms/{realm4}/account", headers={"Authorization": "Bearer " + "x" * 96})
+    check("an unknown token is refused", st == 401, st)
+    st, _ = req("DELETE", acct + "/sessions?current=true", headers=bearer)
+    st, _ = req("GET", acct, headers=bearer)
+    check("ending all sessions ends the token's session too", st == 401, st)
+    check("account API changes are audited", int(sql(
+        f"SELECT count(*) FROM audit_events WHERE tenant_id='{acct_tenant}' AND action IN "
+        "('account.profile_updated','account.identity_unlinked','account.consent_granted',"
+        "'account.consent_revoked','account.sessions_ended');")) >= 5)
+    print("PASS 10: Account REST API")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

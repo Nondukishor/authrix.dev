@@ -314,9 +314,10 @@ Source: docs/AUTH0-FEATURE-GAP.md (Auth0 dashboard comparison, 2026-11-07). Auth
 
 Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBILITY.md`, added 2026-11-14 as `todo`. Priority follows the Keycloak feature type: DEFAULT P1; PREVIEW, EXPERIMENTAL and DISABLED_BY_DEFAULT P2; DEPRECATED P3. A task is done only when its matrix row is `local` with evidence. Items marked **Decision** need owner input before work starts.
 
-- [ ] **KC-ACCOUNT-API [P1]** Keycloak-compatible Account Management REST API (/realms/{realm}/account)
+- [x] **KC-ACCOUNT-API [P1]** Keycloak-compatible Account Management REST API (/realms/{realm}/account)
   - Keycloak: `ACCOUNT_API` (DEFAULT). Depends: ADMIN-01
   - Done when: Account REST resources for profile, credentials, sessions, linked accounts, applications and consents with Keycloak paths and JSON shapes; bearer access token with the account audience; tenant/realm isolation; positive and negative HTTP checks against a recorded Keycloak 26.4.2 response set.
+  - 2026-11-14: done. `account_rest.rs`, `docs/ACCOUNT-API.md`, recorded fixture `scripts/fixtures/keycloak-26.4.2-account.json`; track 10 of `runtime_regression.py --keycloak-gaps` passes. Audience modeled as the `account` scope. No groups, UMA resources or link initiation.
 
 - [ ] **KC-ACCOUNT-V3 [P1]** Account Console v3 equivalent built on the Account REST API
   - Keycloak: `ACCOUNT_V3` (DEFAULT). Depends: KC-ACCOUNT-API

@@ -1,0 +1,329 @@
+{
+  "keycloak": "26.4.2",
+  "image": "quay.io/keycloak/keycloak:26.4.2",
+  "note": "Statuses and JSON shapes only; values are not recorded.",
+  "calls": [
+    {
+      "label": "profile",
+      "method": "GET",
+      "path": "/",
+      "status": 200,
+      "shape": {
+        "email": "string",
+        "emailVerified": "boolean",
+        "firstName": "string",
+        "id": "string",
+        "lastName": "string",
+        "userProfileMetadata": {
+          "attributes": [
+            {
+              "annotations": {},
+              "displayName": "string",
+              "multivalued": "boolean",
+              "name": "string",
+              "readOnly": "boolean",
+              "required": "boolean",
+              "validators": {
+                "email": {
+                  "ignore.empty.value": "boolean"
+                },
+                "length": {
+                  "ignore.empty.value": "boolean",
+                  "max": "number",
+                  "min": "number"
+                },
+                "multivalued": {
+                  "max": "string"
+                },
+                "person-name-prohibited-characters": {
+                  "ignore.empty.value": "boolean"
+                },
+                "up-username-not-idn-homograph": {
+                  "ignore.empty.value": "boolean"
+                },
+                "username-prohibited-characters": {
+                  "ignore.empty.value": "boolean"
+                }
+              }
+            }
+          ],
+          "groups": [
+            {
+              "displayDescription": "string",
+              "displayHeader": "string",
+              "name": "string"
+            }
+          ]
+        },
+        "username": "string"
+      }
+    },
+    {
+      "label": "profile update",
+      "method": "POST",
+      "path": "/",
+      "status": 204,
+      "shape": null
+    },
+    {
+      "label": "profile update invalid email",
+      "method": "POST",
+      "path": "/",
+      "status": 400,
+      "shape": {
+        "errorMessage": "string",
+        "errors": [
+          {
+            "errorMessage": "string",
+            "field": "string",
+            "params": [
+              "string"
+            ]
+          }
+        ],
+        "field": "string",
+        "params": [
+          "string"
+        ]
+      }
+    },
+    {
+      "label": "sessions",
+      "method": "GET",
+      "path": "/sessions",
+      "status": 200,
+      "shape": [
+        {
+          "browser": "string",
+          "clients": [
+            {
+              "clientId": "string",
+              "inUse": "boolean",
+              "offlineAccess": "boolean",
+              "userConsentRequired": "boolean"
+            }
+          ],
+          "current": "boolean",
+          "expires": "number",
+          "id": "string",
+          "ipAddress": "string",
+          "lastAccess": "number",
+          "started": "number"
+        }
+      ]
+    },
+    {
+      "label": "devices",
+      "method": "GET",
+      "path": "/sessions/devices",
+      "status": 200,
+      "shape": [
+        {
+          "current": "boolean",
+          "device": "string",
+          "lastAccess": "number",
+          "mobile": "boolean",
+          "os": "string",
+          "osVersion": "string",
+          "sessions": [
+            {
+              "browser": "string",
+              "clients": [
+                {
+                  "clientId": "string",
+                  "inUse": "boolean",
+                  "offlineAccess": "boolean",
+                  "userConsentRequired": "boolean"
+                }
+              ],
+              "current": "boolean",
+              "expires": "number",
+              "id": "string",
+              "ipAddress": "string",
+              "lastAccess": "number",
+              "started": "number"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "delete unknown session",
+      "method": "DELETE",
+      "path": "/sessions/00000000-0000-4000-8000-000000000000",
+      "status": 204,
+      "shape": null
+    },
+    {
+      "label": "credentials",
+      "method": "GET",
+      "path": "/credentials",
+      "status": 200,
+      "shape": [
+        {
+          "category": "string",
+          "createAction": "string",
+          "displayName": "string",
+          "helptext": "string",
+          "iconCssClass": "string",
+          "removeable": "boolean",
+          "type": "string",
+          "updateAction": "string",
+          "userCredentialMetadatas": [
+            {
+              "credential": {
+                "createdDate": "number",
+                "credentialData": "string",
+                "id": "string",
+                "type": "string"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "delete unknown credential",
+      "method": "DELETE",
+      "path": "/credentials/00000000-0000-4000-8000-000000000000",
+      "status": 404,
+      "shape": {
+        "error": "string"
+      }
+    },
+    {
+      "label": "linked accounts",
+      "method": "GET",
+      "path": "/linked-accounts",
+      "status": 200,
+      "shape": [
+        {
+          "connected": "boolean",
+          "displayName": "string",
+          "providerAlias": "string",
+          "providerName": "string",
+          "social": "boolean"
+        }
+      ]
+    },
+    {
+      "label": "unlink unknown provider",
+      "method": "DELETE",
+      "path": "/linked-accounts/nope",
+      "status": 400,
+      "shape": {
+        "errorMessage": "string"
+      }
+    },
+    {
+      "label": "consent before grant",
+      "method": "GET",
+      "path": "/applications/probe/consent",
+      "status": 204,
+      "shape": null
+    },
+    {
+      "label": "grant consent",
+      "method": "POST",
+      "path": "/applications/probe/consent",
+      "status": 200,
+      "shape": {
+        "createdDate": "number",
+        "grantedScopes": [
+          {
+            "displayTest": "string",
+            "displayText": "string",
+            "id": "string",
+            "name": "string"
+          }
+        ],
+        "lastUpdatedDate": "number"
+      }
+    },
+    {
+      "label": "consent",
+      "method": "GET",
+      "path": "/applications/probe/consent",
+      "status": 200,
+      "shape": {
+        "createdDate": "number",
+        "grantedScopes": [
+          {
+            "displayTest": "string",
+            "displayText": "string",
+            "id": "string",
+            "name": "string"
+          }
+        ],
+        "lastUpdatedDate": "number"
+      }
+    },
+    {
+      "label": "applications",
+      "method": "GET",
+      "path": "/applications",
+      "status": 200,
+      "shape": [
+        {
+          "clientId": "string",
+          "consent": {
+            "createdDate": "number",
+            "grantedScopes": [
+              {
+                "displayTest": "string",
+                "displayText": "string",
+                "id": "string",
+                "name": "string"
+              }
+            ],
+            "lastUpdatedDate": "number"
+          },
+          "inUse": "boolean",
+          "offlineAccess": "boolean",
+          "userConsentRequired": "boolean"
+        }
+      ]
+    },
+    {
+      "label": "consent unknown client",
+      "method": "GET",
+      "path": "/applications/nope/consent",
+      "status": 404,
+      "shape": {
+        "errorMessage": "string"
+      }
+    },
+    {
+      "label": "revoke consent",
+      "method": "DELETE",
+      "path": "/applications/probe/consent",
+      "status": 204,
+      "shape": null
+    },
+    {
+      "label": "logout other sessions",
+      "method": "DELETE",
+      "path": "/sessions?current=false",
+      "status": 204,
+      "shape": null
+    },
+    {
+      "label": "no token",
+      "method": "GET",
+      "path": "/",
+      "status": 401,
+      "shape": {
+        "error": "string"
+      }
+    },
+    {
+      "label": "token without account audience",
+      "method": "GET",
+      "path": "/",
+      "status": 401,
+      "shape": {
+        "error": "string"
+      }
+    }
+  ]
+}

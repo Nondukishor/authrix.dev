@@ -277,6 +277,31 @@ pub(crate) async fn update_profile(
     Json(p): Json<ProfileUpdate>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
+    apply_profile(&s, &c, p).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+impl ProfileUpdate {
+    /// A name and email update without metadata, as the Keycloak Account API sends it.
+    pub(crate) fn names(
+        email: Option<String>,
+        first_name: Option<String>,
+        last_name: Option<String>,
+    ) -> Self {
+        Self {
+            email,
+            first_name,
+            last_name,
+            user_metadata: None,
+            extra: serde_json::Map::new(),
+        }
+    }
+}
+/// Shared by the console and the Keycloak-compatible Account API.
+pub(crate) async fn apply_profile(
+    s: &AppState,
+    c: &Caller,
+    p: ProfileUpdate,
+) -> Result<(), ApiError> {
     crate::user_metadata::refuse_app_metadata(&p.extra)?;
     if let Some(metadata) = &p.user_metadata {
         crate::user_metadata::validate(metadata).map_err(invalid)?;
@@ -331,7 +356,7 @@ pub(crate) async fn update_profile(
         .map_err(db_error)?;
         let return_to = format!("/realms/{}/console/account", c.realm);
         recovery::send_pending_email_verification(
-            &s,
+            s,
             (c.tenant, c.user, c.realm),
             next_email,
             &return_to,
@@ -341,17 +366,16 @@ pub(crate) async fn update_profile(
         flows::store_profile(&s.pool, c.tenant, c.user, email, first, last).await?;
     }
     if let Some(metadata) = &p.user_metadata {
-        crate::user_metadata::store_own(&s, &c, metadata).await?;
+        crate::user_metadata::store_own(s, c, metadata).await?;
     }
     audit_by(
         &s.pool,
-        &c,
+        c,
         "account.profile_updated",
         c.user,
         serde_json::json!({}),
     )
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
+    .await
 }
 
 #[derive(Deserialize)]
@@ -530,26 +554,30 @@ pub(crate) async fn unlink(
     Path((realm, alias)): Path<(Uuid, String)>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    if !other_sign_in_remains(&s, &c, Some(&alias), None).await? {
+    unlink_as(&s, &c, &alias).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// Removes one identity-provider link; refused when it is the user's last way to sign in.
+pub(crate) async fn unlink_as(s: &AppState, c: &Caller, alias: &str) -> Result<(), ApiError> {
+    if !other_sign_in_remains(s, c, Some(alias), None).await? {
         return Err((
             StatusCode::CONFLICT,
             "set a password or add a passkey before removing your only sign-in method".into(),
         ));
     }
     let gone = sqlx::query("DELETE FROM external_identity_links l USING external_identity_providers p WHERE p.id=l.provider_id AND p.realm_id=$3 AND p.alias=$4 AND l.tenant_id=$1 AND l.user_id=$2 RETURNING p.id")
-        .bind(c.tenant).bind(c.user).bind(c.realm).bind(&alias)
+        .bind(c.tenant).bind(c.user).bind(c.realm).bind(alias)
         .fetch_optional(&s.pool).await.map_err(db_error)?
         .ok_or((StatusCode::NOT_FOUND, "linked account not found".into()))?;
     let provider: Uuid = gone.try_get("id").map_err(db_error)?;
     audit_by(
         &s.pool,
-        &c,
+        c,
         "account.identity_unlinked",
         c.user,
         serde_json::json!({"provider_id": provider}),
     )
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
+    .await
 }
 pub(crate) async fn remove_passkey(
     State(s): State<Shared>,
@@ -558,7 +586,12 @@ pub(crate) async fn remove_passkey(
     Path((realm, id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    if !other_sign_in_remains(&s, &c, None, Some(id)).await? {
+    remove_passkey_as(&s, &c, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// Removes one passkey; refused when it is the user's last way to sign in.
+pub(crate) async fn remove_passkey_as(s: &AppState, c: &Caller, id: Uuid) -> Result<(), ApiError> {
+    if !other_sign_in_remains(s, c, None, Some(id)).await? {
         return Err((
             StatusCode::CONFLICT,
             "set a password before removing your only passkey".into(),
@@ -577,13 +610,12 @@ pub(crate) async fn remove_passkey(
     }
     audit_by(
         &s.pool,
-        &c,
+        c,
         "account.passkey_removed",
         c.user,
         serde_json::json!({"passkey_id": id}),
     )
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
+    .await
 }
 
 #[cfg(test)]

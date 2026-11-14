@@ -486,6 +486,178 @@
     {
       "check": "end-user browser flows do not accept the admin origin",
       "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: profile",
+      "pass": true
+    },
+    {
+      "check": "profile carries the user's names",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: profile update",
+      "pass": true
+    },
+    {
+      "check": "profile update is stored",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: profile update invalid email",
+      "pass": true
+    },
+    {
+      "check": "invalid email names the email field",
+      "pass": true
+    },
+    {
+      "check": "username is read-only",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: sessions",
+      "pass": true
+    },
+    {
+      "check": "sessions list the token's client and the recorded browser",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: devices",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: delete unknown session",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: credentials",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: delete unknown credential",
+      "pass": true
+    },
+    {
+      "check": "the password credential cannot be removed",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: linked accounts",
+      "pass": true
+    },
+    {
+      "check": "unlinked provider is listed as not connected",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: unlink unknown provider",
+      "pass": true
+    },
+    {
+      "check": "linked provider shows the external name",
+      "pass": true
+    },
+    {
+      "check": "a linked account can be removed while a password remains",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: consent before grant",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: grant consent",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: consent",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: applications",
+      "pass": true
+    },
+    {
+      "check": "applications list the consented and in-use clients",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: consent unknown client",
+      "pass": true
+    },
+    {
+      "check": "consent to a scope the client does not have is refused",
+      "pass": true
+    },
+    {
+      "check": "consent granted through the API skips the consent page",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: revoke consent",
+      "pass": true
+    },
+    {
+      "check": "revoking consent revokes the client's tokens",
+      "pass": true
+    },
+    {
+      "check": "after revocation the consent page returns",
+      "pass": true
+    },
+    {
+      "check": "another user's session id is not ended",
+      "pass": true
+    },
+    {
+      "check": "each token sees only its own account",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: logout other sessions",
+      "pass": true
+    },
+    {
+      "check": "ending other sessions keeps the caller's",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: no token",
+      "pass": true
+    },
+    {
+      "check": "401 names the Bearer scheme",
+      "pass": true
+    },
+    {
+      "check": "account API matches Keycloak: token without account audience",
+      "pass": true
+    },
+    {
+      "check": "a browser session cookie is not accepted",
+      "pass": true
+    },
+    {
+      "check": "the DPoP scheme is not accepted",
+      "pass": true
+    },
+    {
+      "check": "a token is not accepted in another realm",
+      "pass": true
+    },
+    {
+      "check": "an unknown token is refused",
+      "pass": true
+    },
+    {
+      "check": "ending all sessions ends the token's session too",
+      "pass": true
+    },
+    {
+      "check": "account API changes are audited",
+      "pass": true
     }
   ]
 }

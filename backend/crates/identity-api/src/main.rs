@@ -1,5 +1,6 @@
 //! ADMINISTRATIVE FOUNDATION ONLY. Not an OAuth/OIDC or Keycloak-compatible server.
 //! Mandatory loopback bind, secure random admin bearer secret, and PostgreSQL.
+mod account_rest;
 mod actions;
 mod assurance;
 mod authz;
@@ -2033,6 +2034,7 @@ async fn main() {
         )
         .merge(protected)
         .merge(console_api)
+        .merge(account_rest::router())
         .layer(middleware::from_fn(oauth::protocol_response))
         .layer(middleware::from_fn(operations::observe))
         .layer(middleware::from_fn_with_state(

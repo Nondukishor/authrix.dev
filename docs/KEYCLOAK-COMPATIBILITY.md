@@ -34,7 +34,7 @@ These are the features declared in the pinned `Profile.java`, in that file's ord
 | Feature | Keycloak type | Here | Evidence | Difference |
 |---|---|---|---|---|
 | Authorization Service | DEFAULT | local | `evidence/KC-GAPS/checks.json` | Realm administrators define resources, scopes, role or attribute policies, and permissions, and evaluate a decision for a user through the buyer API. Unknown resources and scopes deny. There are no UMA tickets, RPTs, resource-server token endpoint decisions, aggregated policies, or Keycloak policy JSON. |
-| Account Management REST API | DEFAULT | absent |  | There is no Account Management REST API. The account console is a separate local page. |
+| Account Management REST API | DEFAULT | local | `evidence/KC-GAPS/checks.json` (track 10), `scripts/fixtures/keycloak-26.4.2-account.json` | `/realms/{realm}/account` profile, sessions, devices, credentials, linked accounts, applications and consent with Keycloak paths, JSON shapes and status codes, checked against recorded Keycloak 26.4.2 responses. Bearer token with the `account` scope in place of the `account` audience. No groups, UMA resources or link initiation. See `docs/ACCOUNT-API.md`. |
 | Account Console version 3 | DEFAULT | absent |  | The account pages are this server's own shell. They are not Account Console version 3. |
 | Fine-Grained Admin Permissions | PREVIEW | absent |  | Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model. |
 | Fine-Grained Admin Permissions version 2 | DEFAULT | local | `evidence/ADMIN-01/regressions.json` | Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI. |
