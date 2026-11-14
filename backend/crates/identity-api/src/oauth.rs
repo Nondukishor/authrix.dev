@@ -69,10 +69,25 @@ fn verify_pkce(verifier: &str, challenge: &str) -> bool {
     let expected = b64url(&Sha256::digest(verifier.as_bytes()));
     bool::from(expected.as_bytes().ct_eq(challenge.as_bytes()))
 }
-fn redirect_allowed(registered: &Value, uri: &str) -> bool {
-    registered
-        .as_array()
-        .is_some_and(|uris| uris.iter().any(|u| u.as_str() == Some(uri)))
+/// Exact match against the registered URIs. Only built-in clients register a path; it is
+/// resolved against the browser origin (`BROWSER_ORIGIN`), never against the request, as
+/// federation callbacks are.
+fn redirect_allowed(registered: &Value, uri: &str, frontend: &str) -> bool {
+    registered.as_array().is_some_and(|uris| {
+        let frontend = frontend.trim_end_matches('/');
+        uris.iter()
+            .filter_map(Value::as_str)
+            .any(|u| match u.strip_prefix('/') {
+                Some(path) if !frontend.is_empty() => {
+                    uri.strip_prefix(frontend).and_then(|r| r.strip_prefix('/')) == Some(path)
+                }
+                Some(_) => false,
+                None => u == uri,
+            })
+    })
+}
+fn browser_origin() -> String {
+    std::env::var("BROWSER_ORIGIN").unwrap_or_default()
 }
 fn redirect_response(uri: &str, code: &str, state: Option<&str>) -> Result<Redirect, ApiError> {
     // The stored URI has already been exact-matched. Preserve its query string.
@@ -257,6 +272,7 @@ pub(super) async fn pushed_authorization(
     if !redirect_allowed(
         &row.try_get("redirect_uris").map_err(db_error)?,
         &q.redirect_uri,
+        &browser_origin(),
     ) {
         return Err(oauth_error("invalid_redirect_uri"));
     }
@@ -364,7 +380,7 @@ pub(super) async fn authorize(
     let row=sqlx::query("SELECT c.id,c.redirect_uris FROM oauth_clients c JOIN realms r ON c.realm_id=r.id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND r.tenant_id=$3")
       .bind(realm_id).bind(&q.client_id).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
     let uris: Value = row.try_get("redirect_uris").map_err(db_error)?;
-    if !redirect_allowed(&uris, &q.redirect_uri) {
+    if !redirect_allowed(&uris, &q.redirect_uri, &browser_origin()) {
         return Err(oauth_error("invalid_redirect_uri"));
     }
     let client_pk: Uuid = row.try_get("id").map_err(db_error)?;
@@ -1335,11 +1351,41 @@ mod tests {
     }
     #[test]
     fn redirects_are_exact() {
+        let frontend = "https://id.example";
         let allowed = serde_json::json!(["https://app.example/callback"]);
-        assert!(redirect_allowed(&allowed, "https://app.example/callback"));
+        assert!(redirect_allowed(
+            &allowed,
+            "https://app.example/callback",
+            frontend
+        ));
         assert!(!redirect_allowed(
             &allowed,
-            "https://app.example/callback/evil"
+            "https://app.example/callback/evil",
+            frontend
         ));
+        // A built-in client's path resolves against the frontend URL only.
+        let path = serde_json::json!(["/realms/r/account/"]);
+        assert!(redirect_allowed(
+            &path,
+            "https://id.example/realms/r/account/",
+            frontend
+        ));
+        assert!(!redirect_allowed(
+            &path,
+            "https://evil.example/realms/r/account/",
+            frontend
+        ));
+        assert!(!redirect_allowed(
+            &path,
+            "https://id.example.evil/realms/r/account/",
+            frontend
+        ));
+        assert!(!redirect_allowed(
+            &path,
+            "https://id.example/realms/r/account/x",
+            frontend
+        ));
+        assert!(!redirect_allowed(&path, "/realms/r/account/", frontend));
+        assert!(!redirect_allowed(&path, "/realms/r/account/", ""));
     }
 }

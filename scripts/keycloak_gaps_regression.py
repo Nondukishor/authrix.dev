@@ -567,7 +567,7 @@ try:
     st, pol = req("PUT", policy_path, dict(base_policy, require_confidential=True,
                                            client_auth_methods=["client_secret", "private_key_jwt"]), admin_hdr)
     check("confidential-only policy reports the existing public client", st == 200
-          and pol["noncompliant_clients"] == ["pub-app"], (st, pol))
+          and pol["noncompliant_clients"] == ["account-console", "pub-app"], (st, pol))
     st, _ = req("POST", "/v1/clients", {"realm_id": realm3, "client_id": "pub-2",
                                         "redirect_uris": ["https://app.example.com/cb"]}, admin_hdr)
     check("policy blocks registering a public client", st == 400, st)
@@ -827,9 +827,12 @@ try:
                 {"email": "alice@example.test", "first_name": "Alice", "last_name": "Example"}, admin_hdr)
     acct_redirect = "https://app.example.test/cb"
     scope_ids = {}
-    for name in ("openid", "profile", "account"):
-        st, sc = req("POST", f"/v1/realms/{realm4}/client-scopes", {"name": name}, admin_hdr)
-        scope_ids[name] = sc["id"]
+    # `openid` and `account` are built into every realm, as the account console needs them.
+    st, listed = req("GET", f"/v1/realms/{realm4}/client-scopes", headers=admin_hdr)
+    scope_ids.update({x["name"]: x["id"] for x in listed})
+    check("a new realm ships the openid and account scopes", {"openid", "account"} <= set(scope_ids), listed)
+    st, sc = req("POST", f"/v1/realms/{realm4}/client-scopes", {"name": "profile"}, admin_hdr)
+    scope_ids["profile"] = sc["id"]
     clients = {}
     for cid, scopes in (("acct", {"openid": "default", "account": "optional"}),
                         ("app2", {"openid": "default", "profile": "optional"}),

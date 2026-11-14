@@ -149,8 +149,9 @@ pub(crate) async fn prepare(
     let blocked_ref: Vec<&str> = blocked.iter().map(String::as_str).collect();
     let scopes = resolve(requested, &pairs, &blocked_ref)
         .map_err(|()| (StatusCode::BAD_REQUEST, "invalid_scope".into()))?;
+    // A built-in client (the account console) never asks for consent, as in Keycloak.
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM oauth_consents WHERE realm_id=$1 AND client_pk=$2 AND tenant_id=$3 AND user_id=$4 AND scope = ANY($5)",
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM oauth_clients WHERE id=$2 AND realm_id=$1 AND builtin IS NOT NULL) THEN cardinality($5::text[]) ELSE (SELECT count(*) FROM oauth_consents WHERE realm_id=$1 AND client_pk=$2 AND tenant_id=$3 AND user_id=$4 AND scope = ANY($5)) END",
     )
     .bind(realm)
     .bind(client)
@@ -357,6 +358,28 @@ pub(crate) async fn create_scope(
         StatusCode::CREATED,
         Json(json!({"id": id, "name": req.name})),
     ))
+}
+
+/// The realm's client scopes, including the built-in `openid` and `account` ones.
+pub(crate) async fn list_scopes(
+    Path(realm): Path<Uuid>,
+    State(s): State<Shared>,
+) -> Result<Json<Vec<Value>>, ApiError> {
+    realm_tenant(&s.pool, realm).await?;
+    let rows = sqlx::query("SELECT id,name FROM client_scopes WHERE realm_id=$1 ORDER BY name")
+        .bind(realm)
+        .fetch_all(&s.pool)
+        .await
+        .map_err(db_error)?;
+    rows.iter()
+        .map(|r| {
+            Ok(json!({
+                "id": r.try_get::<Uuid, _>("id").map_err(db_error)?,
+                "name": r.try_get::<String, _>("name").map_err(db_error)?,
+            }))
+        })
+        .collect::<Result<Vec<_>, ApiError>>()
+        .map(Json)
 }
 
 async fn realm_tenant(pool: &PgPool, realm: Uuid) -> Result<Uuid, ApiError> {

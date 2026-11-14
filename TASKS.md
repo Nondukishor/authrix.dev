@@ -319,7 +319,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Account REST resources for profile, credentials, sessions, linked accounts, applications and consents with Keycloak paths and JSON shapes; bearer access token with the account audience; tenant/realm isolation; positive and negative HTTP checks against a recorded Keycloak 26.4.2 response set.
   - 2026-11-14: done. `account_rest.rs`, `docs/ACCOUNT-API.md`, recorded fixture `scripts/fixtures/keycloak-26.4.2-account.json`; track 10 of `runtime_regression.py --keycloak-gaps` passes. Audience modeled as the `account` scope. No groups, UMA resources or link initiation.
 
-- [ ] **KC-ACCOUNT-V3 [P1]** Account Console v3 equivalent built on the Account REST API
+- [x] **KC-ACCOUNT-V3 [P1]** Account Console v3 equivalent built on the Account REST API
   - Keycloak: `ACCOUNT_V3` (DEFAULT). Depends: KC-ACCOUNT-API
   - Done when: Account console pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API; accessibility and Playwright checks pass.
 

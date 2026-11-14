@@ -171,7 +171,7 @@ async fn export_realm_bundle(
                 refresh_token_absolute_seconds, refresh_token_leeway_seconds,
                 id_token_lifetime_seconds
          FROM oauth_clients
-         WHERE realm_id=$1 AND enabled AND buyer_deleted_at IS NULL
+         WHERE realm_id=$1 AND enabled AND buyer_deleted_at IS NULL AND builtin IS NULL
          ORDER BY client_id",
     )
     .bind(realm)

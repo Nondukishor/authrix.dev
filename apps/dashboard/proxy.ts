@@ -94,8 +94,24 @@ function pageResponse(request: NextRequest): NextResponse {
   return response;
 }
 
+/**
+ * Account Console v3 pages share `/realms/{realm}/account/...` with the Account REST API, as in
+ * Keycloak. A browser navigation (HTML, no bearer token) gets the page; anything else reaches
+ * the API.
+ */
+function isAccountConsolePage(request: NextRequest): boolean {
+  return (
+    (request.method === "GET" || request.method === "HEAD") &&
+    !request.headers.has("authorization") &&
+    (request.headers.get("accept") ?? "").includes("text/html") &&
+    /^\/realms\/[0-9a-f-]{36}\/account(?:\/(?:personal-info|applications|account-security\/(?:signing-in|device-activity|linked-accounts)))?\/?$/i.test(
+      request.nextUrl.pathname,
+    )
+  );
+}
+
 export function proxy(request: NextRequest): NextResponse {
-  if (isNextPage(request.nextUrl.pathname, request.method)) {
+  if (isNextPage(request.nextUrl.pathname, request.method) || isAccountConsolePage(request)) {
     return pageResponse(request);
   }
   return NextResponse.rewrite(apiDestination(request));

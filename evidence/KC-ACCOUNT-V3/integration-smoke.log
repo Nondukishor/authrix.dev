@@ -1,0 +1,8 @@
+
+Running 3 tests using 1 worker
+
+  ✓  1 e2e/account-console-live.spec.mjs:50:1 › a new realm gets the built-in account-console client and the console signs in without consent (2.8s)
+  ✓  2 e2e/account-console-live.spec.mjs:82:1 › the account-console client accepts only its own redirect URI on the browser origin (1.5s)
+  ✓  3 e2e/account-console-live.spec.mjs:103:1 › the Account REST API still answers non-browser calls on the same path (20ms)
+
+  3 passed (6.4s)

@@ -289,7 +289,7 @@ async fn load_sessions(s: &AppState, c: &Caller) -> Result<Vec<SessionRow>, ApiE
     // both carry the same `now()`; that equality ties the recorded IP and User-Agent to the session.
     let rows = sqlx::query("SELECT s.id,s.token_hash=$3 AS current,extract(epoch FROM s.created_at)::bigint AS started,extract(epoch FROM s.refresh_expires_at)::bigint AS expires,extract(epoch FROM GREATEST(s.created_at,(SELECT max(t.created_at) FROM oauth_tokens t WHERE t.session_hash=s.token_hash)))::bigint AS last_access,a.details->>'client_ip' AS ip,a.details->>'user_agent' AS ua,s.token_hash FROM user_sessions s LEFT JOIN LATERAL (SELECT e.details FROM audit_events e WHERE e.tenant_id=s.tenant_id AND e.actor_id=s.user_id AND e.action='session.started' AND e.recorded_at=s.created_at LIMIT 1) a ON true WHERE s.tenant_id=$1 AND s.user_id=$2 AND s.refresh_expires_at>now() ORDER BY s.created_at DESC LIMIT 100")
         .bind(c.tenant).bind(c.user).bind(&c.session).fetch_all(&s.pool).await.map_err(db_error)?;
-    let clients = sqlx::query("SELECT t.session_hash,c.client_id,c.display_name,bool_or(t.kind='refresh' AND ' '||t.scope||' ' LIKE '% offline_access %') AS offline FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_pk WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now() AND t.session_hash IS NOT NULL GROUP BY t.session_hash,c.client_id,c.display_name ORDER BY c.client_id")
+    let clients = sqlx::query("SELECT t.session_hash,c.client_id,c.display_name,c.builtin IS NULL AS consent_required,bool_or(t.kind='refresh' AND ' '||t.scope||' ' LIKE '% offline_access %') AS offline FROM oauth_tokens t JOIN oauth_clients c ON c.id=t.client_pk WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now() AND t.session_hash IS NOT NULL GROUP BY t.session_hash,c.client_id,c.display_name,c.builtin ORDER BY c.client_id")
         .bind(c.tenant).bind(c.user).fetch_all(&s.pool).await.map_err(db_error)?;
     rows.into_iter()
         .map(|r| {
@@ -301,7 +301,7 @@ async fn load_sessions(s: &AppState, c: &Caller) -> Result<Vec<SessionRow>, ApiE
                 }
                 let mut client = json!({
                     "clientId": k.try_get::<String, _>("client_id").map_err(db_error)?,
-                    "userConsentRequired": true,
+                    "userConsentRequired": k.try_get::<bool, _>("consent_required").map_err(db_error)?,
                     "inUse": true,
                     "offlineAccess": k.try_get::<bool, _>("offline").map_err(db_error)?,
                 });
@@ -698,13 +698,13 @@ async fn applications(
     Path(realm): Path<Uuid>,
 ) -> Result<Json<Vec<Value>>, ApiError> {
     let c = caller(&s, &headers, &method, realm).await?;
-    let rows = sqlx::query("SELECT k.id,k.client_id,k.display_name,EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now()) AS in_use,EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.kind='refresh' AND t.revoked_at IS NULL AND t.expires_at>now() AND ' '||t.scope||' ' LIKE '% offline_access %') AS offline FROM oauth_clients k WHERE k.realm_id=$3 AND k.enabled AND (EXISTS(SELECT 1 FROM oauth_consents g WHERE g.client_pk=k.id AND g.tenant_id=$1 AND g.user_id=$2) OR EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now())) ORDER BY k.client_id")
+    let rows = sqlx::query("SELECT k.id,k.client_id,k.display_name,k.builtin IS NULL AS consent_required,EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now()) AS in_use,EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.kind='refresh' AND t.revoked_at IS NULL AND t.expires_at>now() AND ' '||t.scope||' ' LIKE '% offline_access %') AS offline FROM oauth_clients k WHERE k.realm_id=$3 AND k.enabled AND (EXISTS(SELECT 1 FROM oauth_consents g WHERE g.client_pk=k.id AND g.tenant_id=$1 AND g.user_id=$2) OR EXISTS(SELECT 1 FROM oauth_tokens t WHERE t.client_pk=k.id AND t.tenant_id=$1 AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at>now())) ORDER BY k.client_id")
         .bind(c.tenant).bind(c.user).bind(c.realm).fetch_all(&s.pool).await.map_err(db_error)?;
     let mut out = Vec::new();
     for r in rows {
         let mut app = json!({
             "clientId": r.try_get::<String, _>("client_id").map_err(db_error)?,
-            "userConsentRequired": true,
+            "userConsentRequired": r.try_get::<bool, _>("consent_required").map_err(db_error)?,
             "inUse": r.try_get::<bool, _>("in_use").map_err(db_error)?,
             "offlineAccess": r.try_get::<bool, _>("offline").map_err(db_error)?,
         });

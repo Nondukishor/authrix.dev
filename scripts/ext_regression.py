@@ -154,7 +154,7 @@ def main():
     expect(call('GET', url(public, 'https://attacker.invalid/request'), headers=browser), 400, 'remote request URI refused')
     # Additional scopes must be displayed and persisted from the protected request.
     sid = create(f'/v1/realms/{realm}/client-scopes', {'name': 'profile'})['id']
-    oid = create(f'/v1/realms/{realm}/client-scopes', {'name': 'openid'})['id']
+    oid = next(x['id'] for x in expect(call('GET', f'/v1/realms/{realm}/client-scopes', None, admin), 200, 'list scopes')[1] if x['name'] == 'openid')
     for scope in (sid, oid):
         create(f'/v1/realms/{realm}/clients/{public["id"]}/scopes', {'scope_id': scope, 'kind': 'optional'})
     p, verifier = params(public)

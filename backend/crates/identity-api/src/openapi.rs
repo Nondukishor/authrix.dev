@@ -223,6 +223,15 @@ pub(super) fn document() -> Value {
         ),
         (
             "/v1/realms/{realm_id}/client-scopes",
+            "get",
+            "clients",
+            "List client scopes",
+            "List the realm's client scopes by id and name, including the built-in openid and account scopes.",
+            Some("operatorBearer"),
+            None,
+        ),
+        (
+            "/v1/realms/{realm_id}/client-scopes",
             "post",
             "clients",
             "Create client scope",

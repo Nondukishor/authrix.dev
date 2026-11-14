@@ -120,8 +120,8 @@ ABSENT = (
 
 ROWS = [
     row(FEATURES[0], "local", "Realm administrators define resources, scopes, role or attribute policies, and permissions, and evaluate a decision for a user through the buyer API. Unknown resources and scopes deny. There are no UMA tickets, RPTs, resource-server token endpoint decisions, aggregated policies, or Keycloak policy JSON.", ("evidence/KC-GAPS/checks.json",)),
-    row(FEATURES[1], "absent", "There is no Account Management REST API. The account console is a separate local page."),
-    row(FEATURES[2], "absent", "The account pages are this server's own shell. They are not Account Console version 3."),
+    row(FEATURES[1], "local", "`/realms/{realm}/account` profile, sessions, devices, credentials, linked accounts, applications and consent with Keycloak paths, JSON shapes and status codes, checked against recorded Keycloak 26.4.2 responses (track 10 of the checks). Bearer token with the `account` scope in place of the `account` audience. No groups, UMA resources or link initiation. See `docs/ACCOUNT-API.md`.", ("evidence/KC-GAPS/checks.json", "scripts/fixtures/keycloak-26.4.2-account.json")),
+    row(FEATURES[2], "local", "`/realms/{realm}/account/` pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API with a PKCE token for the built-in `account-console` client. No credential set-up actions, groups or resources pages; MUI look, not PatternFly. See `docs/ACCOUNT-CONSOLE.md`.", ("evidence/KC-ACCOUNT-V3/results.json",)),
     row(FEATURES[3], "absent", "Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."),
     row(FEATURES[4], "local", "Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI.", ("evidence/ADMIN-01/regressions.json",)),
     row(FEATURES[5], "absent", "The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer."),
@@ -155,7 +155,7 @@ ROWS = [
     row(FEATURES[33], "absent", "A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented."),
     row(FEATURES[34], "absent", ABSENT),
     row(FEATURES[35], "absent", ABSENT),
-    row(FEATURES[36], "absent", "The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."),
+    row(FEATURES[36], "local", "Frontend URL (`OIDC_ISSUER_BASE`), dynamic backchannel URLs from trusted proxy headers (`forwarded` or `xforwarded`, trusted addresses only), and admin console origin (track 9 of the checks). Always hostname-strict; the bare `Host` header is never used. See `docs/HOSTNAME.md`.", ("evidence/KC-GAPS/checks.json",)),
     row(FEATURES[37], "local", "Sessions are PostgreSQL rows. A disposable exercise served one session from a second API process and again after a snapshot restore. That is not Keycloak's Infinispan persistent-session feature, and production database failover is not evidenced.", ("evidence/OPER-01/regressions.json",)),
     row(FEATURES[38], "absent", ABSENT),
     row(FEATURES[39], "local", "Request spans are exported as OTLP/HTTP JSON when OTEL_EXPORTER_OTLP_ENDPOINT is set, continue a valid W3C traceparent, honor its sampled flag, and carry route templates only. There is no OTLP gRPC, no database or outbound-call child spans, and no OpenTelemetry SDK.", ("evidence/OBS-OTEL/checks.json",)),

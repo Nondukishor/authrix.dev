@@ -30,9 +30,12 @@
       "keycloak": "Account Management REST API",
       "kc_key": "ACCOUNT_API",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "There is no Account Management REST API. The account console is a separate local page."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json",
+        "scripts/fixtures/keycloak-26.4.2-account.json"
+      ],
+      "difference": "`/realms/{realm}/account` profile, sessions, devices, credentials, linked accounts, applications and consent with Keycloak paths, JSON shapes and status codes, checked against recorded Keycloak 26.4.2 responses (track 10 of the checks). Bearer token with the `account` scope in place of the `account` audience. No groups, UMA resources or link initiation. See `docs/ACCOUNT-API.md`."
     },
     {
       "id": "feature.ACCOUNT_V3",
@@ -40,9 +43,11 @@
       "keycloak": "Account Console version 3",
       "kc_key": "ACCOUNT_V3",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The account pages are this server's own shell. They are not Account Console version 3."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ACCOUNT-V3/results.json"
+      ],
+      "difference": "`/realms/{realm}/account/` pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API with a PKCE token for the built-in `account-console` client. No credential set-up actions, groups or resources pages; MUI look, not PatternFly. See `docs/ACCOUNT-CONSOLE.md`."
     },
     {
       "id": "feature.ADMIN_FINE_GRAINED_AUTHZ",
@@ -408,9 +413,11 @@
       "keycloak": "Hostname Options V2",
       "kc_key": "HOSTNAME_V2",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Frontend URL (`OIDC_ISSUER_BASE`), dynamic backchannel URLs from trusted proxy headers (`forwarded` or `xforwarded`, trusted addresses only), and admin console origin (track 9 of the checks). Always hostname-strict; the bare `Host` header is never used. See `docs/HOSTNAME.md`."
     },
     {
       "id": "feature.PERSISTENT_USER_SESSIONS",

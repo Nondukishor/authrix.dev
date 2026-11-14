@@ -51,7 +51,8 @@ Changes are audited as `account.profile_updated`, `account.sessions_ended`, `acc
   `TRUSTED_CLIENT_IP_HEADER`.
 - Not implemented: `/groups`, `/resources` (UMA), linking a new provider through
   `GET /linked-accounts/{alias}`, and credential labels.
-- `userConsentRequired` is always `true`, because every client here asks for consent.
+- `userConsentRequired` is `true` for every client except the built-in `account-console`, which
+  never asks for consent ([ACCOUNT-CONSOLE.md](ACCOUNT-CONSOLE.md)).
 
 ## Evidence
 

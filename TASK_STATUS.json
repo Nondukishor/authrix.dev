@@ -1045,11 +1045,17 @@
         "KC-ACCOUNT-API"
       ],
       "title": "Account Console v3 equivalent built on the Account REST API",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Account console pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API; accessibility and Playwright checks pass.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-ACCOUNT-V3/results.json",
+        "evidence/KC-ACCOUNT-V3/mocked-playwright.log",
+        "evidence/KC-ACCOUNT-V3/live-playwright.log",
+        "apps/dashboard/e2e/account-console.spec.mjs",
+        "apps/dashboard/e2e/account-console-live.spec.mjs"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature ACCOUNT_V3 (DEFAULT). Current gap: The account pages are this server's own shell. They are not Account Console version 3."
+      "notes": "Keycloak feature ACCOUNT_V3 (DEFAULT). 2026-11-14: /realms/{realm}/account/ pages (personal info, signing in, device activity, linked accounts, applications) call only the Account REST API with a PKCE bearer token for the built-in public client account-console (migration 0090: per-realm client plus openid/account scopes, trigger for new realms). Its redirect URI is a path resolved against BROWSER_ORIGIN; no consent screen; hidden from the buyer plane and realm export. New GET /v1/realms/{realm}/client-scopes. Not implemented: credential set-up actions (kc_action), groups/resources pages, linking a provider, PatternFly look."
     },
     {
       "id": "KC-ADMIN-FINE-GRAINED-AUTHZ",

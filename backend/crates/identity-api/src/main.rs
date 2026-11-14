@@ -1312,7 +1312,7 @@ async fn main() {
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes",
-            post(client_scopes::create_scope),
+            get(client_scopes::list_scopes).post(client_scopes::create_scope),
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes/{scope_id}/mappers",

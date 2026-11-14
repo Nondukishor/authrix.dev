@@ -1,0 +1,62 @@
+{
+  "task": "KC-ACCOUNT-V3",
+  "date": "2026-11-14",
+  "environment": "macOS host; disposable PostgreSQL database from the docker compose postgres service; identity-api debug build; Next.js dev server for apps/dashboard; Google Chrome headless via Playwright 1.64.1; @axe-core/playwright 4.11.0",
+  "commands": [
+    {
+      "command": "pnpm --dir apps/dashboard exec playwright test e2e/account-console.spec.mjs e2e/account-console-live.spec.mjs (WEB_TEST_PORT=<free>, no API)",
+      "exit_code": 0,
+      "result": "5 passed, 3 skipped (live spec needs the disposable API)",
+      "log": "evidence/KC-ACCOUNT-V3/mocked-playwright.log",
+      "checks": [
+        "authorize request: client_id=account-console, response_type=code, scope 'openid account', S256 challenge, redirect_uri = origin + /realms/{realm}/account/",
+        "token request: authorization_code with code_verifier whose S256 equals the challenge",
+        "code removed from the address bar; sessionStorage empty after the callback",
+        "personal info update POSTs username/email/firstName/lastName; 400 field error shown with aria-invalid",
+        "signing in, device activity, linked accounts and applications pages; every change is a DELETE on the Account REST API",
+        "every API call carries the bearer token and no cookie; no request reaches /account-api",
+        "negative: callback with wrong state refused before any token request",
+        "negative: unsolicited callback (no pending sign-in) refused and code removed from the URL",
+        "axe WCAG 2.0/2.1 A and AA: no violations on all five pages and at 375px",
+        "375px viewport: no horizontal overflow"
+      ]
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --account-console --port <free>",
+      "exit_code": 0,
+      "result": "3 passed (real Chrome through the dashboard against the disposable API; 90 migrations applied twice without duplicates)",
+      "log": "evidence/KC-ACCOUNT-V3/live-playwright.log",
+      "checks": [
+        "a realm created after migration 0090 has the built-in account-console client; sign-in through /login reaches the console with no consent screen",
+        "profile change saved and read back after a reload (silent re-authorization)",
+        "all five pages load from the real Account REST API; axe finds no violations",
+        "negative: authorize refuses redirect URIs on another origin, a bare relative path, an extra path segment and the path without trailing slash (400, no Location)",
+        "the shared path still answers non-browser calls: JSON GET without token 401 with WWW-Authenticate: Bearer; HTML GET with a bad bearer 401"
+      ]
+    },
+    {
+      "command": "cargo test -p identity-api --locked",
+      "exit_code": 0,
+      "result": "143 passed, including redirects_are_exact (built-in path resolves only against BROWSER_ORIGIN)"
+    },
+    {
+      "command": "cargo clippy -p identity-api --all-targets --locked -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "pnpm --dir apps/dashboard typecheck; eslint on the new and changed dashboard files",
+      "exit_code": 0
+    },
+    {
+      "command": "runtime_regression.py --keycloak-gaps / --clients / --ext / --smoke / --oauth / --oidc / --tokens / --security / --authz / --session / --pkjwt / --flows / --saml / --fed",
+      "exit_code": 0,
+      "result": "all pass after updating the scripts for the built-in openid and account scopes and the account-console policy report"
+    }
+  ],
+  "known_failures_not_caused_by_this_task": [
+    "runtime_regression.py --console: e2e/consoles.spec.mjs:159 lists an unaffiliated user from another realm; a clean HEAD worktree fails identically (also recorded under KC-ACCOUNT-API)",
+    "apps/dashboard e2e/users.spec.mjs:232 strict-mode duplicate 'Support agent' text; fails with the HEAD proxy.ts as well",
+    "apps/dashboard e2e/ui.spec.mjs:249 Swagger UI needs a running API",
+    "runtime_regression.py --mfa: mfa_browser.py passkey step intermittently fails with 'A request is already pending.' (1 of 2 runs passed)"
+  ]
+}

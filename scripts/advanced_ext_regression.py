@@ -189,7 +189,7 @@ def exchange_tests(f):
     expect(call('GET', f.prefix + 'userinfo', headers={'Authorization': 'DPoP ' + child['access_token'], 'DPoP': key.proof(f, 'userinfo', 'GET', child['access_token'])}), 200, 'exchange proof-bound resource')
     # Default target scopes cannot add capabilities that the source did not grant.
     profile = f.create(f'/v1/realms/{f.realm}/client-scopes', {'name': 'profile'})['id']
-    openid = f.create(f'/v1/realms/{f.realm}/client-scopes', {'name': 'openid'})['id']
+    openid = next(x['id'] for x in expect(call('GET', f'/v1/realms/{f.realm}/client-scopes', None, ADMIN), 200, 'list scopes')[1] if x['name'] == 'openid')
     for sid in (profile, openid):
         f.create(f'/v1/realms/{f.realm}/clients/{target["id"]}/scopes', {'scope_id': sid, 'kind': 'default'})
     parent = expect(f.tokens(source), 200, 'exchange scope source')[1]

@@ -81,7 +81,7 @@ pub(crate) async fn summary(
     Path(realm): Path<Uuid>,
 ) -> Result<Json<DashboardSummary>, ApiError> {
     let c = owner(&s, &headers, &method, realm, SUBSCRIPTION_READ).await?;
-    let row = sqlx::query("SELECT COALESCE((SELECT plan FROM tenant_plan_requests WHERE tenant_id=$1),'free') AS selected_plan, COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS effective_plan, COALESCE((SELECT state FROM tenant_subscriptions WHERE tenant_id=$1),'manual_review') AS subscription_state, (SELECT to_char(trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM tenant_subscriptions WHERE tenant_id=$1 AND trial_ends_at>now()) AS trial_ends_at, (SELECT count(*) FROM tenant_monthly_active_users WHERE tenant_id=$1 AND month_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date) AS mau, (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL) AS applications, (SELECT count(*) FROM organizations WHERE tenant_id=$1), (SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND recorded_at>now()-interval '7 days' AND (action LIKE '%credential%' OR action LIKE '%session%' OR action LIKE '%login%' OR action LIKE '%verification%')) AS recent_security_events")
+    let row = sqlx::query("SELECT COALESCE((SELECT plan FROM tenant_plan_requests WHERE tenant_id=$1),'free') AS selected_plan, COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS effective_plan, COALESCE((SELECT state FROM tenant_subscriptions WHERE tenant_id=$1),'manual_review') AS subscription_state, (SELECT to_char(trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM tenant_subscriptions WHERE tenant_id=$1 AND trial_ends_at>now()) AS trial_ends_at, (SELECT count(*) FROM tenant_monthly_active_users WHERE tenant_id=$1 AND month_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date) AS mau, (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL AND oc.builtin IS NULL) AS applications, (SELECT count(*) FROM organizations WHERE tenant_id=$1), (SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND recorded_at>now()-interval '7 days' AND (action LIKE '%credential%' OR action LIKE '%session%' OR action LIKE '%login%' OR action LIKE '%verification%')) AS recent_security_events")
         .bind(c.tenant).fetch_one(&s.pool).await.map_err(db_error)?;
     let effective_plan: String = row.try_get("effective_plan").map_err(db_error)?;
     let mau_quota = match effective_plan.as_str() {
@@ -339,7 +339,7 @@ async fn fetch_application(
 ) -> Result<Application, ApiError> {
     let row = sqlx::query(&format!(
         "SELECT {APPLICATION_COLUMNS} FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id \
-         WHERE oc.id=$1 AND oc.realm_id=$2 AND r.tenant_id=$3 AND oc.buyer_deleted_at IS NULL"
+         WHERE oc.id=$1 AND oc.realm_id=$2 AND r.tenant_id=$3 AND oc.buyer_deleted_at IS NULL AND oc.builtin IS NULL"
     ))
     .bind(application)
     .bind(realm)
@@ -360,7 +360,7 @@ pub(crate) async fn applications(
     let c = owner(&s, &headers, &method, realm, APPLICATIONS_MANAGE).await?;
     let rows = sqlx::query(&format!(
         "SELECT {APPLICATION_COLUMNS} FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id \
-         WHERE oc.realm_id=$1 AND r.tenant_id=$2 AND oc.buyer_deleted_at IS NULL \
+         WHERE oc.realm_id=$1 AND r.tenant_id=$2 AND oc.buyer_deleted_at IS NULL AND oc.builtin IS NULL \
          ORDER BY oc.created_at DESC, oc.client_id"
     ))
     .bind(realm)
@@ -639,7 +639,7 @@ pub(crate) async fn create_application(
     let usage = sqlx::query(
         "SELECT COALESCE((SELECT effective_plan FROM tenant_subscriptions WHERE tenant_id=$1),'free') AS plan,
                 (SELECT count(*) FROM oauth_clients oc JOIN realms r ON r.id=oc.realm_id
-                 WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL) AS used",
+                 WHERE r.tenant_id=$1 AND oc.buyer_deleted_at IS NULL AND oc.builtin IS NULL) AS used",
     )
     .bind(c.tenant)
     .fetch_one(&mut *tx)
@@ -871,7 +871,7 @@ pub(crate) async fn workspaces(
         "SELECT w.id, w.name,
                 COALESCE(jsonb_agg(jsonb_build_object(
                   'id', r.id, 'name', CASE r.environment WHEN 'staging' THEN 'Stage' WHEN 'uat' THEN 'UAT' ELSE initcap(r.environment) END, 'environment', r.environment,
-                  'applications', (SELECT count(*) FROM oauth_clients c WHERE c.realm_id=r.id AND c.buyer_deleted_at IS NULL)
+                  'applications', (SELECT count(*) FROM oauth_clients c WHERE c.realm_id=r.id AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL)
                 ) ORDER BY CASE r.environment WHEN 'development' THEN 0 WHEN 'staging' THEN 1 WHEN 'uat' THEN 2 ELSE 3 END)
                 FILTER (WHERE r.id IS NOT NULL), '[]'::jsonb) AS environments
          FROM buyer_workspaces w
@@ -1275,7 +1275,7 @@ pub(crate) async fn edit_application(
                 c.id_token_lifetime_seconds, c.client_credentials_enabled
          FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
-           AND c.buyer_deleted_at IS NULL AND c.buyer_revision=$4
+           AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL AND c.buyer_revision=$4
          FOR UPDATE OF c",
     )
     .bind(application)
@@ -1616,7 +1616,7 @@ pub(crate) async fn application_lifecycle(
          FROM realms r
          WHERE c.id=$1 AND c.realm_id=$2 AND r.id=c.realm_id AND r.tenant_id=$3
            AND r.enabled AND c.buyer_revision=$4 AND c.client_id=$5
-           AND c.buyer_deleted_at IS NULL AND (c.enabled OR $6)
+           AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL AND (c.enabled OR $6)
          RETURNING c.buyer_revision",
     )
     .bind(application)
@@ -1860,9 +1860,9 @@ pub(crate) async fn activity_summary(
         "SELECT
            (SELECT count(*) FROM users u WHERE u.tenant_id=$1 AND u.realm_id=$2) AS users,
            (SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
-             WHERE r.tenant_id=$1 AND c.buyer_deleted_at IS NULL) AS applications,
+             WHERE r.tenant_id=$1 AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL) AS applications,
            (SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
-             WHERE r.tenant_id=$1 AND c.buyer_deleted_at IS NULL AND c.enabled) AS api_clients,
+             WHERE r.tenant_id=$1 AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL AND c.enabled) AS api_clients,
            (SELECT count(*) FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id
              WHERE r.tenant_id=$1 AND p.buyer_managed) AS connections",
     )
@@ -2523,7 +2523,7 @@ pub(crate) async fn upload_scoped_logo(
             let prev = sqlx::query_scalar::<_, Option<Uuid>>(
                 "SELECT b.logo_asset_id FROM application_login_branding b
                  JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
-                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL",
             )
             .bind(target).bind(realm).bind(c.tenant)
             .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
@@ -2536,7 +2536,7 @@ pub(crate) async fn upload_scoped_logo(
                 "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,logo_asset_id)
                  SELECT c.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
                  FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
-                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL
+                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL
                  ON CONFLICT(application_id) DO UPDATE SET logo_asset_id=EXCLUDED.logo_asset_id,updated_at=now()",
             )
             .bind(target).bind(realm).bind(c.tenant).bind(id)
@@ -2608,7 +2608,7 @@ pub(crate) async fn clear_scoped_logo(
             let row = sqlx::query_scalar::<_, Option<Uuid>>(
                 "SELECT b.logo_asset_id FROM application_login_branding b
                  JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
-                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL",
             )
             .bind(target).bind(realm).bind(c.tenant)
             .fetch_optional(&mut *tx).await.map_err(db_error)?
@@ -2681,7 +2681,7 @@ pub(crate) async fn upload_scoped_favicon(
             let prev = sqlx::query_scalar::<_, Option<Uuid>>(
                 "SELECT b.favicon_asset_id FROM application_login_branding b
                  JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
-                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL",
             )
             .bind(target).bind(realm).bind(c.tenant)
             .fetch_optional(&mut *tx).await.map_err(db_error)?.flatten();
@@ -2694,7 +2694,7 @@ pub(crate) async fn upload_scoped_favicon(
                 "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,favicon_asset_id)
                  SELECT c.id,'Identity','Use your account credentials or a passkey to continue to your organization.','#174B70',$4
                  FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
-                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL
+                 WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL
                  ON CONFLICT(application_id) DO UPDATE SET favicon_asset_id=EXCLUDED.favicon_asset_id,updated_at=now()",
             )
             .bind(target).bind(realm).bind(c.tenant).bind(id)
@@ -2766,7 +2766,7 @@ pub(crate) async fn clear_scoped_favicon(
             let row = sqlx::query_scalar::<_, Option<Uuid>>(
                 "SELECT b.favicon_asset_id FROM application_login_branding b
                  JOIN oauth_clients c ON c.id=b.application_id JOIN realms r ON r.id=c.realm_id
-                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+                 WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL",
             )
             .bind(target).bind(realm).bind(c.tenant)
             .fetch_optional(&mut *tx).await.map_err(db_error)?
@@ -3185,7 +3185,7 @@ pub(crate) async fn branding_scopes(
     let applications = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT c.id, c.client_id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND c.enabled
-           AND c.buyer_deleted_at IS NULL ORDER BY c.client_id",
+           AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL ORDER BY c.client_id",
     )
     .bind(realm)
     .bind(c.tenant)
@@ -3237,7 +3237,7 @@ async fn read_branding_override(
              FROM application_login_branding b JOIN oauth_clients c ON c.id=b.application_id
              JOIN realms r ON r.id=c.realm_id
              WHERE b.application_id=$1 AND c.realm_id=$2 AND r.tenant_id=$3
-               AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL",
+               AND r.enabled AND c.enabled AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL",
         )
         .bind(target)
         .bind(realm)
@@ -3383,7 +3383,7 @@ pub(crate) async fn save_branding_override(
             "INSERT INTO application_login_branding(application_id,brand_name,welcome_message,primary_color,background_color,custom_css)
              SELECT c.id,$4,$5,$6,$7,$8 FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
              WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
-               AND c.buyer_deleted_at IS NULL
+               AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL
              ON CONFLICT (application_id) DO UPDATE SET brand_name=EXCLUDED.brand_name,
                welcome_message=EXCLUDED.welcome_message,primary_color=EXCLUDED.primary_color,
                background_color=EXCLUDED.background_color,custom_css=EXCLUDED.custom_css,
@@ -4055,7 +4055,7 @@ pub(crate) async fn set_connection_applications(
     let valid: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND c.enabled
-           AND c.buyer_deleted_at IS NULL AND c.id=ANY($3)",
+           AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL AND c.id=ANY($3)",
     )
     .bind(realm)
     .bind(c.tenant)

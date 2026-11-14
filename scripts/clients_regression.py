@@ -82,8 +82,16 @@ def main():
     expect(call('POST', f'/v1/realms/{realm}/client-scopes', {'name': 'Email'}, ADMIN), 400, 'scope name')
     expect(call('POST', f'/v1/realms/{realm}/client-scopes', {'name': 'email'}, {}), 401, 'no admin')
 
+    # Every realm ships the built-in `openid` and `account` scopes (KC-ACCOUNT-V3).
+    builtin = expect(call('GET', f'/v1/realms/{realm}/client-scopes', None, ADMIN), 200, 'list scopes')[1]
+    assert {'openid', 'account'} <= {x['name'] for x in builtin}, builtin
+    expect(call('GET', f'/v1/realms/{realm}/client-scopes', None, {}), 401, 'list scopes needs admin')
+    expect(call('POST', f'/v1/realms/{realm}/client-scopes', {'name': 'openid'}, ADMIN), 409, 'duplicate scope')
+
     def scope(name, realm_id=realm):
-        return post(f'/v1/realms/{realm_id}/client-scopes', {'name': name}, 201, name)['id']
+        listed = expect(call('GET', f'/v1/realms/{realm_id}/client-scopes', None, ADMIN), 200, 'list scopes')[1]
+        found = [x['id'] for x in listed if x['name'] == name]
+        return found[0] if found else post(f'/v1/realms/{realm_id}/client-scopes', {'name': name}, 201, name)['id']
 
     openid, profile, email, roles = (scope(n) for n in ('openid', 'profile', 'email', 'roles'))
     other_email = scope('email', other)
@@ -132,7 +140,7 @@ def main():
     }, ADMIN), 404, 'foreign role mapping')
 
     discovery = expect(call('GET', f'/realms/{realm}/.well-known/openid-configuration'), 200, 'discovery')[1]
-    assert discovery['scopes_supported'] == ['email', 'openid', 'profile', 'roles'], 'discovery scopes'
+    assert discovery['scopes_supported'] == ['account', 'email', 'openid', 'profile', 'roles'], 'discovery scopes'
     assert 'email' in discovery['claims_supported'] and 'given_name' in discovery['claims_supported']
     issuer = os.environ['OIDC_ISSUER_BASE'] + '/realms/' + realm
     jwks = expect(call('GET', f'/realms/{realm}/protocol/openid-connect/certs'), 200, 'jwks')[1]

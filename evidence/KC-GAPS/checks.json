@@ -488,6 +488,10 @@
       "pass": true
     },
     {
+      "check": "a new realm ships the openid and account scopes",
+      "pass": true
+    },
+    {
       "check": "account API matches Keycloak: profile",
       "pass": true
     },
