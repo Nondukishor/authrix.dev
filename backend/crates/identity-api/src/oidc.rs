@@ -11,6 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) struct OidcConfig {
     pub issuer_base: String,
     encryption_key: [u8; 32],
+    pub hostname: hostname::Hostname,
 }
 impl OidcConfig {
     pub fn from_env(key_override: Option<[u8; 32]>) -> Result<Self, String> {
@@ -36,10 +37,22 @@ impl OidcConfig {
         Ok(Self {
             issuer_base: base,
             encryption_key: key,
+            hostname: hostname::Hostname::from_env()?,
         })
     }
     pub fn issuer(&self, realm: Uuid) -> String {
         format!("{}/realms/{}", self.issuer_base, realm)
+    }
+    /// Issuer-shaped base for server-to-server endpoints. It differs from [`Self::issuer`] only
+    /// when `HOSTNAME_BACKCHANNEL_DYNAMIC` is on and a trusted proxy reported the request URL.
+    pub fn backchannel_issuer(&self, realm: Uuid, headers: &HeaderMap) -> String {
+        match headers
+            .get(hostname::BACKCHANNEL_ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
+            Some(origin) => format!("{origin}/realms/{realm}"),
+            None => self.issuer(realm),
+        }
     }
 }
 impl OidcConfig {
@@ -360,28 +373,31 @@ async fn active_realm(pool: &PgPool, id: Uuid) -> Result<(), ApiError> {
 pub(super) async fn discovery(
     Path(realm): Path<Uuid>,
     State(s): State<Shared>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     active_realm(&s.pool, realm).await?;
     let issuer = s.oidc.issuer(realm);
+    // Browser-facing endpoints use the frontend URL; the rest may follow the backchannel URL.
+    let back = s.oidc.backchannel_issuer(realm, &headers);
     let (scopes, claims) = client_scopes::discovery_lists(&s.pool, realm).await?;
     Ok(Json(json!({
      "issuer":issuer,
      "authorization_endpoint":format!("{issuer}/protocol/openid-connect/auth"),
-     "token_endpoint":format!("{issuer}/protocol/openid-connect/token"),
-     "pushed_authorization_request_endpoint":format!("{issuer}/protocol/openid-connect/ext/par/request"),
+     "token_endpoint":format!("{back}/protocol/openid-connect/token"),
+     "pushed_authorization_request_endpoint":format!("{back}/protocol/openid-connect/ext/par/request"),
      "require_pushed_authorization_requests":false,
-     "device_authorization_endpoint":format!("{issuer}/protocol/openid-connect/auth/device"),
+     "device_authorization_endpoint":format!("{back}/protocol/openid-connect/auth/device"),
      "end_session_endpoint":format!("{issuer}/protocol/openid-connect/logout"),
      "backchannel_logout_supported":true,
      "backchannel_logout_session_supported":true,
-     "revocation_endpoint":format!("{issuer}/protocol/openid-connect/revoke"),
-     "introspection_endpoint":format!("{issuer}/protocol/openid-connect/token/introspect"),
+     "revocation_endpoint":format!("{back}/protocol/openid-connect/revoke"),
+     "introspection_endpoint":format!("{back}/protocol/openid-connect/token/introspect"),
      "introspection_endpoint_auth_methods_supported":["client_secret_basic","client_secret_post","private_key_jwt"],
      "introspection_endpoint_auth_signing_alg_values_supported":client_assertion::SIGNING_ALGS,
      "revocation_endpoint_auth_methods_supported":["none","client_secret_basic","client_secret_post","private_key_jwt"],
      "revocation_endpoint_auth_signing_alg_values_supported":client_assertion::SIGNING_ALGS,
-     "jwks_uri":format!("{issuer}/protocol/openid-connect/certs"),
-     "userinfo_endpoint":format!("{issuer}/protocol/openid-connect/userinfo"),
+     "jwks_uri":format!("{back}/protocol/openid-connect/certs"),
+     "userinfo_endpoint":format!("{back}/protocol/openid-connect/userinfo"),
      "response_types_supported":["code"],
      "grant_types_supported":["authorization_code","refresh_token","client_credentials","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange"],
      "subject_types_supported":["public"],
@@ -391,7 +407,7 @@ pub(super) async fn discovery(
      "token_endpoint_auth_signing_alg_values_supported":client_assertion::SIGNING_ALGS,
      "code_challenge_methods_supported":["S256"],
      "dpop_signing_alg_values_supported":["ES256"],
-     "backchannel_authentication_endpoint":format!("{issuer}/protocol/openid-connect/ext/ciba/auth"),
+     "backchannel_authentication_endpoint":format!("{back}/protocol/openid-connect/ext/ciba/auth"),
      "backchannel_token_delivery_modes_supported":["poll"],
      "backchannel_user_code_parameter_supported":false,
      "claims_supported":claims,
@@ -493,6 +509,7 @@ mod tests {
         let config = OidcConfig {
             issuer_base: "https://identity.example".into(),
             encryption_key: [4u8; 32],
+            hostname: Default::default(),
         };
         let mut cipher = encrypted_seed(&config, &[7u8; 32]).unwrap();
         assert_eq!(decrypted_seed(&config, &cipher).unwrap(), [7u8; 32]);

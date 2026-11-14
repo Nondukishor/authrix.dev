@@ -1,0 +1,93 @@
+{
+  "task": "KC-HOSTNAME-V2",
+  "date": "2026-11-14",
+  "environment": "macOS host build, disposable PostgreSQL database per run (Docker postgres container), API on 127.0.0.1:18555",
+  "commands": [
+    {
+      "command": "cargo test -p identity-api --locked",
+      "exit_code": 0,
+      "summary": "142 unit tests pass, including 5 hostname tests (config validation, xforwarded, forwarded, untrusted/malformed headers, admin origin)"
+    },
+    {
+      "command": "cargo clippy -p identity-api --locked --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "scripts/runtime_regression.py --keycloak-gaps --port 18555",
+      "exit_code": 0,
+      "summary": "121/121 checks pass; track 9 below"
+    },
+    {
+      "command": "scripts/runtime_regression.py --pkjwt --port 18555",
+      "exit_code": 0,
+      "summary": "client assertion regression unchanged"
+    },
+    {
+      "command": "scripts/runtime_regression.py --tokens --port 18555",
+      "exit_code": 0,
+      "summary": "token regression unchanged"
+    }
+  ],
+  "track9": [
+    {
+      "check": "without proxy headers every endpoint uses the frontend URL",
+      "pass": true
+    },
+    {
+      "check": "trusted proxy headers move only backchannel endpoints",
+      "pass": true
+    },
+    {
+      "check": "a client-sent internal backchannel header is ignored",
+      "pass": true
+    },
+    {
+      "check": "Forwarded is ignored when xforwarded is configured",
+      "pass": true
+    },
+    {
+      "check": "a forwarded host with a path is ignored",
+      "pass": true
+    },
+    {
+      "check": "a forwarded host needs a protocol",
+      "pass": true
+    },
+    {
+      "check": "a non-HTTP forwarded protocol is ignored",
+      "pass": true
+    },
+    {
+      "check": "DPoP proof for the backchannel token URL is accepted via the trusted proxy",
+      "pass": true
+    },
+    {
+      "check": "DPoP proof for the frontend token URL is still accepted",
+      "pass": true
+    },
+    {
+      "check": "backchannel DPoP proof is rejected without proxy headers",
+      "pass": true
+    },
+    {
+      "check": "backchannel DPoP proof is rejected with a spoofed internal header",
+      "pass": true
+    },
+    {
+      "check": "console API accepts the admin hostname origin",
+      "pass": true
+    },
+    {
+      "check": "console API rejects a look-alike admin origin",
+      "pass": true
+    },
+    {
+      "check": "end-user browser flows do not accept the admin origin",
+      "pass": true
+    }
+  ],
+  "not_covered_at_runtime": [
+    "forwarded mode and untrusted peers (unit tests only)",
+    "hostname-strict=false (not supported by design)"
+  ]
+}

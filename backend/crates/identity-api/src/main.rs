@@ -30,6 +30,7 @@ mod first_broker_login;
 mod flows;
 mod forms;
 mod hooks;
+mod hostname;
 mod impersonation;
 mod kms;
 mod login_security;
@@ -2034,6 +2035,10 @@ async fn main() {
         .merge(console_api)
         .layer(middleware::from_fn(oauth::protocol_response))
         .layer(middleware::from_fn(operations::observe))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            hostname::layer,
+        ))
         .with_state(state);
     federation_saml::log_xmlsec1_runtime();
     saml_keys::log_config();
@@ -2051,5 +2056,11 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("loopback bind failed");
-    axum::serve(listener, app).await.expect("server failed");
+    // The peer address lets `hostname` trust proxy headers from configured proxies only.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("server failed");
 }

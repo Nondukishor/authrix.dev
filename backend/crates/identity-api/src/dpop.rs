@@ -1,4 +1,5 @@
-//! RFC 9449 ES256 profile. The configured issuer fixes htu; proxy headers never do.
+//! RFC 9449 ES256 profile. The configured issuer fixes htu; only a trusted proxy can add the
+//! backchannel URL as a second accepted htu (see `hostname`).
 use crate::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
@@ -80,11 +81,12 @@ pub(super) async fn check(
         || p.jti.len() > 128
         || !p.jti.is_ascii()
         || p.htm != method
-        || p.htu
-            != format!(
-                "{}/protocol/openid-connect/{endpoint}",
-                s.oidc.issuer(realm)
-            )
+        || ![
+            s.oidc.issuer(realm),
+            s.oidc.backchannel_issuer(realm, headers),
+        ]
+        .iter()
+        .any(|base| p.htu == format!("{base}/protocol/openid-connect/{endpoint}"))
         || now.abs_diff(p.iat) > 60
     {
         return Err(error());

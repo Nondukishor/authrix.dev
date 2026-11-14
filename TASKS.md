@@ -406,9 +406,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `CLIENT_TYPES` (EXPERIMENTAL). Depends: CLIENTS-01, GAP-CLIENT-POLICIES
   - Done when: Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.
 
-- [ ] **KC-HOSTNAME-V2 [P1]** Hostname v2 options (frontend, backchannel and admin URLs)
+- [x] **KC-HOSTNAME-V2 [P1]** Hostname v2 options (frontend, backchannel and admin URLs)
   - Keycloak: `HOSTNAME_V2` (DEFAULT). Depends: BASE-04
   - Done when: Configurable hostname, backchannel-dynamic and admin hostname; issuer and endpoints derived consistently; proxy header handling with trusted proxies only; tests for each mode.
+  - 2026-11-14: done. `hostname.rs`, `docs/HOSTNAME.md`; track 9 of `runtime_regression.py --keycloak-gaps` passes. Always hostname-strict; `forwarded` mode and untrusted peers covered by unit tests only.
 
 - [ ] **KC-OID4VC-VCI [P2]** OpenID for Verifiable Credential Issuance (OID4VCI)
   - Keycloak: `OID4VC_VCI` (EXPERIMENTAL). Depends: OIDC-01

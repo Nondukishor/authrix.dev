@@ -1057,7 +1057,8 @@ pub(super) async fn authenticate_client(
         jwks_age: extra.try_get("jwks_age").map_err(db_error)?,
         secret,
     };
-    let method = client_assertion::verify(s, realm, pk, client_id, keys, assertion).await?;
+    let method =
+        client_assertion::verify(s, realm, pk, client_id, keys, assertion, headers).await?;
     client_policy::check_auth_method(s, realm, method).await
 }
 pub(super) fn verify_client(

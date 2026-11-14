@@ -1306,11 +1306,15 @@
         "BASE-04"
       ],
       "title": "Hostname v2 options (frontend, backchannel and admin URLs)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Configurable hostname, backchannel-dynamic and admin hostname; issuer and endpoints derived consistently; proxy header handling with trusted proxies only; tests for each mode.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-HOSTNAME-V2/results.json",
+        "evidence/KC-GAPS/checks.json",
+        "scripts/keycloak_gaps_regression.py"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature HOSTNAME_V2 (DEFAULT). Current gap: The issuer is a configured base URL and the listen address must be loopback. Keycloak hostname v2 options are not implemented."
+      "notes": "Keycloak feature HOSTNAME_V2 (DEFAULT). 2026-11-14: hostname.rs (HOSTNAME_BACKCHANNEL_DYNAMIC, PROXY_HEADERS, PROXY_TRUSTED_ADDRESSES, HOSTNAME_ADMIN), discovery split, DPoP htu and client-assertion aud accept the backchannel URL, console API accepts the admin origin. docs/HOSTNAME.md. Always hostname-strict; bare Host header never used. forwarded mode and untrusted peers covered by unit tests only."
     },
     {
       "id": "KC-OID4VC-VCI",

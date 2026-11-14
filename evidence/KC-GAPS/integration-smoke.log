@@ -6,3 +6,4 @@ PASS 5: Authorization Services (RBAC/ABAC)
 PASS 6: Administrator impersonation
 PASS 7: Realm client policies
 PASS 8: Installable login themes
+PASS 9: Hostname v2 options

@@ -897,3 +897,8 @@
 
 #### 2026-11-14 — Keycloak parity backlog planned
 - Added 33 `KC-*` tasks with status `todo` (7 P1, 22 P2, 4 P3), one per Keycloak 26.4.2 feature still `absent` in the compatibility matrix, with dependencies, acceptance criteria and owner decisions. Recorded in `TASKS.md`, `TASK_STATUS.json` and `PLANNER.md`. No implementation yet.
+
+#### 2026-11-14 — KC-HOSTNAME-V2
+- Changes: `hostname.rs` maps Keycloak hostname v2 options: `HOSTNAME_BACKCHANNEL_DYNAMIC`, `PROXY_HEADERS` (`forwarded`/`xforwarded`), `PROXY_TRUSTED_ADDRESSES` (IP/CIDR) and `HOSTNAME_ADMIN`. A middleware derives the backchannel origin only for trusted peers (server now records the peer address) and strips client copies of its internal header. Discovery keeps the issuer, authorization and end-session endpoints on `OIDC_ISSUER_BASE` and moves backchannel endpoints. DPoP `htu` and client-assertion `aud` also accept the backchannel URL. Console API accepts the admin origin; end-user flows do not. Incoherent options fail startup. `docs/HOSTNAME.md`; matrix row `local`.
+- Command and exit code: `runtime_regression.py --keycloak-gaps --port 18555` (0, 121/121, track 9); `--pkjwt` and `--tokens` (0); `cargo test -p identity-api` (0, 142); `cargo clippy --all-targets -D warnings` (0).
+- Risk: always hostname-strict (no `hostname-strict=false`); bare `Host` never used, unlike Keycloak. Behind the bundled `socat`, every peer is `127.0.0.1`.

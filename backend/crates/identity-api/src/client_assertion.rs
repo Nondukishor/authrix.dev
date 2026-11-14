@@ -235,11 +235,15 @@ pub(super) async fn verify(
     client_id: &str,
     keys: ClientKeys,
     assertion: &str,
+    headers: &HeaderMap,
 ) -> Result<&'static str, ApiError> {
     let issuer = s.oidc.issuer(realm);
+    let back = s.oidc.backchannel_issuer(realm, headers);
+    // The issuer stays the frontend URL; the token endpoint may also be the backchannel one.
     let audiences = [
         issuer.clone(),
         format!("{issuer}/protocol/openid-connect/token"),
+        format!("{back}/protocol/openid-connect/token"),
     ];
     let now = sqlx::types::chrono::Utc::now().timestamp();
     let (method, (jti, exp)) = if let Some(secret) = &keys.secret {

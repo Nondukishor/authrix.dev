@@ -35,6 +35,7 @@ data-encoding = "2"
 # Ceremony state is stored only server-side in PostgreSQL and atomically consumed.
 webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation"] }
 url = "2"
+ipnet = "2"
 
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }

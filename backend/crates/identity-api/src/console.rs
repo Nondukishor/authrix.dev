@@ -46,7 +46,10 @@ pub(crate) async fn caller(
             "console APIs accept only browser sessions".into(),
         ));
     }
-    if !matches!(*method, Method::GET | Method::HEAD) && !browser::origin_ok(headers) {
+    if !matches!(*method, Method::GET | Method::HEAD)
+        && !browser::origin_ok(headers)
+        && !s.oidc.hostname.admin_origin_ok(headers)
+    {
         return Err((StatusCode::FORBIDDEN, "invalid request origin".into()));
     }
     let c = flows::context(s, headers, realm).await?;

@@ -430,6 +430,62 @@
     {
       "check": "theme actions are audited",
       "pass": true
+    },
+    {
+      "check": "without proxy headers every endpoint uses the frontend URL",
+      "pass": true
+    },
+    {
+      "check": "trusted proxy headers move only backchannel endpoints",
+      "pass": true
+    },
+    {
+      "check": "a client-sent internal backchannel header is ignored",
+      "pass": true
+    },
+    {
+      "check": "Forwarded is ignored when xforwarded is configured",
+      "pass": true
+    },
+    {
+      "check": "a forwarded host with a path is ignored",
+      "pass": true
+    },
+    {
+      "check": "a forwarded host needs a protocol",
+      "pass": true
+    },
+    {
+      "check": "a non-HTTP forwarded protocol is ignored",
+      "pass": true
+    },
+    {
+      "check": "DPoP proof for the backchannel token URL is accepted via the trusted proxy",
+      "pass": true
+    },
+    {
+      "check": "DPoP proof for the frontend token URL is still accepted",
+      "pass": true
+    },
+    {
+      "check": "backchannel DPoP proof is rejected without proxy headers",
+      "pass": true
+    },
+    {
+      "check": "backchannel DPoP proof is rejected with a spoofed internal header",
+      "pass": true
+    },
+    {
+      "check": "console API accepts the admin hostname origin",
+      "pass": true
+    },
+    {
+      "check": "console API rejects a look-alike admin origin",
+      "pass": true
+    },
+    {
+      "check": "end-user browser flows do not accept the admin origin",
+      "pass": true
     }
   ]
 }

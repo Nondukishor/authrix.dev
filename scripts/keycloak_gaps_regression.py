@@ -705,6 +705,64 @@ try:
         f"SELECT count(*) FROM audit_events WHERE tenant_id='{tenant_id}' AND action IN "
         "('theme.installed','theme.removed','realm.login_theme_selected');") == "4")
     print("PASS 8: Installable login themes")
+
+    # 9. Hostname v2: frontend issuer, dynamic backchannel URLs from a trusted proxy, admin origin.
+    # The harness starts the API with HOSTNAME_BACKCHANNEL_DYNAMIC=true, PROXY_HEADERS=xforwarded,
+    # PROXY_TRUSTED_ADDRESSES=127.0.0.1 and HOSTNAME_ADMIN set to ADMIN_ORIGIN.
+    front = os.environ["OIDC_ISSUER_BASE"] + "/realms/" + realm3
+    back_origin = "http://identity-internal:8080"
+    back = back_origin + "/realms/" + realm3
+    proxied = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "identity-internal:8080"}
+    disc_path = f"/realms/{realm3}/.well-known/openid-configuration"
+    backchannel_keys = ["token_endpoint", "pushed_authorization_request_endpoint", "device_authorization_endpoint",
+                        "revocation_endpoint", "introspection_endpoint", "jwks_uri", "userinfo_endpoint",
+                        "backchannel_authentication_endpoint"]
+    frontend_keys = ["authorization_endpoint", "end_session_endpoint"]
+
+    def all_front(d):
+        return d["issuer"] == front and all(d[k].startswith(front + "/") for k in backchannel_keys + frontend_keys)
+
+    st, plain = req("GET", disc_path)
+    check("without proxy headers every endpoint uses the frontend URL", st == 200 and all_front(plain), plain)
+    st, dyn = req("GET", disc_path, headers=proxied)
+    check("trusted proxy headers move only backchannel endpoints", st == 200 and dyn["issuer"] == front
+          and all(dyn[k].startswith(back + "/") for k in backchannel_keys)
+          and all(dyn[k].startswith(front + "/") for k in frontend_keys), dyn)
+    for label, hdrs in (
+        ("a client-sent internal backchannel header is ignored", {"X-Identity-Backchannel-Origin": back_origin}),
+        ("Forwarded is ignored when xforwarded is configured", {"Forwarded": "proto=http;host=identity-internal:8080"}),
+        ("a forwarded host with a path is ignored", {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example/x"}),
+        ("a forwarded host needs a protocol", {"X-Forwarded-Host": "identity-internal:8080"}),
+        ("a non-HTTP forwarded protocol is ignored", {"X-Forwarded-Proto": "javascript", "X-Forwarded-Host": "evil.example"}),
+    ):
+        st, d = req("GET", disc_path, headers=hdrs)
+        check(label, st == 200 and all_front(d), d)
+
+    def dpop_proof(htu):
+        return pyjwt.encode({"htm": "POST", "htu": htu, "iat": int(time.time()), "jti": secrets.token_urlsafe(24)},
+                            key, algorithm="ES256", headers={"typ": "dpop+jwt", "jwk": jwk})
+    st, tok = req("POST", token_url, cc, dict(proxied, DPoP=dpop_proof(back + "/protocol/openid-connect/token")), form=True)
+    check("DPoP proof for the backchannel token URL is accepted via the trusted proxy",
+          st == 200 and tok["token_type"].lower() == "dpop", (st, tok))
+    st, tok = req("POST", token_url, cc, dict(proxied, DPoP=dpop_proof(front + "/protocol/openid-connect/token")), form=True)
+    check("DPoP proof for the frontend token URL is still accepted", st == 200, (st, tok))
+    st, body = req("POST", token_url, cc, {"DPoP": dpop_proof(back + "/protocol/openid-connect/token")}, form=True)
+    check("backchannel DPoP proof is rejected without proxy headers", st == 400, (st, body))
+    st, body = req("POST", token_url, cc, {"X-Identity-Backchannel-Origin": back_origin,
+                                           "DPoP": dpop_proof(back + "/protocol/openid-connect/token")}, form=True)
+    check("backchannel DPoP proof is rejected with a spoofed internal header", st == 400, (st, body))
+
+    admin_origin = os.environ["ADMIN_ORIGIN"]
+    admin_hdrs = dict(owner_hdr, Origin=admin_origin)
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": None}, admin_hdrs)
+    check("console API accepts the admin hostname origin", st == 204, st)
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": None},
+                dict(owner_hdr, Origin=admin_origin + ".evil.example"))
+    check("console API rejects a look-alike admin origin", st == 403, st)
+    st, _ = req("POST", "/browser/signup", {"return_to": "/", "username": "x", "password": "y",
+                                            "password_confirm": "y"}, {"Origin": admin_origin}, form=True)
+    check("end-user browser flows do not accept the admin origin", st == 403, st)
+    print("PASS 9: Hostname v2 options")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

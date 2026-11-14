@@ -83,6 +83,10 @@ def main():
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
+    if args.keycloak_gaps:
+        # Hostname v2 track: the regression client is the trusted loopback proxy.
+        env.update(HOSTNAME_BACKCHANNEL_DYNAMIC='true',PROXY_HEADERS='xforwarded',PROXY_TRUSTED_ADDRESSES='127.0.0.1',
+                   HOSTNAME_ADMIN='https://admin.identity.test',ADMIN_ORIGIN='https://admin.identity.test')
     if args.telemetry:
         import socket
         with socket.socket() as probe:
