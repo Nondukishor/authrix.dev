@@ -1,0 +1,5 @@
+PASS: profile edits need same-origin user management inside the caller's tenant and reach; a changed address loses verification; audit records field names only
+PASS: an administrator can verify or withdraw an address, with the acting administrator in the audit log; refused without management rights, an address, or the same tenant
+PASS: the user list reports enabled, verified and last sign-in, and derives inactive from 90 days without a sign-in
+PASS: a role can be renamed by a role manager of its own tenant; system roles, duplicates and reserved names are refused
+PASS: application permissions are created, edited, disabled, enabled and deleted by role managers of their own tenant; the admin: namespace is refused; a disabled permission is not in effect and cannot be assigned

@@ -379,6 +379,7 @@ pub(super) async fn authorize(
     }
     let row=sqlx::query("SELECT c.id,c.redirect_uris FROM oauth_clients c JOIN realms r ON c.realm_id=r.id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND r.tenant_id=$3")
       .bind(realm_id).bind(&q.client_id).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    telemetry::mdc_put(telemetry::MdcKey::Client, &q.client_id);
     let uris: Value = row.try_get("redirect_uris").map_err(db_error)?;
     if !redirect_allowed(&uris, &q.redirect_uri, &browser_origin()) {
         return Err(oauth_error("invalid_redirect_uri"));
@@ -1018,6 +1019,7 @@ pub(super) async fn authenticate_client(
     client_id: &str,
     auth: ClientAuth<'_>,
 ) -> Result<(), ApiError> {
+    telemetry::mdc_put(telemetry::MdcKey::Client, client_id);
     let jwks: Option<Value> = row.try_get("jwks").map_err(db_error)?;
     let pk: Uuid = row.try_get("id").map_err(db_error)?;
     let extra = sqlx::query(

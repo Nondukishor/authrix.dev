@@ -3,13 +3,13 @@
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 84
+    "migrations": 94
   },
   {
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 2,
     "exit_code": 0,
-    "migrations": 84
+    "migrations": 94
   },
   {
     "command": "python3 scripts/ext_regression.py",

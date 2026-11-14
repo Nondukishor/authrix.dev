@@ -1146,7 +1146,7 @@ async fn session_identity(
             return Err((StatusCode::UNAUTHORIZED, "invalid session".into()));
         }
     };
-    let row = match sqlx::query("SELECT ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
+    let row = match sqlx::query("SELECT ss.id,ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
         .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)? {
             Some(r) => r,
             None => {
@@ -1155,6 +1155,7 @@ async fn session_identity(
             }
         };
     telemetry::record_token_validated("valid");
+    browser::record_session_mdc(&row)?;
     Ok((
         row.try_get("tenant_id").map_err(db_error)?,
         row.try_get("user_id").map_err(db_error)?,
@@ -1197,6 +1198,9 @@ async fn swagger_ui() -> axum::response::Redirect {
 #[tokio::main]
 async fn main() {
     let url = env::var("DATABASE_URL").expect("DATABASE_URL must be configured");
+    if let Err(e) = telemetry::init_mdc() {
+        panic!("{e}");
+    }
     let secret = env::var("ADMIN_API_TOKEN").expect("ADMIN_API_TOKEN must be configured");
     assert!(
         secret.len() >= 32 && secret.len() <= 4096,
@@ -1780,7 +1784,9 @@ async fn main() {
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}",
-            get(console_admin::user).delete(console_admin::delete_user),
+            get(console_admin::user)
+                .patch(console_admin::update_user)
+                .delete(console_admin::delete_user),
         )
         .route(
             "/realms/{realm_id}/admin-api/permissions",
@@ -1792,7 +1798,9 @@ async fn main() {
         )
         .route(
             "/realms/{realm_id}/admin-api/roles/{role_id}",
-            get(console_admin::role_detail).delete(console_admin::delete_role),
+            get(console_admin::role_detail)
+                .patch(console_admin::update_role)
+                .delete(console_admin::delete_role),
         )
         .route(
             "/realms/{realm_id}/admin-api/roles/{role_id}/permissions",
@@ -1806,6 +1814,19 @@ async fn main() {
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/metadata",
             axum::routing::put(console_admin::set_metadata),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/app-permissions",
+            get(console_admin::app_permissions).post(console_admin::create_app_permission),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/app-permissions/{permission_id}",
+            axum::routing::patch(console_admin::update_app_permission)
+                .delete(console_admin::delete_app_permission),
+        )
+        .route(
+            "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/email-verified",
+            axum::routing::put(console_admin::set_email_verified),
         )
         .route(
             "/realms/{realm_id}/admin-api/orgs/{org_id}/users/{user_id}/enabled",

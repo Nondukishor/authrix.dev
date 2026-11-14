@@ -1,4 +1,5 @@
-warning: xmlsec1 not found (set XMLSEC1_PATH or install libxmlsec1/xmlsec1); SAML assertions will be rejected
+code-action runtime unavailable: ACTION_RUNNER_PATH is not set
+SAML XML security runtime: /opt/homebrew/bin/xmlsec1
 email delivery: not configured; password recovery and email verification are unavailable
 kerberos: disabled (kerberos is not configured)
-{"duration_us":76,"event":"http.request","method":"GET","request_id":"ea817d63-842c-4a9f-9096-c47212ccbf2a","route":"/health","status":200}
+{"duration_us":827,"event":"http.request","level":"INFO","method":"GET","request_id":"76235a05-7198-431d-982a-0b41ec419bda","route":"/health","service":"identity-api","span_id":"d3ab2a49351de020","status":200,"timestamp":"2026-11-14T04:34:00.293062Z","trace_id":"87b14a52e920c9f2038bbb7419191956"}

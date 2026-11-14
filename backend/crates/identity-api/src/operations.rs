@@ -1,8 +1,10 @@
 //! Bounded-cardinality local telemetry and OpenTelemetry correlation.
-//! No headers, query values, bodies, tokens or identities logged.
+//! No headers, query values, bodies or tokens logged. Opaque identifiers (realm, client, user,
+//! session ids) are added only when Mapped Diagnostic Context is enabled.
 use crate::*;
 use axum::{
-    extract::{MatchedPath, Request},
+    RequestExt,
+    extract::{MatchedPath, RawPathParams, Request},
     http::HeaderValue,
     response::IntoResponse,
 };
@@ -52,7 +54,22 @@ pub(super) async fn observe(mut request: Request, next: Next) -> Response {
         _ => "OTHER",
     };
 
-    let mut response = next.run(request).await;
+    // The realm comes from the matched route, and only when it parses as an id; everything else
+    // is recorded by the code that resolves it (session, client, user).
+    let realm = match request.extract_parts::<RawPathParams>().await {
+        Ok(params) => params
+            .iter()
+            .find(|(k, _)| *k == "realm_id")
+            .and_then(|(_, v)| v.parse::<Uuid>().ok()),
+        Err(_) => None,
+    };
+    let (mut response, mdc) = telemetry::with_mdc(async move {
+        if let Some(realm) = realm {
+            telemetry::mdc_put(telemetry::MdcKey::Realm, realm);
+        }
+        next.run(request).await
+    })
+    .await;
     let elapsed = start_instant.elapsed().as_micros().min(u64::MAX as u128) as u64;
     let duration_sec = elapsed as f64 / 1_000_000.0;
     let end_nano = telemetry::now_unix_nano();
@@ -121,7 +138,7 @@ pub(super) async fn observe(mut request: Request, next: Next) -> Response {
         method,
         status.as_u16(),
         elapsed,
-        None,
+        telemetry::mdc_json(&mdc).map(|m| serde_json::json!({ "mdc": m })),
     );
 
     response

@@ -1,7 +1,7 @@
 {
   "task": "GAP-PKJWT",
   "command": "python3 scripts/private_key_jwt_regression.py",
-  "api": "http://127.0.0.1:18555",
+  "api": "http://127.0.0.1:55461",
   "environment": "disposable database via scripts/runtime_regression.py --pkjwt; per-run openssl P-256 keys",
   "checks": [
     {

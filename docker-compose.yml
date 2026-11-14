@@ -88,6 +88,8 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-identity-api}
       OTEL_SAMPLING_RATIO: ${OTEL_SAMPLING_RATIO:-1.0}
+      LOG_MDC_ENABLED: ${LOG_MDC_ENABLED:-false}
+      LOG_MDC_KEYS: ${LOG_MDC_KEYS:-}
       # Paid checkout is deliberately disabled until sandbox verification and
       # server-side entitlements are complete. Never enable this in production early.
       PADDLE_CHECKOUT_ENABLED: ${PADDLE_CHECKOUT_ENABLED:-false}

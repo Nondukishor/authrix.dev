@@ -6,6 +6,7 @@ import { identityColors } from "@identity/ui/tokens";
 import ApartmentRounded from "@mui/icons-material/ApartmentRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
+import EditRounded from "@mui/icons-material/EditRounded";
 import LogoutRounded from "@mui/icons-material/LogoutRounded";
 import MarkEmailReadRounded from "@mui/icons-material/MarkEmailReadRounded";
 import PersonAddAlt1Rounded from "@mui/icons-material/PersonAddAlt1Rounded";
@@ -42,6 +43,11 @@ export type UserRow = {
   enabled: boolean;
   organizations: string[];
   invitation_pending: boolean;
+  email_verified?: boolean;
+  /** Unix seconds of the last sign-in still in the audit log. */
+  last_sign_in?: number | null;
+  /** Derived by the server: enabled with no sign-in for 90 days. */
+  inactive?: boolean;
 };
 
 export type Membership = { organization_id: string; name: string };
@@ -130,7 +136,10 @@ export function UserManagementPage({
 
       if (!matchesSearch) return false;
 
-      if (statusFilter === "active") return u.enabled && !u.invitation_pending;
+      if (statusFilter === "active") return u.enabled && !u.invitation_pending && !u.inactive;
+      if (statusFilter === "inactive") return Boolean(u.inactive);
+      if (statusFilter === "unverified") return u.email_verified === false;
+      if (statusFilter === "verified") return u.email_verified === true;
       if (statusFilter === "disabled") return !u.enabled;
       if (statusFilter === "pending") return u.invitation_pending;
       return true;
@@ -241,6 +250,9 @@ export function UserManagementPage({
             <MenuItem value="active">{tx("Active Only")}</MenuItem>
             <MenuItem value="disabled">{tx("Disabled Only")}</MenuItem>
             <MenuItem value="pending">{tx("Pending Invite")}</MenuItem>
+            <MenuItem value="inactive">{tx("Inactive Only")}</MenuItem>
+            <MenuItem value="verified">{tx("Email Verified")}</MenuItem>
+            <MenuItem value="unverified">{tx("Email Not Verified")}</MenuItem>
           </TextField>
         </Box>
 
@@ -343,6 +355,7 @@ export function UserManagementPage({
                       </Box>
                     </Box>
                     <Box component="td" sx={{ px: 2.5, py: 2 }}>
+                      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
                       {!user.enabled ? (
                         <Chip
                           size="small"
@@ -365,6 +378,18 @@ export function UserManagementPage({
                             color: identityColors.primaryDark,
                           }}
                         />
+                      ) : user.inactive ? (
+                        <Chip
+                          size="small"
+                          label={tx("Inactive")}
+                          title={tx("No sign-in in the last 90 days")}
+                          sx={{
+                            height: 22,
+                            fontSize: "0.75rem",
+                            backgroundColor: identityColors.warningLight,
+                            color: identityColors.warning,
+                          }}
+                        />
                       ) : (
                         <Chip
                           size="small"
@@ -377,6 +402,20 @@ export function UserManagementPage({
                           }}
                         />
                       )}
+                      {user.email && typeof user.email_verified === "boolean" ? (
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={user.email_verified ? tx("Verified") : tx("Not Verified")}
+                          sx={{
+                            height: 22,
+                            fontSize: "0.75rem",
+                            borderColor: identityColors.border,
+                            color: user.email_verified ? identityColors.success : identityColors.muted,
+                          }}
+                        />
+                      ) : null}
+                      </Box>
                     </Box>
                     <Box component="td" sx={{ px: 2.5, py: 2, textAlign: "right" }}>
                       <Button
@@ -694,6 +733,65 @@ function UserDetailDrawer({
     }
   };
 
+  const [editing, setEditing] = useState(false);
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!detail) return;
+    const form = new FormData(event.currentTarget);
+    const field = (name: string) => String(form.get(name) ?? "").trim();
+    setActionBusy(true);
+    setError("");
+    try {
+      await api(`/realms/${realm}/admin-api/orgs/${rootOrgId}/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          username: field("username"),
+          email: field("email"),
+          first_name: field("first_name"),
+          last_name: field("last_name"),
+        }),
+      });
+      setEditing(false);
+      await fetchUser();
+      await onUpdated(`User ${field("username")} updated.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update user");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const setVerified = async (verified: boolean) => {
+    if (!detail) return;
+    if (
+      !window.confirm(
+        verified
+          ? `Mark ${detail.email} as verified without the emailed link? This is recorded in the audit log.`
+          : `Mark ${detail.email ?? detail.username} as not verified? This is recorded in the audit log.`,
+      )
+    ) {
+      return;
+    }
+    setActionBusy(true);
+    setError("");
+    try {
+      await api(`/realms/${realm}/admin-api/orgs/${rootOrgId}/users/${userId}/email-verified`, {
+        method: "PUT",
+        body: JSON.stringify({ verified }),
+      });
+      await fetchUser();
+      await onUpdated(
+        verified
+          ? `Email for ${detail.username} marked verified.`
+          : `Email for ${detail.username} marked not verified.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to change verification");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const endSessions = async () => {
     if (!detail) return;
     setActionBusy(true);
@@ -997,6 +1095,32 @@ function UserDetailDrawer({
                 {tx("Resend Verification")}
               </Button>
             ) : null}
+            {detail.email && canManage ? (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => void setVerified(!detail.email_verified)}
+                disabled={actionBusy}
+                sx={{ textTransform: "none" }}
+              >
+                {detail.email_verified ? tx("Mark Not Verified") : tx("Mark Verified")}
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<EditRounded fontSize="small" />}
+                onClick={() => {
+                  setTab(0);
+                  setEditing(true);
+                }}
+                disabled={actionBusy || editing}
+                sx={{ textTransform: "none" }}
+              >
+                {tx("Edit Profile")}
+              </Button>
+            ) : null}
             {canManage ? (
               <Button
                 size="small"
@@ -1030,6 +1154,62 @@ function UserDetailDrawer({
 
           {tab === 0 ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5, flex: 1, overflowY: "auto" }}>
+              {editing ? (
+                <Box
+                  component="form"
+                  onSubmit={saveProfile}
+                  aria-label={tx("Edit Profile")}
+                  sx={{
+                    p: 2,
+                    borderRadius: "10px",
+                    border: `1px solid ${identityColors.border}`,
+                    backgroundColor: identityColors.paper,
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                    gap: 1.5,
+                  }}
+                >
+                  <TextField
+                    name="username"
+                    label={tx("Username")}
+                    size="small"
+                    required
+                    defaultValue={detail.username}
+                    slotProps={{ htmlInput: { maxLength: 200 } }}
+                  />
+                  <TextField
+                    name="email"
+                    type="email"
+                    label={tx("Email")}
+                    size="small"
+                    defaultValue={detail.email ?? ""}
+                    helperText={tx("Changing the address makes it unverified.")}
+                    slotProps={{ htmlInput: { maxLength: 254 } }}
+                  />
+                  <TextField
+                    name="first_name"
+                    label={tx("First Name")}
+                    size="small"
+                    defaultValue={detail.first_name ?? ""}
+                    slotProps={{ htmlInput: { maxLength: 100 } }}
+                  />
+                  <TextField
+                    name="last_name"
+                    label={tx("Last Name")}
+                    size="small"
+                    defaultValue={detail.last_name ?? ""}
+                    slotProps={{ htmlInput: { maxLength: 100 } }}
+                  />
+                  <Box sx={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end", gap: 1 }}>
+                    <Button onClick={() => setEditing(false)} disabled={actionBusy} sx={{ textTransform: "none" }}>
+                      {tx("Cancel")}
+                    </Button>
+                    <Button type="submit" variant="contained" disabled={actionBusy} sx={{ textTransform: "none" }}>
+                      {tx("Save Changes")}
+                    </Button>
+                  </Box>
+                </Box>
+              ) : null}
               <Box
                 sx={{
                   p: 2,

@@ -569,9 +569,11 @@
       "keycloak": "Mapped Diagnostic Context (MDC) information in logs",
       "kc_key": "LOG_MDC",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-LOG-MDC/summary.json"
+      ],
+      "difference": "`LOG_MDC_ENABLED` and `LOG_MDC_KEYS` add an `mdc` object to request log lines with tenantId, realmId, clientId, userId and sessionId where known; ids only, never tokens or personal data. Keycloak's realmName, org and authentication-session keys are not offered. See `docs/OBSERVABILITY.md`."
     },
     {
       "id": "feature.DB_TIDB",

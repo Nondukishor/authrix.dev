@@ -83,7 +83,7 @@ These are the features declared in the pinned `Profile.java`, in that file's ord
 | Rolling Updates | DEFAULT | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | Rolling Updates for patch releases | PREVIEW | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 | Workflows | EXPERIMENTAL | absent |  | Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph. |
-| Mapped Diagnostic Context (MDC) information in logs | PREVIEW | absent |  | Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging. |
+| Mapped Diagnostic Context (MDC) information in logs | PREVIEW | local | `evidence/KC-LOG-MDC/summary.json` | `LOG_MDC_ENABLED` and `LOG_MDC_KEYS` add an `mdc` object to request log lines with tenantId, realmId, clientId, userId and sessionId where known; ids only, never tokens or personal data. Keycloak's realmName, org and authentication-session keys are not offered. See `docs/OBSERVABILITY.md`. |
 | TiDB database type | EXPERIMENTAL | absent |  | The only tested database is PostgreSQL. |
 | Instagram Identity Broker | DEPRECATED | absent |  | Not implemented. No local substitute is claimed for this Keycloak feature. |
 

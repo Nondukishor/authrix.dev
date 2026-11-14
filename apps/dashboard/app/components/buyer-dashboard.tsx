@@ -8,7 +8,6 @@ import { LANGUAGE_BAR_HEIGHT } from "@identity/ui/components/language-switcher";
 import { identityColors } from "@identity/ui/tokens";
 
 import Link from "next/link";
-import { contrastTextColor } from "./auth-shell";
 import { ApplicationIntegration } from "./application-integration";
 import { ActivityAnalytics, type ActivityAnalyticsData } from "./activity-analytics";
 import { ActionsLibrary } from "./actions-library";
@@ -21,10 +20,12 @@ import { ApplicationsPage } from "./applications";
 import { OrganizationsPage, type OrganizationNode } from "./organizations";
 import { UserManagementPage } from "./user-management";
 import { RolesManagementPage } from "./roles-management";
+import { PermissionsManagementPage } from "./permissions-management";
 import {
   Alert,
   AppBar,
   Avatar,
+  Badge,
   Box,
   Button,
   Checkbox,
@@ -49,6 +50,16 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import MenuRounded from "@mui/icons-material/MenuRounded";
+import MenuBookRounded from "@mui/icons-material/MenuBookRounded";
+import NotificationsNoneRounded from "@mui/icons-material/NotificationsNoneRounded";
+import UnfoldMoreRounded from "@mui/icons-material/UnfoldMoreRounded";
+import RefreshRounded from "@mui/icons-material/RefreshRounded";
+import NavigateNextRounded from "@mui/icons-material/NavigateNextRounded";
+import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import RadioButtonUncheckedRounded from "@mui/icons-material/RadioButtonUncheckedRounded";
+import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
+import CheckRounded from "@mui/icons-material/CheckRounded";
+import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import HomeRounded from "@mui/icons-material/HomeRounded";
@@ -74,7 +85,20 @@ import ExtensionRounded from "@mui/icons-material/ExtensionRounded";
 import SettingsRounded from "@mui/icons-material/SettingsRounded";
 import CreditCardRounded from "@mui/icons-material/CreditCardRounded";
 import ManageAccountsRounded from "@mui/icons-material/ManageAccountsRounded";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import KeyRounded from "@mui/icons-material/KeyRounded";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+/** Browser facts that never change during a session have nothing to subscribe to. */
+const subscribeNever = () => () => {};
 
 type Scope = {
   organization_id: string;
@@ -140,6 +164,7 @@ const sections = {
   organizations: "Organizations",
   users: "User Management",
   roles: "Roles & Permissions",
+  permissions: "Permissions",
   branding: "Branding",
   security: "Security",
   actions: "Actions",
@@ -173,6 +198,7 @@ const actionSections = [
 const userSections = [
   { section: "users", label: "Users", icon: <PeopleAltRounded fontSize="small" /> },
   { section: "roles", label: "Roles", icon: <AdminPanelSettingsRounded fontSize="small" /> },
+  { section: "permissions", label: "Permissions", icon: <KeyRounded fontSize="small" /> },
 ] as const;
 type SubmenuItem = { section: Section; label: string; icon: ReactNode };
 /** Sidebar parents with nested pages. A parent's own section is listed as its first child. */
@@ -196,6 +222,7 @@ const sectionIcons: Record<Section, ReactNode> = {
   organizations: <ApartmentRounded />,
   users: <PeopleAltRounded />,
   roles: <AdminPanelSettingsRounded />,
+  permissions: <KeyRounded />,
   branding: <PaletteRounded />,
   security: <ShieldRounded />,
   actions: <BoltRounded />,
@@ -273,39 +300,200 @@ const plans = [
     detail: "Custom pricing and terms are not configured.",
   },
 ] as const;
-function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
+/** Shared surface for dashboard panels. */
+const panel = {
+  borderRadius: "12px",
+  border: `1px solid ${identityColors.border}`,
+  backgroundColor: identityColors.paper,
+  p: { xs: 2, sm: 2.5 },
+  minWidth: 0,
+} as const;
+const panelTitle = { m: 0, fontSize: "1rem", fontWeight: 650, color: identityColors.ink } as const;
+
+function Metric({
+  label,
+  value,
+  detail,
+  icon,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon?: ReactNode;
+}) {
   const tx = useText();
   return (
-    <Box
-      component="article"
-      sx={{
-        borderRadius: "16px",
-        borderWidth: "1px",
-        borderStyle: "solid",
-        borderColor: identityColors.border,
-        backgroundColor: identityColors.paper,
-        p: 2.5,
-        boxShadow: "0 1px 2px 0 rgb(0 0 0 / .05)",
-      }}
-    >
-      <Box component="p" sx={{ fontSize: "0.875rem", fontWeight: 500, color: identityColors.muted }}>
-        {tx(label)}
+    <Box component="article" sx={{ ...panel, p: 2 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        {icon ? (
+          <Box
+            aria-hidden="true"
+            sx={{
+              display: "grid",
+              placeItems: "center",
+              width: 28,
+              height: 28,
+              borderRadius: "8px",
+              bgcolor: identityColors.primaryLight,
+              color: identityColors.primary,
+              "& .MuiSvgIcon-root": { fontSize: 17 },
+            }}
+          >
+            {icon}
+          </Box>
+        ) : null}
+        <Box component="p" sx={{ m: 0, fontSize: "0.8125rem", fontWeight: 600, color: identityColors.muted }}>
+          {tx(label)}
+        </Box>
       </Box>
       <Box
         component="p"
         sx={{
-          mt: 1,
-          fontSize: "1.875rem",
-          fontWeight: 600,
+          mt: 1.25,
+          mb: 0,
+          fontSize: "1.625rem",
+          lineHeight: 1.2,
+          fontWeight: 650,
           letterSpacing: "-.025em",
+          fontVariantNumeric: "tabular-nums",
           color: identityColors.ink,
         }}
       >
         {value}
       </Box>
-      <Box component="p" sx={{ mt: 1, fontSize: "0.875rem", color: identityColors.muted }}>
+      <Box component="p" sx={{ mt: 0.75, mb: 0, fontSize: "0.8125rem", lineHeight: 1.5, color: identityColors.muted }}>
         {tx(detail)}
       </Box>
+    </Box>
+  );
+}
+
+type Discovery = {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+};
+
+/**
+ * Protocol endpoints for this environment, read from its own OIDC discovery document so the
+ * values shown are the ones applications will actually validate against.
+ */
+function EnvironmentEndpoints({ realm }: { realm: string }) {
+  const tx = useText();
+  const [discovery, setDiscovery] = useState<Discovery | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    api<Discovery>(`/realms/${realm}/.well-known/openid-configuration`, {}, controller.signal)
+      .then(setDiscovery)
+      .catch((caught: unknown) => {
+        if (!(caught instanceof DOMException && caught.name === "AbortError")) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [realm]);
+  const rows = discovery?.issuer
+    ? [
+        { label: "Issuer", value: discovery.issuer },
+        {
+          label: "OpenID discovery document",
+          value: `${discovery.issuer}/.well-known/openid-configuration`,
+          open: true,
+        },
+        { label: "Authorization endpoint", value: discovery.authorization_endpoint },
+        { label: "Token endpoint", value: discovery.token_endpoint },
+        { label: "Signing keys (JWKS)", value: discovery.jwks_uri, open: true },
+      ].filter((row) => typeof row.value === "string" && row.value)
+    : [];
+  return (
+    <Box component="section" aria-labelledby="environment-endpoints-title" sx={panel}>
+      <Box component="h2" id="environment-endpoints-title" sx={panelTitle}>
+        {tx("Environment endpoints")}
+      </Box>
+      <Box component="p" sx={{ mt: 0.5, mb: 0, fontSize: "0.875rem", color: identityColors.muted }}>
+        {tx("Use these values to configure applications against this environment.")}
+      </Box>
+      {failed ? (
+        <Alert severity="warning" sx={{ mt: 1.5 }}>
+          {tx("The discovery document for this environment could not be loaded.")}
+        </Alert>
+      ) : !discovery ? (
+        <Box role="status" sx={{ mt: 1.5, fontSize: "0.875rem", color: identityColors.muted }}>
+          {tx("Loading endpoints…")}
+        </Box>
+      ) : (
+        <Box component="dl" sx={{ m: 0, mt: 1.5, display: "grid", gap: 1.25 }}>
+          {rows.map((row) => (
+            <Box key={row.label} sx={{ minWidth: 0 }}>
+              <Box component="dt" sx={{ fontSize: "0.75rem", fontWeight: 600, color: identityColors.muted }}>
+                {tx(row.label)}
+              </Box>
+              <Box
+                component="dd"
+                sx={{
+                  m: 0,
+                  mt: 0.25,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.25,
+                  pl: 1.25,
+                  borderRadius: "8px",
+                  border: `1px solid ${identityColors.border}`,
+                  bgcolor: identityColors.background,
+                }}
+              >
+                <Box
+                  component="code"
+                  title={row.value}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    fontSize: "0.8125rem",
+                    color: identityColors.ink,
+                  }}
+                >
+                  {row.value}
+                </Box>
+                {row.open ? (
+                  <Tooltip title={tx("Open in a new tab")}>
+                    <IconButton
+                      component="a"
+                      href={row.value}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`${tx("Open in a new tab")}: ${tx(row.label)}`}
+                      sx={{ width: 40, height: 40, color: identityColors.muted }}
+                    >
+                      <OpenInNewRounded sx={{ fontSize: 17 }} />
+                    </IconButton>
+                  </Tooltip>
+                ) : null}
+                <Tooltip title={copied === row.label ? tx("Copied") : tx("Copy")}>
+                  <IconButton
+                    aria-label={`${tx("Copy")}: ${tx(row.label)}`}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(row.value);
+                      setCopied(row.label);
+                      window.setTimeout(() => setCopied(""), 1500);
+                    }}
+                    sx={{ width: 40, height: 40, color: identityColors.muted }}
+                  >
+                    {copied === row.label ? (
+                      <CheckRounded sx={{ fontSize: 17, color: identityColors.success }} />
+                    ) : (
+                      <ContentCopyRounded sx={{ fontSize: 17 }} />
+                    )}
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }
@@ -388,18 +576,20 @@ function WorkspaceNotifications({ summary, billingHref }: { summary: Summary; bi
   const count = Number(threshold !== null) + Number(planNotice !== null);
   return (
     <>
-      <Button
-        variant="outlined"
-        color="inherit"
-        aria-haspopup="dialog"
-        aria-controls={anchor ? popupId : undefined}
-        aria-expanded={Boolean(anchor)}
-        onClick={(event) => setAnchor(event.currentTarget)}
-        sx={{ minHeight: 44, gap: 1, whiteSpace: "nowrap" }}
-      >
-        {tx("Notifications ")}
-        <Chip size="small" label={count} />
-      </Button>
+      <Tooltip title={tx("Notifications ").trim()}>
+        <IconButton
+          aria-label={`${tx("Notifications ").trim()} (${count})`}
+          aria-haspopup="dialog"
+          aria-controls={anchor ? popupId : undefined}
+          aria-expanded={Boolean(anchor)}
+          onClick={(event) => setAnchor(event.currentTarget)}
+          sx={{ width: 44, height: 44, color: identityColors.muted }}
+        >
+          <Badge badgeContent={count} color="warning" overlap="circular">
+            <NotificationsNoneRounded />
+          </Badge>
+        </IconButton>
+      </Tooltip>
       <Popover
         id={popupId}
         open={Boolean(anchor)}
@@ -475,8 +665,30 @@ function WorkspaceEnvironmentSwitcher({
         aria-controls={anchor ? menuId : undefined}
         aria-expanded={Boolean(anchor)}
         onClick={(event) => setAnchor(event.currentTarget)}
-        endIcon={<ExpandMoreRounded />}
-        sx={{ minHeight: 44, minWidth: 0, maxWidth: { xs: "calc(100vw - 48px)", sm: 300 } }}
+        startIcon={
+          <Box
+            component="span"
+            aria-hidden="true"
+            sx={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              bgcolor:
+                currentEnvironment.environment === "production"
+                  ? identityColors.warning
+                  : identityColors.primary,
+            }}
+          />
+        }
+        endIcon={<UnfoldMoreRounded />}
+        sx={{
+          minHeight: 44,
+          minWidth: 0,
+          maxWidth: { xs: "calc(100vw - 48px)", sm: 320 },
+          borderColor: identityColors.border,
+          fontWeight: 600,
+          "& .MuiButton-endIcon": { color: identityColors.muted },
+        }}
       >
         <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {environments.workspace_name} / {tx(environmentLabel(currentEnvironment.environment))}
@@ -549,6 +761,34 @@ export function BuyerDashboard({
     return parent ? { [parent]: true } : {};
   });
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Ctrl/Cmd+K jumps to the section finder, opening the navigation first when it is hidden.
+  const [focusSearch, setFocusSearch] = useState(false);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+      event.preventDefault();
+      setSidebarCollapsed(false);
+      setMobileMenuOpen(true);
+      setFocusSearch(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!focusSearch) return;
+    // The field mounts with the expanded navigation; wait one frame for it.
+    const frame = requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      setFocusSearch(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusSearch]);
+  const shortcutHint = useSyncExternalStore(
+    subscribeNever,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"),
+    () => "Ctrl K",
+  );
   const [data, setData] = useState<Workspace | null>(null),
     [error, setError] = useState<DashboardError | null>(null),
     [loading, setLoading] = useState(true),
@@ -677,6 +917,15 @@ export function BuyerDashboard({
     }
   };
   const currentEnvironment = data?.environments?.environments.find((item) => item.id === realm);
+  const sectionTitle = tx(
+    submenus[submenuParentOf(section) ?? section]?.find((child) => child.section === section)?.label ??
+      sections[section],
+  );
+  const parentSection = submenuParentOf(section);
+  /** A submenu parent's own page is listed as its first child, so it has no separate crumb. */
+  const breadcrumbParent = parentSection && parentSection !== section ? parentSection : undefined;
+  const environmentColor =
+    currentEnvironment?.environment === "production" ? identityColors.warning : identityColors.primary;
   const searchTerm = search.trim().toLowerCase();
   const matchingSubmenuItems = (parent: Section) =>
     (submenus[parent] ?? []).filter((item) => tx(item.label).toLowerCase().includes(searchTerm));
@@ -702,11 +951,11 @@ export function BuyerDashboard({
             position: "relative",
             display: "flex",
             alignItems: "center",
-            minHeight: 42,
+            minHeight: 38,
             borderRadius: 1.5,
             transition: "background-color 150ms ease",
-            bgcolor: childActive || expanded ? identityColors.onDarkTint : "transparent",
-            "&:hover": { bgcolor: identityColors.onDarkHover },
+            bgcolor: "transparent",
+            "&:hover": { bgcolor: identityColors.hover },
             "& > .MuiListItemButton-root:hover, & > .MuiListItemButton-root.Mui-selected": {
               bgcolor: "transparent",
             },
@@ -724,13 +973,14 @@ export function BuyerDashboard({
               setMobileMenuOpen(false);
             }}
             sx={{
-              minHeight: 42,
+              minHeight: 38,
               flex: 1,
               borderRadius: 1.5,
               pl: railMode ? 1 : 1.25,
               pr: railMode ? 1 : 0.5,
               justifyContent: railMode ? "center" : "flex-start",
-              ...(childActive ? { color: identityColors.paper } : {}),
+              ...(childActive ? { color: identityColors.ink } : {}),
+              "& .MuiListItemIcon-root": childActive ? { color: identityColors.primary } : {},
             }}
           >
             <ListItemIcon>{sectionIcons[parent]}</ListItemIcon>
@@ -765,11 +1015,11 @@ export function BuyerDashboard({
               width: 32,
               height: 32,
               borderRadius: 1.25,
-              color: identityColors.onDarkMuted,
-              "&:hover": { bgcolor: identityColors.onDarkHover, color: identityColors.paper },
-              "&.Mui-disabled": { color: identityColors.onDarkMuted, opacity: 0.6 },
+              color: identityColors.muted,
+              "&:hover": { bgcolor: identityColors.hover, color: identityColors.ink },
+              "&.Mui-disabled": { color: identityColors.muted, opacity: 0.6 },
               "&.Mui-focusVisible": {
-                outline: `2px solid ${identityColors.mint}`,
+                outline: `2px solid ${identityColors.primary}`,
                 outlineOffset: 1,
               },
             }}
@@ -805,7 +1055,7 @@ export function BuyerDashboard({
                 top: 4,
                 bottom: 10,
                 width: "1px",
-                bgcolor: identityColors.onDarkDivider,
+                bgcolor: identityColors.border,
               },
             }}
           >
@@ -826,7 +1076,7 @@ export function BuyerDashboard({
                     setMobileMenuOpen(false);
                   }}
                   sx={{
-                    minHeight: 38,
+                    minHeight: 34,
                     borderRadius: 1.25,
                     px: 1,
                     overflow: "visible",
@@ -840,10 +1090,10 @@ export function BuyerDashboard({
                       height: 5,
                       borderRadius: "50%",
                       transform: "translate(-2px, -50%)",
-                      bgcolor: identityColors.onDarkBorder,
+                      bgcolor: identityColors.border,
                       transition: "height 150ms ease, background-color 150ms ease",
                     },
-                    "&:hover::before": { bgcolor: identityColors.onDarkMuted },
+                    "&:hover::before": { bgcolor: identityColors.muted },
                     "&.Mui-selected::before": {
                       left: -14,
                       top: "50%",
@@ -851,11 +1101,11 @@ export function BuyerDashboard({
                       width: 5,
                       height: 18,
                       borderRadius: 3,
-                      bgcolor: identityColors.mint,
+                      bgcolor: identityColors.primary,
                     },
                     "&.Mui-selected, &.Mui-selected:hover": {
-                      bgcolor: identityColors.onDarkHover,
-                      color: identityColors.mint,
+                      bgcolor: identityColors.primaryLight,
+                      color: identityColors.primaryDark,
                     },
                   }}
                 >
@@ -1007,7 +1257,7 @@ export function BuyerDashboard({
             minWidth: 0,
             px: { xs: 2, sm: 3 },
             py: 1,
-            minHeight: "68px !important",
+            minHeight: "60px !important",
             flexWrap: "wrap",
             justifyContent: "space-between",
             gap: 1,
@@ -1065,9 +1315,9 @@ export function BuyerDashboard({
             <Button
               component={Link}
               href="/swagger-ui/"
-              variant="outlined"
               color="inherit"
-              sx={{ display: { xs: "none", sm: "inline-flex" } }}
+              startIcon={<MenuBookRounded />}
+              sx={{ display: { xs: "none", sm: "inline-flex" }, minHeight: 44, color: identityColors.muted }}
             >
               {tx("API docs")}
             </Button>
@@ -1079,10 +1329,10 @@ export function BuyerDashboard({
             >
               <Avatar
                 sx={{
-                  width: 36,
-                  height: 36,
-                  bgcolor: identityColors.primaryDark,
-                  color: identityColors.mint,
+                  width: 34,
+                  height: 34,
+                  bgcolor: identityColors.primaryLight,
+                  color: identityColors.primaryDark,
                 }}
               >
                 <ManageAccountsRounded fontSize="small" />
@@ -1116,21 +1366,24 @@ export function BuyerDashboard({
                 display: "flex",
                 flexDirection: "column",
                 overflow: "hidden",
-                bgcolor: identityColors.forest,
-                color: identityColors.paper,
+                bgcolor: identityColors.paper,
+                color: identityColors.ink,
                 border: 0,
+                borderRight: `1px solid ${identityColors.border}`,
                 backgroundImage: "none",
                 transition: reducedMotion ? "none" : "width 180ms ease",
               },
               "& .MuiListItemButton-root": {
                 position: "relative",
-                color: identityColors.onDarkMuted,
+                py: 0.25,
+                color: identityColors.ink,
                 transition: "background-color 150ms ease, color 150ms ease",
-                "&:hover": { bgcolor: identityColors.onDarkHover, color: identityColors.paper },
+                "&:hover": { bgcolor: identityColors.hover, color: identityColors.ink },
                 "&.Mui-selected, &.Mui-selected:hover": {
-                  bgcolor: identityColors.onDarkHover,
-                  color: identityColors.paper,
+                  bgcolor: identityColors.primaryLight,
+                  color: identityColors.primaryDark,
                 },
+                "&.Mui-selected .MuiListItemIcon-root": { color: identityColors.primary },
                 "&.Mui-selected::before": {
                   content: '""',
                   position: "absolute",
@@ -1139,51 +1392,57 @@ export function BuyerDashboard({
                   bottom: 10,
                   width: 3,
                   borderRadius: 2,
-                  bgcolor: identityColors.mint,
+                  bgcolor: identityColors.primary,
                 },
-                "&.Mui-focusVisible": { outline: `2px solid ${identityColors.mint}`, outlineOffset: 1 },
+                "&.Mui-focusVisible": { outline: `2px solid ${identityColors.primary}`, outlineOffset: 1 },
               },
               "& .MuiListItemIcon-root": {
                 color: "inherit",
-                minWidth: railMode ? 0 : 36,
-                justifyContent: "center",
+                minWidth: railMode ? 0 : 32,
+                justifyContent: "flex-start",
+                "& .MuiSvgIcon-root": { fontSize: 19 },
               },
               "& .MuiListItemText-primary": { color: "inherit" },
-              "& .MuiListItemText-secondary": { color: identityColors.onDarkMuted },
-              "& .MuiInputBase-root": { color: identityColors.paper, bgcolor: identityColors.onDarkTint },
-              "& .MuiOutlinedInput-notchedOutline": { borderColor: identityColors.onDarkBorder },
+              "& .MuiListItemText-secondary": { color: identityColors.muted },
+              "& .MuiInputBase-root": {
+                color: identityColors.ink,
+                bgcolor: identityColors.background,
+                fontSize: 14,
+              },
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: identityColors.border },
               "& .MuiInputBase-root:hover .MuiOutlinedInput-notchedOutline": {
-                borderColor: identityColors.onDarkMuted,
+                borderColor: identityColors.muted,
               },
               "& .MuiInputBase-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                borderColor: identityColors.mint,
+                borderColor: identityColors.primary,
               },
-              "& .MuiInputLabel-root": { color: identityColors.onDarkMuted },
-              "& .MuiInputLabel-root.Mui-focused": { color: identityColors.mint },
+              "& .MuiInputLabel-root": { color: identityColors.muted },
+              "& .MuiInputLabel-root.Mui-focused": { color: identityColors.primary },
               "& .MuiSvgIcon-root": { color: "inherit" },
               "& .MuiChip-root": {
-                color: identityColors.onDarkMuted,
-                borderColor: identityColors.onDarkBorder,
+                color: identityColors.muted,
+                borderColor: identityColors.border,
                 bgcolor: "transparent",
               },
             }}
           >
             <Box
               sx={{
-                minHeight: 68,
+                minHeight: 60,
                 display: "flex",
                 alignItems: "center",
-                justifyContent: desktopDrawer && railMode ? "center" : "flex-start",
-                px: desktopDrawer && railMode ? 1.5 : 2,
+                justifyContent: railMode ? "center" : "flex-start",
+                gap: 1,
+                px: railMode ? 1 : 1.25,
                 borderBottom: 1,
-                borderColor: identityColors.onDarkDivider,
+                borderColor: identityColors.border,
                 flexShrink: 0,
               }}
             >
               <Tooltip
-                title={desktopDrawer && railMode ? tx("Expand navigation") : ""}
+                title={railMode ? tx("Expand navigation") : ""}
                 placement="right"
-                disableHoverListener={!desktopDrawer || !railMode}
+                disableHoverListener={!railMode}
               >
                 <IconButton
                   aria-label={tx("Toggle navigation")}
@@ -1193,86 +1452,95 @@ export function BuyerDashboard({
                     if (desktopDrawer) setSidebarCollapsed((collapsed) => !collapsed);
                     else setMobileMenuOpen(false);
                   }}
-                  sx={{ color: identityColors.paper, width: 44, height: 44 }}
+                  sx={{ color: identityColors.muted, width: 44, height: 44, flexShrink: 0 }}
                 >
                   {desktopDrawer ? <MenuRounded /> : <CloseRounded />}
                 </IconButton>
               </Tooltip>
+              {!railMode ? (
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    sx={{
+                      fontSize: 14,
+                      fontWeight: 700,
+                      lineHeight: 1.3,
+                      letterSpacing: "-.01em",
+                      color: identityColors.ink,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {data?.scope.name ?? data?.environments?.tenant ?? tx("Workspace")}
+                  </Typography>
+                  <Typography
+                    component="p"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.75,
+                      fontSize: 12,
+                      lineHeight: 1.4,
+                      color: identityColors.muted,
+                    }}
+                  >
+                    <Box
+                      component="span"
+                      aria-hidden="true"
+                      sx={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, bgcolor: environmentColor }}
+                    />
+                    <Box
+                      component="span"
+                      sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    >
+                      {currentEnvironment
+                        ? currentEnvironment.name === environmentLabel(currentEnvironment.environment)
+                          ? environmentLabel(currentEnvironment.environment)
+                          : `${currentEnvironment.name}, ${environmentLabel(currentEnvironment.environment)}`
+                        : tx("Buyer workspace")}
+                    </Box>
+                  </Typography>
+                </Box>
+              ) : null}
             </Box>
-            <Box sx={{ position: "relative", px: railMode ? 1 : 2.25, pt: 2.25, pb: 1.75 }}>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 3,
-                  bgcolor:
-                    currentEnvironment?.environment === "production"
-                      ? identityColors.warningLight
-                      : identityColors.mint,
-                }}
-              />
-              {!railMode ? <Typography
-                sx={{
-                  fontSize: 15,
-                  fontWeight: 700,
-                  letterSpacing: "-.01em",
-                  color: identityColors.paper,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {data?.scope.name ?? data?.environments?.tenant ?? tx("Workspace")}
-              </Typography> : null}
-              {!railMode ? <Typography
-                component="p"
-                sx={{
-                  mt: 0.5,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1,
-                  fontSize: 12.5,
-                  color: identityColors.onDarkMuted,
-                }}
-              >
-                <Box
-                  component="span"
-                  aria-hidden="true"
-                  sx={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    flexShrink: 0,
-                    bgcolor:
-                      currentEnvironment?.environment === "production"
-                        ? identityColors.warningLight
-                        : identityColors.mint,
+            {!railMode ? (
+              <Box sx={{ px: 1.5, pt: 1.75, pb: 2, flexShrink: 0 }}>
+                <TextField
+                  type="search"
+                  label={tx("Find a section")}
+                  size="small"
+                  fullWidth
+                  value={search}
+                  inputRef={searchRef}
+                  onChange={(event) => setSearch(event.target.value)}
+                  slotProps={{
+                    input: {
+                      endAdornment: search ? null : (
+                        <Box
+                          component="kbd"
+                          aria-hidden="true"
+                          sx={{
+                            px: 0.75,
+                            border: `1px solid ${identityColors.border}`,
+                            borderRadius: 0.75,
+                            fontFamily: "inherit",
+                            fontSize: 11,
+                            lineHeight: "18px",
+                            color: identityColors.muted,
+                            bgcolor: identityColors.paper,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {shortcutHint}
+                        </Box>
+                      ),
+                    },
                   }}
                 />
-                <Box
-                  component="span"
-                  sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                >
-                  {currentEnvironment
-                    ? currentEnvironment.name === environmentLabel(currentEnvironment.environment)
-                      ? environmentLabel(currentEnvironment.environment)
-                      : `${currentEnvironment.name}, ${environmentLabel(currentEnvironment.environment)}`
-                    : tx("Buyer workspace")}
-                </Box>
-              </Typography> : null}
-              {!railMode ? <TextField
-                type="search"
-                label={tx("Find a section")}
-                size="small"
-                fullWidth
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                sx={{ mt: 2 }}
-              /> : null}
-            </Box>
+              </Box>
+            ) : (
+              <Box sx={{ pt: 1.25 }} />
+            )}
             <Box
               component="nav"
               aria-label={tx("Workspace sections")}
@@ -1282,7 +1550,7 @@ export function BuyerDashboard({
                 display: "flex",
                 flex: 1,
                 flexDirection: "column",
-                gap: 2,
+                gap: 1.75,
                 minHeight: 0,
                 overflowX: "hidden",
                 overflowY: "auto",
@@ -1300,18 +1568,17 @@ export function BuyerDashboard({
                     component="p"
                     sx={{
                       px: 1.25,
-                      pb: 0.75,
+                      pb: 0.5,
                       fontSize: 11,
                       letterSpacing: ".08em",
                       lineHeight: 1.5,
                       fontWeight: 700,
-                      color: identityColors.onDarkMuted,
-                      opacity: 0.8,
+                      color: identityColors.muted,
                     }}
                   >
                     {tx(group.label)}
                   </Typography> : null}
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: 0.375 }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
                     {group.sections.map((item) =>
                       submenus[item] ? (
                         renderSubmenu(item)
@@ -1328,7 +1595,7 @@ export function BuyerDashboard({
                               setMobileMenuOpen(false);
                             }}
                             sx={{
-                              minHeight: 44,
+                              minHeight: 38,
                               width: "100%",
                               flexShrink: 0,
                               borderRadius: 1.5,
@@ -1362,12 +1629,12 @@ export function BuyerDashboard({
                 </Box>
               ))}
               {visibleGroups.length === 0 ? (
-                <Typography role="status" variant="body2" sx={{ p: 1.5, color: identityColors.onDarkMuted }}>
+                <Typography role="status" variant="body2" sx={{ p: 1.5, color: identityColors.muted }}>
                   {tx("No matching sections.")}
                 </Typography>
               ) : null}
             </Box>
-            <Box sx={{ p: 1.25, borderTop: 1, borderColor: identityColors.onDarkDivider }}>
+            <Box sx={{ p: 1.25, borderTop: 1, borderColor: identityColors.border }}>
               <Tooltip title={railMode ? tx("Account settings") : ""} placement="right" disableHoverListener={!railMode}>
               <ListItemButton
                 component={Link}
@@ -1379,8 +1646,8 @@ export function BuyerDashboard({
                   sx={{
                     width: 36,
                     height: 36,
-                    bgcolor: identityColors.forestLight,
-                    color: identityColors.mint,
+                    bgcolor: identityColors.primaryLight,
+                    color: identityColors.primary,
                     mr: railMode ? 0 : 1.25,
                   }}
                 >
@@ -1403,8 +1670,45 @@ export function BuyerDashboard({
           component="main"
           id="workspace-content"
           tabIndex={-1}
-          sx={{ minWidth: 0, px: { xs: 2, sm: 3.5, lg: 4.5 }, pb: 6, pt: { xs: 3, lg: 4 } }}
+          sx={{
+            minWidth: 0,
+            width: "100%",
+            maxWidth: 1360,
+            mx: "auto",
+            px: { xs: 2, sm: 3.5, lg: 4.5 },
+            pb: 6,
+            pt: { xs: 2.5, lg: 3 },
+          }}
         >
+          <Box
+            component="nav"
+            aria-label={tx("Breadcrumb")}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 0.25,
+              mb: 0.75,
+              fontSize: 13,
+              color: identityColors.muted,
+              "& a": { color: "inherit", textDecoration: "none", borderRadius: 0.5 },
+              "& a:hover": { color: identityColors.ink, textDecoration: "underline" },
+            }}
+          >
+            <Link href={sectionHref("home")}>
+              {data.environments?.workspace_name ?? data.scope.name}
+            </Link>
+            {breadcrumbParent ? (
+              <>
+                <NavigateNextRounded aria-hidden="true" sx={{ fontSize: 16 }} />
+                <Link href={sectionHref(breadcrumbParent)}>{tx(sections[breadcrumbParent])}</Link>
+              </>
+            ) : null}
+            <NavigateNextRounded aria-hidden="true" sx={{ fontSize: 16 }} />
+            <Box component="span" aria-current="page" sx={{ color: identityColors.ink, fontWeight: 600 }}>
+              {sectionTitle}
+            </Box>
+          </Box>
           <Box
             sx={{
               display: "flex",
@@ -1412,16 +1716,26 @@ export function BuyerDashboard({
               justifyContent: "space-between",
               gap: 2,
               flexWrap: "wrap",
-              mb: 3,
+              mb: 2.5,
             }}
           >
-            <Typography component="h1" variant="h2" sx={{ fontSize: { xs: "1.8rem", sm: "2rem" } }}>
-              {tx(
-                submenus[submenuParentOf(section) ?? section]?.find((child) => child.section === section)
-                  ?.label ?? sections[section],
-              )}
+            <Typography
+              component="h1"
+              variant="h2"
+              sx={{ fontSize: { xs: "1.5rem", sm: "1.75rem" }, letterSpacing: "-.025em" }}
+            >
+              {sectionTitle}
             </Typography>
-            <Button variant="outlined" color="inherit" onClick={() => void load()} type="button">
+            <Button
+              variant="outlined"
+              color="inherit"
+              onClick={() => void load()}
+              type="button"
+              startIcon={
+                loading ? <CircularProgress size={16} color="inherit" /> : <RefreshRounded fontSize="small" />
+              }
+              sx={{ minHeight: 40, borderColor: identityColors.border, bgcolor: identityColors.paper }}
+            >
               {tx("Refresh")}
             </Button>
           </Box>
@@ -1541,200 +1855,200 @@ function Body({
   if (section === "home" && data.summary) {
     const summary = data.summary;
     const hasApplication = Boolean(data.applications?.length);
+    const steps: { title: string; detail: ReactNode; done?: boolean; action?: ReactNode }[] = [
+      {
+        title: "Build your integration",
+        detail: (
+          <Box
+            component="ul"
+            sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.75, color: identityColors.muted }}
+          >
+            <li>{tx("Review your selected and effective plans.")}</li>
+            <li>
+              {hasApplication
+                ? tx("Application registration complete")
+                : tx("Application registration pending")}
+            </li>
+            <li>{tx("Configure login and verify an authorization code flow with PKCE.")}</li>
+          </Box>
+        ),
+        done: hasApplication,
+        action: (
+          <Button component={Link} href={sectionHref("applications")} variant="contained" size="small">
+            {hasApplication ? tx("View applications") : tx("Create application")}
+          </Button>
+        ),
+      },
+      {
+        title: "Level up your integration",
+        detail: tx(
+          "Invite teammates, configure organization membership, and review sign-in and branding requirements.",
+        ),
+      },
+      {
+        title: "Take it to production",
+        detail: tx(
+          "Review security policy, monitoring, and domain verification before using this environment with production data.",
+        ),
+        action: (
+          <Button
+            component={Link}
+            href={sectionHref("settings")}
+            variant="outlined"
+            color="inherit"
+            size="small"
+            sx={{ borderColor: identityColors.border }}
+          >
+            {tx("View workspace environments")}
+          </Button>
+        ),
+      },
+    ];
     return (
-      <Box component="div" sx={{ "& > :not([hidden]) ~ :not([hidden])": { marginTop: 2.5 } }}>
+      <Box sx={{ display: "grid", gap: 2.5 }}>
         <Box
-          component="section"
-          sx={{
-            borderRadius: "16px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderColor: identityColors.warning,
-            backgroundColor: identityColors.paper,
-            p: 2.5,
-          }}
-        >
-          <Box component="h2" sx={{ fontWeight: 600, color: identityColors.ink }}>
-            {tx("Current plan · ")}
-            {summary.effective_plan}
-          </Box>
-          <Box component="p" sx={{ mt: 0.5, fontSize: "0.875rem", color: identityColors.muted }}>
-            {tx("Selected plan · ")}
-            {summary.selected_plan}
-            {tx(". Status · ")}
-            {summary.subscription_state.replaceAll("_", " ")}
-            {tx(". Plan requests are reviewed manually. Payment collection is unavailable.")}
-          </Box>
-          <Box
-            component="a"
-            sx={{
-              mt: 1.5,
-              display: "inline-flex",
-              minHeight: 5.5,
-              alignItems: "center",
-              borderRadius: "8px",
-              borderWidth: "1px",
-              borderStyle: "solid",
-              borderColor: identityColors.border,
-              px: 2,
-              fontSize: "0.875rem",
-              fontWeight: 600,
-            }}
-            href={sectionHref("billing")}
-          >
-            {tx("View plans and usage")}
-          </Box>
-        </Box>
-        <Box
-          component="section"
-          sx={{
-            borderRadius: "16px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderColor: identityColors.border,
-            backgroundColor: identityColors.paper,
-            p: 2.5,
-            "@media (min-width:600px)": { p: 3 },
-          }}
-        >
-          <Box component="h2" sx={{ fontSize: "1.125rem", fontWeight: 600, color: identityColors.ink }}>
-            {tx("Launch checklist")}
-          </Box>
-          <Box component="p" sx={{ mt: 0.5, fontSize: "0.875rem", color: identityColors.muted }}>
-            {hasApplication
-              ? tx("Application registered in this workspace.")
-              : tx("Start by registering an application in this workspace.")}
-          </Box>
-          <Box
-            component="div"
-            sx={{
-              mt: 2,
-              "& > :not(:first-of-type)": { borderTop: `1px solid ${identityColors.border}` },
-              borderColor: identityColors.border,
-            }}
-          >
-            <details open>
-              <Box
-                component="summary"
-                sx={{ minHeight: 5.5, cursor: "pointer", py: 1.5, fontSize: "0.875rem", fontWeight: 600 }}
-              >
-                {tx("Build your integration")}
-              </Box>
-              <Box
-                component="ul"
-                sx={{
-                  mb: 1.5,
-                  listStyleType: "disc",
-                  "& > :not([hidden]) ~ :not([hidden])": { marginTop: 1 },
-                  pl: 3,
-                  fontSize: "0.875rem",
-                  color: identityColors.muted,
-                }}
-              >
-                <li>{tx("Review your selected and effective plans.")}</li>
-                <li>
-                  {hasApplication
-                    ? tx("Application registration complete")
-                    : tx("Application registration pending")}
-                </li>
-                <li>{tx("Configure login and verify an authorization code flow with PKCE.")}</li>
-              </Box>
-              <Box
-                component="a"
-                sx={{
-                  mb: 1.5,
-                  display: "inline-flex",
-                  minHeight: 5.5,
-                  alignItems: "center",
-                  borderRadius: "8px",
-                  backgroundColor: identityColors.primary,
-                  px: 2,
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  color: identityColors.paper,
-                  "&:hover": { backgroundColor: identityColors.primaryDark },
-                }}
-                href={sectionHref("applications")}
-              >
-                {hasApplication ? tx("View applications") : tx("Create application")}
-              </Box>
-            </details>
-            <details>
-              <Box
-                component="summary"
-                sx={{ minHeight: 5.5, cursor: "pointer", py: 1.5, fontSize: "0.875rem", fontWeight: 600 }}
-              >
-                {tx("Level up your integration")}
-              </Box>
-              <Box component="p" sx={{ pb: 1.5, fontSize: "0.875rem", color: identityColors.muted }}>
-                {tx(
-                  "Invite teammates, configure organization membership, and review sign-in and branding requirements.",
-                )}
-              </Box>
-            </details>
-            <details>
-              <Box
-                component="summary"
-                sx={{ minHeight: 5.5, cursor: "pointer", py: 1.5, fontSize: "0.875rem", fontWeight: 600 }}
-              >
-                {tx("Take it to production")}
-              </Box>
-              <Box component="p" sx={{ pb: 1.5, fontSize: "0.875rem", color: identityColors.muted }}>
-                {tx(
-                  "Review security policy, monitoring, and domain verification before using this environment with production data.",
-                )}
-              </Box>
-              <Box
-                component="a"
-                sx={{
-                  mb: 1.5,
-                  display: "inline-flex",
-                  minHeight: 5.5,
-                  alignItems: "center",
-                  borderRadius: "8px",
-                  borderWidth: "1px",
-                  borderStyle: "solid",
-                  borderColor: identityColors.border,
-                  px: 2,
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                }}
-                href={sectionHref("settings")}
-              >
-                {tx("View workspace environments")}
-              </Box>
-            </details>
-          </Box>
-        </Box>
-        <Box
-          component="div"
           sx={{
             display: "grid",
             gap: 2,
-            "@media (min-width:600px)": { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
-            "@media (min-width:1536px)": { gridTemplateColumns: "repeat(4, minmax(0, 1fr))" },
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" },
           }}
         >
           <Metric
+            icon={<PeopleAltRounded />}
             label={tx("Monthly active users")}
             value={`${summary.mau} / ${summary.mau_quota.toLocaleString(tx.locale)}`}
             detail={tx("Draft target only; current plans do not enforce this limit")}
           />
           <Metric
+            icon={<AppsRounded />}
             label={tx("Applications")}
             value={String(data.applications?.length ?? 0)}
             detail={tx("Registered in this workspace")}
           />
           <Metric
+            icon={<ApartmentRounded />}
             label={tx("Organizations")}
             value={String(summary.organizations)}
             detail={tx("Tenant-wide hierarchy count")}
           />
           <Metric
+            icon={<ShieldRounded />}
             label={tx("Security events")}
             value={String(summary.recent_security_events)}
             detail={tx("Relevant events in the past 7 days")}
           />
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2.5,
+            alignItems: "start",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.55fr) minmax(0, 1fr)" },
+          }}
+        >
+          <Box component="section" sx={panel}>
+            <Box component="h2" sx={panelTitle}>
+              {tx("Launch checklist")}
+            </Box>
+            <Box component="p" sx={{ mt: 0.5, mb: 0, fontSize: "0.875rem", color: identityColors.muted }}>
+              {hasApplication
+                ? tx("Application registered in this workspace.")
+                : tx("Start by registering an application in this workspace.")}
+            </Box>
+            <Box sx={{ mt: 2, "& > details + details": { borderTop: `1px solid ${identityColors.border}` } }}>
+              {steps.map((step, index) => (
+                <Box
+                  component="details"
+                  key={step.title}
+                  open={index === 0}
+                  sx={{
+                    "& > summary": { listStyle: "none" },
+                    "& > summary::-webkit-details-marker": { display: "none" },
+                    "&[open] > summary .chevron": { transform: "rotate(180deg)" },
+                  }}
+                >
+                  <Box
+                    component="summary"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1.25,
+                      minHeight: 48,
+                      cursor: "pointer",
+                      borderRadius: 1,
+                      fontSize: "0.9375rem",
+                      fontWeight: 600,
+                      "&:hover": { color: identityColors.primaryDark },
+                      "&:focus-visible": { outline: `2px solid ${identityColors.primary}`, outlineOffset: 2 },
+                    }}
+                  >
+                    {step.done ? (
+                      <CheckCircleRounded aria-hidden="true" sx={{ fontSize: 20, color: identityColors.success }} />
+                    ) : (
+                      <RadioButtonUncheckedRounded
+                        aria-hidden="true"
+                        sx={{ fontSize: 20, color: identityColors.disabled }}
+                      />
+                    )}
+                    <Box component="span" sx={{ flex: 1 }}>
+                      {tx(step.title)}
+                    </Box>
+                    <ExpandMoreRounded
+                      aria-hidden="true"
+                      className="chevron"
+                      sx={{
+                        fontSize: 20,
+                        color: identityColors.muted,
+                        transition: "transform 200ms ease",
+                        "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+                      }}
+                    />
+                  </Box>
+                  <Box sx={{ pl: 4, pb: 2, fontSize: "0.875rem", lineHeight: 1.6, color: identityColors.muted }}>
+                    {step.detail}
+                    {step.action ? <Box sx={{ mt: 1.5 }}>{step.action}</Box> : null}
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+          <Box sx={{ display: "grid", gap: 2.5 }}>
+            <Box component="section" sx={panel}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                <Box component="h2" sx={{ ...panelTitle, flex: 1 }}>
+                  {tx("Current plan · ")}
+                  {summary.effective_plan}
+                </Box>
+                <Chip
+                  size="small"
+                  label={summary.subscription_state.replaceAll("_", " ")}
+                  sx={{
+                    textTransform: "capitalize",
+                    bgcolor: summary.subscription_state === "active" ? identityColors.successLight : identityColors.warningLight,
+                    color: summary.subscription_state === "active" ? identityColors.success : identityColors.warning,
+                  }}
+                />
+              </Box>
+              <Box component="p" sx={{ mt: 1, mb: 0, fontSize: "0.875rem", lineHeight: 1.6, color: identityColors.muted }}>
+                {tx("Selected plan · ")}
+                {summary.selected_plan}
+                {tx(". Status · ")}
+                {summary.subscription_state.replaceAll("_", " ")}
+                {tx(". Plan requests are reviewed manually. Payment collection is unavailable.")}
+              </Box>
+              <Button
+                component={Link}
+                href={sectionHref("billing")}
+                variant="outlined"
+                color="inherit"
+                size="small"
+                sx={{ mt: 1.5, borderColor: identityColors.border }}
+              >
+                {tx("View plans and usage")}
+              </Button>
+            </Box>
+            <EnvironmentEndpoints realm={realm} />
+          </Box>
         </Box>
       </Box>
     );
@@ -1799,7 +2113,7 @@ function Body({
             sx={{
               mt: 2,
               display: "inline-flex",
-              minHeight: 5.5,
+              minHeight: 44,
               alignItems: "center",
               borderRadius: "8px",
               borderWidth: "1px",
@@ -1853,7 +2167,7 @@ function Body({
                 href={sectionHref("application-profile")}
                 sx={{
                   display: "inline-flex",
-                  minHeight: 5.5,
+                  minHeight: 44,
                   alignItems: "center",
                   borderRadius: "8px",
                   borderWidth: "1px",
@@ -2030,6 +2344,15 @@ function Body({
           (grant) => grant.permission === "admin:roles:assign" || grant.permission === "admin:realms:manage",
         )}
         onReload={reload}
+      />
+    );
+  if (section === "permissions")
+    return (
+      <PermissionsManagementPage
+        realm={realm}
+        canManage={data.scope.permissions.some(
+          (grant) => grant.permission === "admin:roles:assign" || grant.permission === "admin:realms:manage",
+        )}
       />
     );
   if (section === "organizations")
@@ -2357,7 +2680,7 @@ function ApplicationControls({
     );
   return (
     <Box component="details" sx={{ mt: 1 }}>
-      <Box component="summary" sx={{ minHeight: 5.5, cursor: "pointer", py: 1.5, fontWeight: 600 }}>
+      <Box component="summary" sx={{ minHeight: 44, cursor: "pointer", py: 1.5, fontWeight: 600 }}>
         {tx("Manage ")}
         {app.name}
       </Box>
@@ -2753,7 +3076,7 @@ function AdministrationLink({ realm, children }: { realm: string; children: stri
       href={`/realms/${realm}/console/admin`}
       sx={{
         display: "inline-flex",
-        minHeight: 5.5,
+        minHeight: 44,
         alignItems: "center",
         fontSize: "0.875rem",
         fontWeight: 600,
@@ -2902,7 +3225,7 @@ function SecuritySettings({
             href={sectionHref("authentication")}
             sx={{
               display: "inline-flex",
-              minHeight: 5.5,
+              minHeight: 44,
               alignItems: "center",
               borderRadius: "8px",
               borderWidth: "1px",
@@ -4005,7 +4328,7 @@ function ConnectionCard({
             component="summary"
             sx={{
               display: "flex",
-              minHeight: 5.5,
+              minHeight: 44,
               cursor: "pointer",
               alignItems: "center",
               fontWeight: 600,

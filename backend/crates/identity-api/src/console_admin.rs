@@ -133,10 +133,19 @@ pub(crate) struct UserRow {
     username: String,
     email: Option<String>,
     enabled: bool,
+    email_verified: bool,
     organizations: Vec<String>,
     /// Invited and not yet accepted (an unexpired invitation link exists).
     invitation_pending: bool,
+    /// Unix seconds of the most recent sign-in still in the audit log.
+    last_sign_in: Option<i64>,
+    /// Derived, never stored: enabled, not awaiting an invitation, and no sign-in (or, without
+    /// one, no account creation) in the last `INACTIVE_AFTER_DAYS` days.
+    inactive: bool,
 }
+/// An enabled account with no sign-in for this long is listed as inactive.
+const INACTIVE_AFTER_DAYS: i32 = 90;
+const LAST_SIGN_IN: &str = "(SELECT max(a.recorded_at) FROM audit_events a WHERE a.tenant_id=u.tenant_id AND a.actor_id=u.id AND a.action='session.started')";
 pub(crate) async fn users(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -150,19 +159,24 @@ pub(crate) async fn users(
     if term.chars().count() > 200 {
         return Err(invalid("search term too long"));
     }
-    let rows = sqlx::query("SELECT u.id,u.username,u.email,u.enabled,coalesce(array_agg(DISTINCT o.name ORDER BY o.name) FILTER (WHERE o.name IS NOT NULL),'{}') AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u LEFT JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active LEFT JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND (m.organization_id IN (SELECT id FROM organization_reach($1,$2,$3)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m2 WHERE m2.tenant_id=u.tenant_id AND m2.user_id=u.id AND m2.active))) AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200")
-        .bind(c.tenant).bind(org).bind(subtree).bind(&term)
+    let rows = sqlx::query(&format!("SELECT u.id,u.username,u.email,u.enabled,u.email_verified,extract(epoch FROM {LAST_SIGN_IN})::bigint AS last_sign_in,coalesce(u.enabled AND coalesce({LAST_SIGN_IN},u.created_at)<now()-make_interval(days=>$5),false) AS inactive,coalesce(array_agg(DISTINCT o.name ORDER BY o.name) FILTER (WHERE o.name IS NOT NULL),'{{}}') AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u LEFT JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active LEFT JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND (m.organization_id IN (SELECT id FROM organization_reach($1,$2,$3)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m2 WHERE m2.tenant_id=u.tenant_id AND m2.user_id=u.id AND m2.active))) AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200"))
+        .bind(c.tenant).bind(org).bind(subtree).bind(&term).bind(INACTIVE_AFTER_DAYS)
         .fetch_all(&s.pool).await.map_err(db_error)?;
     let list = rows
         .into_iter()
         .map(|r| {
+            let invitation_pending: bool = r.try_get("invitation_pending").map_err(db_error)?;
+            let inactive: bool = r.try_get("inactive").map_err(db_error)?;
             Ok(UserRow {
                 id: r.try_get("id").map_err(db_error)?,
                 username: r.try_get("username").map_err(db_error)?,
                 email: r.try_get("email").map_err(db_error)?,
                 enabled: r.try_get("enabled").map_err(db_error)?,
+                email_verified: r.try_get("email_verified").map_err(db_error)?,
                 organizations: r.try_get("orgs").map_err(db_error)?,
-                invitation_pending: r.try_get("invitation_pending").map_err(db_error)?,
+                invitation_pending,
+                last_sign_in: r.try_get("last_sign_in").map_err(db_error)?,
+                inactive: inactive && !invitation_pending,
             })
         })
         .collect::<Result<_, ApiError>>()?;
@@ -1385,6 +1399,26 @@ pub(crate) async fn permissions_catalog(
         );
     }
 
+    let defined = sqlx::query(
+        "SELECT name,description FROM app_permissions WHERE tenant_id=$1 AND realm_id=$2 AND enabled",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
+    for r in defined {
+        let name: String = r.try_get("name").map_err(db_error)?;
+        map.insert(
+            name.clone(),
+            PermissionCatalogItem {
+                permission: name,
+                category: "Application".to_string(),
+                description: r.try_get("description").map_err(db_error)?,
+            },
+        );
+    }
+
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT permission FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 ORDER BY permission",
     )
@@ -1522,6 +1556,7 @@ pub(crate) async fn create_role(
     for p in &req.permissions {
         validate_permission_name(p)?;
     }
+    refuse_disabled(&s, &c, &req.permissions).await?;
 
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND lower(name)=lower($3))",
@@ -1709,6 +1744,7 @@ pub(crate) async fn update_role_permissions(
     for p in &req.permissions {
         validate_permission_name(p)?;
     }
+    refuse_disabled(&s, &c, &req.permissions).await?;
 
     let mut tx = s.pool.begin().await.map_err(db_error)?;
     sqlx::query("DELETE FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 AND role_id=$3")
@@ -1783,6 +1819,7 @@ pub(crate) async fn add_role_permission(
     may_manage_roles(&s, &c).await?;
 
     let p_trimmed = validate_permission_name(&req.permission)?;
+    refuse_disabled(&s, &c, std::slice::from_ref(&p_trimmed)).await?;
     let is_system: bool = sqlx::query_scalar(
         "SELECT (name='Workspace owner' OR workspace_operator) FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3",
     )
@@ -1953,6 +1990,473 @@ pub(crate) async fn delete_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Editable account fields. An omitted field is left as it is; an empty name clears it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserUpdate {
+    username: Option<String>,
+    email: Option<String>,
+    first_name: Option<String>,
+    last_name: Option<String>,
+}
+/// Edits another user's sign-in name, address and display name. A changed address is no longer
+/// verified, and links already mailed to the old one stop working.
+pub(crate) async fn update_user(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<UserUpdate>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    let now = sqlx::query(
+        "SELECT username,email,first_name,last_name FROM users WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(c.tenant)
+    .bind(target)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| (StatusCode::NOT_FOUND, "user not found".into()))?;
+    let old_username: String = now.try_get("username").map_err(db_error)?;
+    let old_email: Option<String> = now.try_get("email").map_err(db_error)?;
+    let old_first: Option<String> = now.try_get("first_name").map_err(db_error)?;
+    let old_last: Option<String> = now.try_get("last_name").map_err(db_error)?;
+
+    let username = match req.username.as_deref().map(str::trim) {
+        None => old_username.clone(),
+        Some(u) if u.is_empty() || u.chars().count() > 200 || u.chars().any(char::is_control) => {
+            return Err(invalid("invalid username"));
+        }
+        Some(u) => u.to_owned(),
+    };
+    let email = match req.email.as_deref().map(str::trim) {
+        None => old_email.clone(),
+        Some("") => None,
+        Some(e) => {
+            let e = e.to_ascii_lowercase();
+            if !flows::valid_email(&e) {
+                return Err(invalid("invalid email address"));
+            }
+            Some(e)
+        }
+    };
+    let first = match req.first_name.as_deref() {
+        None => old_first.clone(),
+        some => flows::clean_name(some)?,
+    };
+    let last = match req.last_name.as_deref() {
+        None => old_last.clone(),
+        some => flows::clean_name(some)?,
+    };
+    let email_changed =
+        email.as_deref().map(str::to_lowercase) != old_email.as_deref().map(str::to_lowercase);
+    let mut fields = Vec::new();
+    if username != old_username {
+        fields.push("username");
+    }
+    if email_changed {
+        fields.push("email");
+    }
+    if first != old_first {
+        fields.push("first_name");
+    }
+    if last != old_last {
+        fields.push("last_name");
+    }
+    if fields.is_empty() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("UPDATE users SET username=$3,email=$4,email_verified=(email_verified AND NOT $5),first_name=$6,last_name=$7 WHERE tenant_id=$1 AND id=$2")
+        .bind(c.tenant).bind(target).bind(&username).bind(&email).bind(email_changed).bind(&first).bind(&last)
+        .execute(&mut *tx).await.map_err(|e| match db_error(e) {
+            (StatusCode::CONFLICT, _) => (
+                StatusCode::CONFLICT,
+                "username or email address already in use".into(),
+            ),
+            other => other,
+        })?;
+    if email_changed {
+        // A reset, verification or invitation link mailed to the old address must not act on
+        // the account once the address is someone else's.
+        sqlx::query("DELETE FROM action_tokens WHERE tenant_id=$1 AND user_id=$2")
+            .bind(c.tenant)
+            .bind(target)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    // Field names only: the values are personal data.
+    audit_by(
+        &s.pool,
+        &c,
+        "user.updated",
+        target,
+        serde_json::json!({"organization_id": org, "fields": fields}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Verified {
+    verified: bool,
+}
+/// An administrator vouches for (or withdraws) a user's email address without the emailed
+/// link. Recorded in the audit log with the acting administrator.
+pub(crate) async fn set_email_verified(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, org, target)): Path<(Uuid, Uuid, Uuid)>,
+    Json(req): Json<Verified>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    manageable(&s, &c, org, target, USERS_MANAGE).await?;
+    let has_email: bool =
+        sqlx::query_scalar("SELECT email IS NOT NULL FROM users WHERE tenant_id=$1 AND id=$2")
+            .bind(c.tenant)
+            .bind(target)
+            .fetch_optional(&s.pool)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| (StatusCode::NOT_FOUND, "user not found".into()))?;
+    if req.verified && !has_email {
+        return Err(invalid("this user has no email address to verify"));
+    }
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query("UPDATE users SET email_verified=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(c.tenant)
+        .bind(target)
+        .bind(req.verified)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    if req.verified {
+        sqlx::query("UPDATE user_required_actions SET completed_at=now() WHERE tenant_id=$1 AND user_id=$2 AND action='VERIFY_EMAIL' AND completed_at IS NULL")
+            .bind(c.tenant).bind(target).execute(&mut *tx).await.map_err(db_error)?;
+    }
+    tx.commit().await.map_err(db_error)?;
+    let action = if req.verified {
+        "user.email_verified_by_admin"
+    } else {
+        "user.email_unverified_by_admin"
+    };
+    audit_by(
+        &s.pool,
+        &c,
+        action,
+        target,
+        serde_json::json!({"organization_id": org}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RoleUpdate {
+    name: String,
+}
+pub(crate) async fn update_role(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, role_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<RoleUpdate>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+    let name = validate_role_name(&req.name)?;
+    let role = sqlx::query("SELECT name, (name='Workspace owner' OR workspace_operator) AS is_system FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant).bind(c.realm).bind(role_id)
+        .fetch_optional(&s.pool).await.map_err(db_error)?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "role not found".into()))?;
+    if role.try_get::<bool, _>("is_system").map_err(db_error)? {
+        return Err((StatusCode::FORBIDDEN, "cannot rename system role".into()));
+    }
+    let previous: String = role.try_get("name").map_err(db_error)?;
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM roles WHERE tenant_id=$1 AND realm_id=$2 AND lower(name)=lower($3) AND id<>$4)",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&name)
+    .bind(role_id)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+    if taken {
+        return Err((
+            StatusCode::CONFLICT,
+            "a role with this name already exists".into(),
+        ));
+    }
+    sqlx::query("UPDATE roles SET name=$4 WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(role_id)
+        .bind(&name)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+    audit_by(
+        &s.pool,
+        &c,
+        "role.renamed",
+        role_id,
+        serde_json::json!({ "from": previous, "to": name }),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Application permission names are lower-case identifiers such as `orders:read`. The `admin`
+/// namespace belongs to the built-in console permissions and cannot be defined by a tenant.
+pub(crate) fn validate_app_permission_name(name: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    let allowed = |ch: char| ch.is_ascii_lowercase() || ch.is_ascii_digit();
+    let ok = !name.is_empty()
+        && name.len() <= 100
+        && name.chars().next().is_some_and(allowed)
+        && name
+            .chars()
+            .all(|ch| allowed(ch) || matches!(ch, '.' | '_' | ':' | '-'));
+    if !ok {
+        return Err(invalid(
+            "permission names use lower-case letters, digits and . _ : - (at most 100 characters)",
+        ));
+    }
+    if name == "admin" || name.starts_with("admin:") {
+        return Err(invalid("the admin: namespace is reserved"));
+    }
+    Ok(name.to_owned())
+}
+fn clean_description(v: &str) -> Result<String, ApiError> {
+    let v = v.trim();
+    if v.chars().count() > 500 || v.chars().any(char::is_control) {
+        return Err(invalid("invalid description"));
+    }
+    Ok(v.to_owned())
+}
+/// Refuses to put a disabled application permission on a role.
+async fn refuse_disabled(s: &AppState, c: &Caller, names: &[String]) -> Result<(), ApiError> {
+    let names: Vec<String> = names.iter().map(|n| n.trim().to_owned()).collect();
+    let disabled: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM app_permissions WHERE tenant_id=$1 AND realm_id=$2 AND NOT enabled AND name=ANY($3))",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&names)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+    if disabled {
+        return Err(invalid("a disabled permission cannot be assigned"));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(crate) struct AppPermission {
+    id: Uuid,
+    name: String,
+    description: String,
+    enabled: bool,
+    /// Roles in this environment that list the permission.
+    roles: i64,
+}
+const APP_PERMISSION: &str = "SELECT p.id,p.name,p.description,p.enabled,(SELECT count(*) FROM role_permissions rp WHERE rp.tenant_id=p.tenant_id AND rp.realm_id=p.realm_id AND rp.permission=p.name) AS roles FROM app_permissions p WHERE p.tenant_id=$1 AND p.realm_id=$2";
+fn app_permission(r: sqlx::postgres::PgRow) -> Result<AppPermission, ApiError> {
+    Ok(AppPermission {
+        id: r.try_get("id").map_err(db_error)?,
+        name: r.try_get("name").map_err(db_error)?,
+        description: r.try_get("description").map_err(db_error)?,
+        enabled: r.try_get("enabled").map_err(db_error)?,
+        roles: r.try_get("roles").map_err(db_error)?,
+    })
+}
+async fn app_permission_by_id(
+    s: &AppState,
+    c: &Caller,
+    id: Uuid,
+) -> Result<AppPermission, ApiError> {
+    sqlx::query(&format!("{APP_PERMISSION} AND p.id=$3"))
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(id)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "permission not found".into()))
+        .and_then(app_permission)
+}
+
+pub(crate) async fn app_permissions(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+) -> Result<Json<Vec<AppPermission>>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+    sqlx::query(&format!("{APP_PERMISSION} ORDER BY p.name LIMIT 1000"))
+        .bind(c.tenant)
+        .bind(c.realm)
+        .fetch_all(&s.pool)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(app_permission)
+        .collect::<Result<_, _>>()
+        .map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewAppPermission {
+    name: String,
+    #[serde(default)]
+    description: String,
+}
+pub(crate) async fn create_app_permission(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path(realm): Path<Uuid>,
+    Json(req): Json<NewAppPermission>,
+) -> Result<(StatusCode, Json<AppPermission>), ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+    let name = validate_app_permission_name(&req.name)?;
+    let description = clean_description(&req.description)?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO app_permissions(tenant_id,realm_id,name,description) VALUES($1,$2,$3,$4) RETURNING id",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&name)
+    .bind(&description)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(|e| match db_error(e) {
+        (StatusCode::CONFLICT, _) => (
+            StatusCode::CONFLICT,
+            "a permission with this name already exists".into(),
+        ),
+        other => other,
+    })?;
+    audit_by(
+        &s.pool,
+        &c,
+        "permission.created",
+        id,
+        serde_json::json!({ "name": name }),
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(app_permission_by_id(&s, &c, id).await?),
+    ))
+}
+
+/// The name is the identifier applications check, so it cannot change after creation.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppPermissionUpdate {
+    description: Option<String>,
+    enabled: Option<bool>,
+}
+pub(crate) async fn update_app_permission(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<AppPermissionUpdate>,
+) -> Result<Json<AppPermission>, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+    let before = app_permission_by_id(&s, &c, id).await?;
+    let description = match req.description.as_deref() {
+        Some(d) => clean_description(d)?,
+        None => before.description.clone(),
+    };
+    let enabled = req.enabled.unwrap_or(before.enabled);
+    sqlx::query("UPDATE app_permissions SET description=$4,enabled=$5,updated_at=now() WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant).bind(c.realm).bind(id).bind(&description).bind(enabled)
+        .execute(&s.pool).await.map_err(db_error)?;
+    if enabled != before.enabled {
+        let action = if enabled {
+            "permission.enabled"
+        } else {
+            "permission.disabled"
+        };
+        audit_by(
+            &s.pool,
+            &c,
+            action,
+            id,
+            serde_json::json!({ "name": before.name }),
+        )
+        .await?;
+    }
+    if description != before.description {
+        audit_by(
+            &s.pool,
+            &c,
+            "permission.updated",
+            id,
+            serde_json::json!({ "name": before.name }),
+        )
+        .await?;
+    }
+    app_permission_by_id(&s, &c, id).await.map(Json)
+}
+
+/// Deleting a permission also takes it off every role that lists it.
+pub(crate) async fn delete_app_permission(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    method: Method,
+    Path((realm, id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let c = caller(&s, &headers, &method, realm).await?;
+    may_manage_roles(&s, &c).await?;
+    let before = app_permission_by_id(&s, &c, id).await?;
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    sqlx::query(
+        "DELETE FROM role_permissions WHERE tenant_id=$1 AND realm_id=$2 AND permission=$3",
+    )
+    .bind(c.tenant)
+    .bind(c.realm)
+    .bind(&before.name)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    sqlx::query("DELETE FROM app_permissions WHERE tenant_id=$1 AND realm_id=$2 AND id=$3")
+        .bind(c.tenant)
+        .bind(c.realm)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    audit_by(
+        &s.pool,
+        &c,
+        "permission.deleted",
+        id,
+        serde_json::json!({ "name": before.name, "roles": before.roles }),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1969,6 +2473,27 @@ mod tests {
         assert!(validate_role_name(&"a".repeat(201)).is_err());
         assert!(validate_role_name("Role\x00Bad").is_err());
         assert!(validate_role_name("Role\nNewline").is_err());
+    }
+
+    #[test]
+    fn validates_app_permission_name() {
+        assert_eq!(
+            validate_app_permission_name(" orders:read ").unwrap(),
+            "orders:read"
+        );
+        assert!(validate_app_permission_name("reports.export_v2-beta").is_ok());
+        for bad in [
+            "",
+            "admin",
+            "admin:users:manage",
+            "Orders:read",
+            ":orders",
+            "orders read",
+            "orders/read",
+        ] {
+            assert!(validate_app_permission_name(bad).is_err(), "{bad}");
+        }
+        assert!(validate_app_permission_name(&"p".repeat(101)).is_err());
     }
 
     #[test]

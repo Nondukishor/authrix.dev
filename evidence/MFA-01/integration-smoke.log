@@ -1,2 +1,11 @@
 PASS: TOTP enrollment/login/replay/lockout, browser password+TOTP with origin/CSRF-style checks, ACR/max_age and step-up, strong and session-bound passkey enrollment, password-rotation challenge invalidation and deterministic login race, session revocation
-PASS: real Chrome password+TOTP forms (wrong-code negative), cross-site logout CSRF rejection, passkey enrollment and sign-in via WebAuthn virtual authenticator, RP ID/origin mismatch rejection, browser step-up to loa:2, logout and revoke-all invalidation
+Traceback (most recent call last):
+  File "/Users/nipu/Desktop/identity/scripts/mfa_browser.py", line 189, in <module>
+    main()
+    ~~~~^^
+  File "/Users/nipu/Desktop/identity/scripts/mfa_browser.py", line 147, in main
+    claims = claims_for(to_callback(lambda: page.click('#pk-signin')))
+                        ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/nipu/Desktop/identity/scripts/mfa_browser.py", line 96, in to_callback
+    raise AssertionError(f'authorization did not redirect to the client (at {urllib.parse.urlsplit(page.url).path}, message {message!r})')
+AssertionError: authorization did not redirect to the client (at /browser/login, message 'A request is already pending.')

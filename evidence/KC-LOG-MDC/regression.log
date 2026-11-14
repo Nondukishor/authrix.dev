@@ -1,0 +1,5 @@
+PASS mdc off by default: no mdc object on request lines
+PASS mdc on: console, token (success and failure) and bearer-session lines carry ids
+PASS no session, session hash, client secret, access token or email in the log
+PASS LOG_MDC_KEYS limits the keys written
+PASS unknown LOG_MDC_KEYS entry and bad LOG_MDC_ENABLED stop startup

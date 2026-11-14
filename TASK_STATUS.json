@@ -1450,11 +1450,14 @@
         "OBS-OTEL"
       ],
       "title": "Mapped Diagnostic Context in logs",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Structured logs carry realm, client, user and session identifiers where known (never secrets); configurable keys; tests that sensitive values are absent.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-LOG-MDC/summary.json",
+        "evidence/KC-LOG-MDC/regression.log"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature LOG_MDC (PREVIEW). Current gap: Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."
+      "notes": "Keycloak feature LOG_MDC (PREVIEW). Current gap: Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging. 2026-11-14: implemented. LOG_MDC_ENABLED (default false) and LOG_MDC_KEYS (tenantId, realmId, clientId, userId, sessionId; default realmId,clientId,userId,sessionId; unknown key stops startup) add an mdc object to http.request log lines. Values are ids only. Verified by scripts/log_mdc_regression.py against the real binary and disposable PostgreSQL, including absence of session token, token hash, client secret, access token and email. Not offered: realmName, org, authentication-session keys; bearer access-token routes do not record user/session."
     },
     {
       "id": "KC-DB-TIDB",
@@ -1481,6 +1484,24 @@
       "evidence": [],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
       "notes": "Keycloak feature INSTAGRAM_BROKER (DEPRECATED). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. Decision: Deprecated in Keycloak; Instagram Basic Display API is retired; confirm before building."
+    },
+    {
+      "id": "USERADMIN-01",
+      "priority": "P1",
+      "dependencies": [],
+      "title": "Console user, role and application-permission administration",
+      "status": "done",
+      "acceptance": "A user manager can edit a user's profile, set email verification by hand (audited), and see enabled/disabled, verified and derived inactive status; a role manager can rename roles and create, edit, enable/disable and delete tenant-defined application permissions. The admin: namespace cannot be defined; a disabled permission is not in effect. Positive and negative disposable-database cases and dashboard browser checks pass, including a live browser run.",
+      "evidence": [
+        "evidence/USERADMIN-01/summary.json",
+        "evidence/USERADMIN-01/regression.log",
+        "evidence/USERADMIN-01/mocked-playwright.log",
+        "scripts/user_admin_regression.py",
+        "apps/dashboard/e2e/user-admin.spec.mjs",
+        "apps/dashboard/e2e/user-admin-live.spec.mjs"
+      ],
+      "source": "owner request 2026-11-14",
+      "notes": "2026-11-14: API regression (5/5 groups) and mocked dashboard Playwright (45 passed, 2 skipped) pass; --authz and invitation regressions pass with the restated permission functions. Live browser run through the dashboard against a disposable API passes (3/3) and its effects are asserted in the database. Owner decisions: application permissions never carry console power; inactive is derived (90 days without sign-in), not stored; administrators may set verification by hand with audit."
     }
   ]
 }

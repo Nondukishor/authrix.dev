@@ -510,9 +510,9 @@
     "passed": true
   },
   {
-    "check": "create fixture",
-    "expected_status": 201,
-    "actual_status": 201,
+    "check": "list scopes",
+    "expected_status": 200,
+    "actual_status": 200,
     "passed": true
   },
   {

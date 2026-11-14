@@ -447,7 +447,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `WORKFLOWS` (EXPERIMENTAL). Depends: ACTIONS-01
   - Done when: Event-triggered workflows with conditions and steps (e.g. disable after inactivity, notify) defined as data; scheduler; audit; safe-failure tests.
 
-- [ ] **KC-LOG-MDC [P2]** Mapped Diagnostic Context in logs
+- [x] **KC-LOG-MDC [P2]** Mapped Diagnostic Context in logs
   - Keycloak: `LOG_MDC` (PREVIEW). Depends: OBS-OTEL
   - Done when: Structured logs carry realm, client, user and session identifiers where known (never secrets); configurable keys; tests that sensitive values are absent.
 
@@ -474,3 +474,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - 2026-11-09: SCIM list/read/write/delete and bulk operations now enforce realm scope; externalId uniqueness is realm-local. Regression coverage denies cross-environment read/list/patch/delete and confirms same externalId/email values can exist in another environment. Formatting and Python syntax pass; runtime remains unverified because the local libgssapi build and Docker/PostgreSQL access are blocked. See `evidence/ENV-ISO-01/scim-isolation.json`.
   - 2026-11-09: Fixed migration 0069 startup for a legacy tenant with directory data but no realm/workspace by creating a Development target and backfilling as approved. `docker compose up -d --build` passed; migration 69 applied, all 41 users have Development realm assignments, and all Compose services are healthy. Full environment isolation regressions remain open. See `evidence/ENV-ISO-01/docker-startup.json`.
   - 2026-11-10: Implementation completed; status `implemented_unverified`. Migration 0070 fixes 0069 defects found on disposable databases (trigger order, onboarding role provisioning, error codes, default-realm ordering) and makes the flagged owner role span every project workspace of its tenant. Admin console, buyer API, sign-in lookups, OAuth authorize and the operator API are bound to the request environment. Passing: `environment_regression.py` (22 checks), new `environment_upgrade_regression.py` (5 checks), and the smoke, authz, SCIM, tokens, OAuth, security, clients, session, recovery-code, OIDC federation, invitation, passwordless, password-policy, social and hooks suites; 0070 applied to the local Compose database. Still required before checking this box: browser-driven regressions and the LDAP/SAML/Kerberos/flows/email-MFA suites against this build. See `evidence/ENV-ISO-01/verification.json`.
+
+- [x] **USERADMIN-01 [P1]** Console user, role and application-permission administration
+  - Owner request 2026-11-14. Profile edit, administrator email verification (audited), derived inactive status, role rename, tenant-defined application permissions with enable/disable.
+  - Verified by API regression and a live browser run against a disposable API. Evidence: `evidence/USERADMIN-01/`.

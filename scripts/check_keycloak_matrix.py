@@ -169,7 +169,7 @@ ROWS = [
     row(FEATURES[47], "absent", ABSENT),
     row(FEATURES[48], "absent", ABSENT),
     row(FEATURES[49], "absent", "Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."),
-    row(FEATURES[50], "absent", "Each request log line has a request id, route, method, status, and duration. It is not Keycloak MDC logging."),
+    row(FEATURES[50], "local", "`LOG_MDC_ENABLED` and `LOG_MDC_KEYS` add an `mdc` object to request log lines with tenantId, realmId, clientId, userId and sessionId where known; ids only, never tokens or personal data. Keycloak's realmName, org and authentication-session keys are not offered. See `docs/OBSERVABILITY.md`.", ("evidence/KC-LOG-MDC/summary.json",)),
     row(FEATURES[51], "absent", "The only tested database is PostgreSQL."),
     row(FEATURES[52], "absent", ABSENT),
     core("realms", "Realms", "local", "A realm belongs to a tenant. There is no realm import, export, or theme.", ("evidence/BASE-04/regressions.json",)),

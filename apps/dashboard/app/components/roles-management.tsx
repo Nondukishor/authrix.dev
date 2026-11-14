@@ -707,6 +707,27 @@ function RoleDetailDrawer({
     }
   };
 
+  const handleRename = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!detail) return;
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    if (!name || name === detail.name) return;
+    setActionBusy(true);
+    setError("");
+    try {
+      await api(`/realms/${realm}/admin-api/roles/${roleId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      });
+      await fetchRole();
+      await onUpdated(`Role "${detail.name}" renamed to "${name}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rename role");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleDeleteRole = async () => {
     if (!detail) return;
     if (!confirm(`Are you sure you want to delete role "${detail.name}"? This action cannot be undone.`)) {
@@ -911,6 +932,39 @@ function RoleDetailDrawer({
                       {tx("Add")}
                     </Button>
                   </Box>
+                </Box>
+              ) : null}
+
+              {canManage && !detail.is_system ? (
+                <Box
+                  component="form"
+                  key={detail.name}
+                  onSubmit={handleRename}
+                  sx={{
+                    pt: 2,
+                    borderTop: `1px solid ${identityColors.border}`,
+                    display: "flex",
+                    gap: 1,
+                    alignItems: "flex-start",
+                  }}
+                >
+                  <TextField
+                    name="name"
+                    label={tx("Role Name")}
+                    size="small"
+                    fullWidth
+                    required
+                    defaultValue={detail.name}
+                    slotProps={{ htmlInput: { maxLength: 200 } }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outlined"
+                    disabled={actionBusy}
+                    sx={{ textTransform: "none", flexShrink: 0, minHeight: 40 }}
+                  >
+                    {tx("Rename")}
+                  </Button>
                 </Box>
               ) : null}
 

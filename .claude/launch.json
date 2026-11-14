@@ -9,6 +9,22 @@
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@identity/dashboard",
+        "exec",
+        "next",
+        "dev",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        "3210"
+      ],
+      "port": 3210
     }
   ]
 }

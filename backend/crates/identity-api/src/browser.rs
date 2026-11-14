@@ -131,14 +131,32 @@ pub(super) async fn browser_identity(
     let hash = session_refresh::binding_hash(s, &token, true)
         .await?
         .ok_or((StatusCode::UNAUTHORIZED, "session expired".into()))?;
-    let row=sqlx::query("SELECT ss.tenant_id,ss.user_id,floor(extract(epoch FROM ss.created_at))::bigint AS auth_time FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id AND u.enabled WHERE ss.token_hash=$1 AND ss.expires_at>now()")
+    let row=sqlx::query("SELECT ss.id,ss.tenant_id,ss.user_id,floor(extract(epoch FROM ss.created_at))::bigint AS auth_time FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id AND u.enabled WHERE ss.token_hash=$1 AND ss.expires_at>now()")
  .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"session expired".into()))?;
+    record_session_mdc(&row)?;
     Ok((
         row.try_get("tenant_id").map_err(db_error)?,
         row.try_get("user_id").map_err(db_error)?,
         hash,
         row.try_get("auth_time").map_err(db_error)?,
     ))
+}
+/// Put the resolved session's ids (never its token or hash) into the request's log context.
+pub(super) fn record_session_mdc(row: &sqlx::postgres::PgRow) -> Result<(), ApiError> {
+    use crate::telemetry::{MdcKey, mdc_put};
+    mdc_put(
+        MdcKey::Session,
+        row.try_get::<Uuid, _>("id").map_err(db_error)?,
+    );
+    mdc_put(
+        MdcKey::Tenant,
+        row.try_get::<Uuid, _>("tenant_id").map_err(db_error)?,
+    );
+    mdc_put(
+        MdcKey::User,
+        row.try_get::<Uuid, _>("user_id").map_err(db_error)?,
+    );
+    Ok(())
 }
 #[derive(Deserialize)]
 pub(super) struct LoginQuery {

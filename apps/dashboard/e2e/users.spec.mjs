@@ -240,8 +240,9 @@ test('opens user detail drawer, inspects role assignments and grants a role', as
 
   // Switch to Roles tab
   await drawer.getByRole('tab', { name: /Roles/ }).click();
-  await expect(drawer.getByText('Support agent')).toBeVisible();
-  await expect(drawer.getByText('This organization only')).toBeVisible();
+  // The grant form's selects show the same role and scope text; assert on the assignment entry itself.
+  await expect(drawer.getByRole('paragraph').filter({ hasText: 'Support agent' })).toBeVisible();
+  await expect(drawer.getByRole('paragraph').filter({ hasText: 'Acme · This organization only' })).toBeVisible();
 
   // Revoke role
   await drawer.getByRole('button', { name: 'Revoke' }).click();

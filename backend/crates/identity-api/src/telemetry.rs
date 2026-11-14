@@ -810,12 +810,190 @@ fn sanitize_field(key: &str, value: serde_json::Value) -> serde_json::Value {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Mapped Diagnostic Context (Keycloak `log-mdc-enabled` / `log-mdc-keys`)
+// ---------------------------------------------------------------------------
+
+/// Identifiers a request log line may carry. Every value is an opaque identifier that is
+/// already visible to the operator (database ids, the public OAuth `client_id`); never a
+/// secret, a token, a token hash, an email address or a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MdcKey {
+    Tenant,
+    Realm,
+    Client,
+    User,
+    Session,
+}
+
+impl MdcKey {
+    pub const ALL: [MdcKey; 5] = [
+        MdcKey::Tenant,
+        MdcKey::Realm,
+        MdcKey::Client,
+        MdcKey::User,
+        MdcKey::Session,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MdcKey::Tenant => "tenantId",
+            MdcKey::Realm => "realmId",
+            MdcKey::Client => "clientId",
+            MdcKey::User => "userId",
+            MdcKey::Session => "sessionId",
+        }
+    }
+}
+
+/// Keys written when `LOG_MDC_ENABLED=true` and `LOG_MDC_KEYS` is unset.
+pub const DEFAULT_MDC_KEYS: [MdcKey; 4] =
+    [MdcKey::Realm, MdcKey::Client, MdcKey::User, MdcKey::Session];
+
+/// Parse the MDC options. `None` means MDC is off (the default, as in Keycloak). An unknown
+/// key is a configuration error, so a typo cannot silently drop context.
+pub fn parse_mdc_config(
+    enabled: Option<&str>,
+    keys: Option<&str>,
+) -> Result<Option<Vec<MdcKey>>, String> {
+    let enabled = match enabled.map(str::trim) {
+        None | Some("") | Some("false") => false,
+        Some("true") => true,
+        _ => return Err("LOG_MDC_ENABLED must be true or false".into()),
+    };
+    if !enabled {
+        return Ok(None);
+    }
+    let Some(list) = keys.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(Some(DEFAULT_MDC_KEYS.to_vec()));
+    };
+    let mut out = Vec::new();
+    for part in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let key = MdcKey::ALL
+            .into_iter()
+            .find(|k| k.name() == part)
+            .ok_or_else(|| {
+                let known: Vec<&str> = MdcKey::ALL.iter().map(|k| k.name()).collect();
+                format!(
+                    "LOG_MDC_KEYS: unknown key {part:?}; allowed: {}",
+                    known.join(",")
+                )
+            })?;
+        if !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    Ok(Some(out))
+}
+
+static MDC_CONFIG: OnceLock<Option<Vec<MdcKey>>> = OnceLock::new();
+
+/// Read and validate the MDC options. Called once at startup; a bad value stops the server.
+pub fn init_mdc() -> Result<(), String> {
+    let get = |key: &str| env::var(key).ok();
+    let config = parse_mdc_config(
+        get("LOG_MDC_ENABLED").as_deref(),
+        get("LOG_MDC_KEYS").as_deref(),
+    )?;
+    let _ = MDC_CONFIG.set(config);
+    Ok(())
+}
+
+fn mdc_keys() -> Option<&'static [MdcKey]> {
+    MDC_CONFIG.get().and_then(|c| c.as_deref())
+}
+
+/// Context gathered while one request runs.
+#[derive(Default, Debug)]
+pub struct Mdc(std::collections::BTreeMap<MdcKey, String>);
+
+impl Mdc {
+    /// The configured keys that are known for this request, as a JSON object.
+    fn to_json(&self, keys: &[MdcKey]) -> Option<serde_json::Value> {
+        let map: serde_json::Map<String, serde_json::Value> = keys
+            .iter()
+            .filter_map(|k| {
+                self.0
+                    .get(k)
+                    .map(|v| (k.name().to_string(), serde_json::Value::String(v.clone())))
+            })
+            .collect();
+        (!map.is_empty()).then_some(serde_json::Value::Object(map))
+    }
+}
+
+tokio::task_local! {
+    static MDC: std::sync::Arc<std::sync::Mutex<Mdc>>;
+}
+
+/// Run `fut` with an empty request context; returns its output and the context it collected.
+pub async fn with_mdc<F: std::future::Future>(fut: F) -> (F::Output, Mdc) {
+    let cell = std::sync::Arc::new(std::sync::Mutex::new(Mdc::default()));
+    let out = MDC.scope(cell.clone(), fut).await;
+    let mdc = std::mem::take(&mut *cell.lock().unwrap_or_else(|e| e.into_inner()));
+    (out, mdc)
+}
+
+/// Record an identifier for the current request's log line. Does nothing when MDC is off,
+/// when the key is not configured, or outside a request.
+pub fn mdc_put(key: MdcKey, value: impl std::fmt::Display) {
+    if !mdc_keys().is_some_and(|keys| keys.contains(&key)) {
+        return;
+    }
+    let _ = MDC.try_with(|cell| {
+        if let Ok(mut m) = cell.lock() {
+            m.0.insert(key, value.to_string());
+        }
+    });
+}
+
+/// The `mdc` object for a log line, if MDC is on and anything was recorded.
+pub fn mdc_json(mdc: &Mdc) -> Option<serde_json::Value> {
+    mdc_keys().and_then(|keys| mdc.to_json(keys))
+}
+
 /// Helper to get current Unix timestamp in nanoseconds.
 pub fn now_unix_nano() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_nanos() as u64
+}
+
+#[cfg(test)]
+mod mdc_tests {
+    use super::*;
+
+    #[test]
+    fn mdc_config_parses_and_rejects_unknown_keys() {
+        assert_eq!(parse_mdc_config(None, Some("userId")).unwrap(), None);
+        assert_eq!(parse_mdc_config(Some("false"), None).unwrap(), None);
+        assert_eq!(
+            parse_mdc_config(Some("true"), None).unwrap(),
+            Some(DEFAULT_MDC_KEYS.to_vec())
+        );
+        assert_eq!(
+            parse_mdc_config(Some("true"), Some(" userId, tenantId,userId ")).unwrap(),
+            Some(vec![MdcKey::User, MdcKey::Tenant])
+        );
+        assert!(parse_mdc_config(Some("yes"), None).is_err());
+        // Keys that would carry secrets or personal data do not exist, so they cannot be named.
+        for bad in ["password", "email", "token", "sessionToken", "username"] {
+            assert!(parse_mdc_config(Some("true"), Some(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn mdc_json_writes_only_configured_known_keys() {
+        let mut mdc = Mdc::default();
+        mdc.0.insert(MdcKey::User, "u-1".into());
+        mdc.0.insert(MdcKey::Session, "s-1".into());
+        assert_eq!(
+            mdc.to_json(&[MdcKey::User, MdcKey::Realm]).unwrap(),
+            serde_json::json!({"userId": "u-1"})
+        );
+        assert!(mdc.to_json(&[MdcKey::Client]).is_none());
+    }
 }
 
 #[cfg(test)]

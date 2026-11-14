@@ -147,8 +147,8 @@ pub(crate) struct Profile {
     first_name: Option<String>,
     last_name: Option<String>,
 }
-/// Administrative profile update. Changing the address clears verification; there is no way to
-/// mark an address verified except the emailed link.
+/// Administrative profile update. Changing the address clears verification; this endpoint
+/// cannot mark an address verified.
 pub(crate) async fn put_profile(
     Path((tenant, user)): Path<(Uuid, Uuid)>,
     State(s): State<Shared>,
