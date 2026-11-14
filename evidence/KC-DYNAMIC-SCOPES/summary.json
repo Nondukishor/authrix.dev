@@ -1,0 +1,42 @@
+{
+  "task": "KC-DYNAMIC-SCOPES",
+  "date": "2026-11-14",
+  "environment": "macOS host; real identity-api debug binary; disposable PostgreSQL database in the Docker Compose postgres service (created and dropped by scripts/runtime_regression.py)",
+  "changes": [
+    "migrations/0093_dynamic_client_scopes.sql: client_scopes.parameter_pattern (NULL = static); CHECK length 1..200 and no ':' in a dynamic scope's name",
+    "client_scopes.rs: parameter_pattern() compiles the pattern alone first (so it cannot close the anchor group) and then as ^(?:pattern)$ with size, DFA and nesting limits; parameter_ok() limits the parameter to [A-Za-z0-9_.-]{1,64}; resolve() accepts name:parameter only for a dynamic scope assigned to the client; Assigned loader shared by validate_requested (PAR/device/CIBA) and prepare (authorize/consent/exchange)",
+    "client_scopes.rs admin API: create_scope accepts parameter_pattern; list_scopes returns it; a dynamic scope can only be assigned as optional and cannot have protocol mappers (application check plus SQL guard); discovery omits dynamic scopes",
+    "realm_export.rs: export includes parameter_pattern; import applies the same validation and refuses mappers on a dynamic scope",
+    "Cargo.toml: regex 1.13 (already in Cargo.lock transitively; linear-time matching)",
+    "scripts/dynamic_scopes_regression.py and runtime_regression.py --dynamic-scopes"
+  ],
+  "commands": [
+    {"command": "cargo test -p identity-api --bin identity-api", "exit": 0, "result": "148 passed (new: dynamic_scope_parameters, dynamic_scope_patterns_are_anchored_and_bounded)"},
+    {"command": "cargo clippy -p identity-api --all-targets -- -D warnings", "exit": 0},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --dynamic-scopes --port <free>", "exit": 0, "log": "evidence/KC-DYNAMIC-SCOPES/integration-smoke.log", "result": "93 migrations applied, repeated startup idempotent, regression PASS"},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --clients --port <free>", "exit": 0, "log": "evidence/CLIENTS-01/integration-smoke.log"},
+    {"command": ".venv/bin/python scripts/runtime_regression.py --ext --port <free>", "exit": 0, "log": "evidence/EXT-01/integration-smoke.log"},
+    {"command": "mutation check of guards in client_scopes.rs", "log": "evidence/KC-DYNAMIC-SCOPES/mutation-check.txt", "result": "3 of 4 mutations caught by unit tests; the 4th removes the SQL default-assignment guard, which the regression covers through the application check"}
+  ],
+  "positive_cases": [
+    "group:42 matching [0-9]{1,6} reaches the consent page, the token response scope and introspection",
+    "consent for group:42 does not cover group:43; group:42 group:43 together after both are consented",
+    "a role policy on a dynamic scope drops it until the user holds the role, then it is consented and granted",
+    "export carries parameter_pattern; import of a valid dynamic scope recreates it"
+  ],
+  "negative_cases": [
+    "requests: bare name, empty parameter, *, .*, non-matching, too long, percent-encoded, quote, markup, second colon, duplicate, wrong scope name, colon on a static scope",
+    "client without the dynamic scope and the legacy openid-only client reject group:42",
+    "patterns: anchor escape a)|(.*, unbalanced, empty, over 200 characters, oversized automaton",
+    "colon in a dynamic scope name; openid/account as dynamic names (unit)",
+    "default assignment of a dynamic scope; protocol mapper on a dynamic scope; admin endpoints without the operator token (401)",
+    "import of a dynamic scope with mappers or with an escaping pattern",
+    "pattern matching is case sensitive"
+  ],
+  "not_covered": [
+    "Keycloak representation (is.dynamic.scope, dynamic.scope.regexp with '*') and the Keycloak Admin REST API: depends on KC-ADMIN-API",
+    "protocol mappers that read the parameter into a claim",
+    "token exchange keeps only static scopes; dynamic scopes are dropped there",
+    "dashboard UI for creating dynamic scopes"
+  ]
+}

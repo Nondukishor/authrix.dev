@@ -1571,6 +1571,7 @@ dependencies = [
  "openssl",
  "password-hash",
  "rand 0.8.8",
+ "regex",
  "reqwest",
  "roxmltree",
  "rustls",

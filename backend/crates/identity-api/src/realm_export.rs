@@ -13,6 +13,9 @@ pub(crate) struct ExportedMapper {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct ExportedScope {
     name: String,
+    /// Present only on a dynamic scope (KC-DYNAMIC-SCOPES).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parameter_pattern: Option<String>,
     #[serde(default)]
     mappers: Vec<ExportedMapper>,
 }
@@ -128,7 +131,7 @@ async fn export_realm_bundle(
     }
 
     let scope_rows = sqlx::query(
-        "SELECT id, name FROM client_scopes WHERE tenant_id=$1 AND realm_id=$2 ORDER BY name",
+        "SELECT id, name, parameter_pattern FROM client_scopes WHERE tenant_id=$1 AND realm_id=$2 ORDER BY name",
     )
     .bind(tenant)
     .bind(realm)
@@ -158,6 +161,7 @@ async fn export_realm_bundle(
             .collect::<Result<Vec<_>, ApiError>>()?;
         client_scopes.push(ExportedScope {
             name: row.try_get("name").map_err(db_error)?,
+            parameter_pattern: row.try_get("parameter_pattern").map_err(db_error)?,
             mappers,
         });
     }
@@ -322,6 +326,15 @@ async fn import_realm_bundle(
         if name.is_empty() || name.len() > 80 {
             return Err(invalid("invalid client_scope name in import"));
         }
+        if let Some(pattern) = &scope.parameter_pattern {
+            // Same rules as interactive creation: plain name, bounded anchored pattern, no mappers.
+            crate::client_scopes::dynamic_scope_ok(name, pattern).map_err(invalid)?;
+            if !scope.mappers.is_empty() {
+                return Err(invalid(
+                    "a dynamic client_scope cannot have mappers in import",
+                ));
+            }
+        }
         let mut mappers = Vec::with_capacity(scope.mappers.len());
         for mapper in &scope.mappers {
             let mapper_name = mapper.name.trim();
@@ -335,8 +348,8 @@ async fn import_realm_bundle(
             mappers.push((mapper_name, mapper.mapper_type.as_str(), config));
         }
         let Some(scope_id): Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO client_scopes(id, realm_id, tenant_id, name)
-             VALUES($1, $2, $3, $4)
+            "INSERT INTO client_scopes(id, realm_id, tenant_id, name, parameter_pattern)
+             VALUES($1, $2, $3, $4, $5)
              ON CONFLICT (realm_id, name) DO NOTHING
              RETURNING id",
         )
@@ -344,6 +357,7 @@ async fn import_realm_bundle(
         .bind(realm)
         .bind(tenant)
         .bind(name)
+        .bind(&scope.parameter_pattern)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?

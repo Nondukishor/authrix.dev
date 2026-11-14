@@ -1197,11 +1197,17 @@
         "CLIENTS-01"
       ],
       "title": "Dynamic OAuth 2.0 scopes (parameterized scopes)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Scopes with a regex parameter (e.g. group:{id}) validated per client; parameter reaches tokens and consent; injection and wildcard negatives.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-DYNAMIC-SCOPES/summary.json",
+        "evidence/KC-DYNAMIC-SCOPES/integration-smoke.log",
+        "evidence/KC-DYNAMIC-SCOPES/runtime-results.json",
+        "evidence/KC-DYNAMIC-SCOPES/mutation-check.txt",
+        "scripts/dynamic_scopes_regression.py"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature DYNAMIC_SCOPES (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature DYNAMIC_SCOPES (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature. 2026-11-14: implemented. A client scope with parameter_pattern is dynamic, requested as name:parameter, optional-only, no mappers; parameter limited to [A-Za-z0-9_.-]{1,64} and fully matched by an anchored, size-limited regex. Consent is per parameter value; the parameter reaches the token response and introspection; export/import carry the pattern. Verified by runtime_regression.py --dynamic-scopes (real binary, disposable database) with --clients and --ext still passing. Not offered: Keycloak is.dynamic.scope attributes on the Keycloak Admin API (KC-ADMIN-API), mappers that read the parameter, dynamic scopes through token exchange."
     },
     {
       "id": "KC-CLIENT-AUTH-FEDERATED",

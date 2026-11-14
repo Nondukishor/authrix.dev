@@ -3,6 +3,7 @@
 //! protocol claims, and a realm role is included only when this client maps it and the
 //! user holds it. Clients with no scope assignments keep the historical openid-only grant.
 use crate::*;
+use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -38,6 +39,42 @@ fn scope_name(v: &str) -> bool {
             c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b':' | b'-' | b'.')
         })
 }
+/// The parameter of a dynamic scope request (`group:<parameter>`). Only a small, safe character
+/// set is accepted before the client's pattern is tried, so `*`, `%`, quotes, slashes and
+/// whitespace never reach a token or the consent page as a parameter.
+fn parameter_ok(v: &str) -> bool {
+    (1..=64).contains(&v.len())
+        && v.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+}
+
+fn limited(pattern: &str) -> Result<Regex, &'static str> {
+    RegexBuilder::new(pattern)
+        .size_limit(1 << 16)
+        .dfa_size_limit(1 << 16)
+        .nest_limit(16)
+        .build()
+        .map_err(|_| "invalid parameter pattern")
+}
+
+/// Compiles a dynamic scope's parameter pattern so it must match the whole parameter. The pattern
+/// is first parsed alone, so it cannot close the anchoring group (`a)|(.*`) and match anything.
+pub(crate) fn parameter_pattern(pattern: &str) -> Result<Regex, &'static str> {
+    if !(1..=200).contains(&pattern.len()) {
+        return Err("invalid parameter pattern");
+    }
+    limited(pattern)?;
+    limited(&format!("^(?:{pattern})$"))
+}
+
+/// A dynamic scope's name is a plain scope name without `:`, so `name:parameter` is unambiguous.
+pub(crate) fn dynamic_scope_ok(name: &str, pattern: &str) -> Result<(), &'static str> {
+    if !scope_name(name) || name.contains(':') || matches!(name, "openid" | "account") {
+        return Err("invalid dynamic scope name");
+    }
+    parameter_pattern(pattern).map(|_| ())
+}
+
 fn mapper_name(v: &str) -> bool {
     let b = v.as_bytes();
     (1..=64).contains(&b.len())
@@ -54,11 +91,14 @@ fn claim_name(v: &str) -> bool {
         && !RESERVED.contains(&v)
 }
 
-/// `assigned` is `(name, kind)`. `blocked` scopes fail a role policy and are left out.
-/// An empty assignment list is the legacy client: the only legal request is `openid`.
+/// `assigned` is `(name, kind)` for the client's static scopes and `dynamic` is `(name, pattern)`
+/// for its dynamic ones, which are always optional and are requested as `name:parameter`.
+/// `blocked` scopes fail a role policy and are left out.
+/// An empty static assignment list is the legacy client: the only legal request is `openid`.
 pub(crate) fn resolve(
     requested: &str,
     assigned: &[(&str, &str)],
+    dynamic: &[(&str, &Regex)],
     blocked: &[&str],
 ) -> Result<Vec<String>, ()> {
     let parts: Vec<&str> = requested.split_ascii_whitespace().collect();
@@ -70,9 +110,21 @@ pub(crate) fn resolve(
         };
     }
     let mut seen = HashSet::new();
+    let mut parameterized = Vec::new();
     for part in &parts {
-        if !seen.insert(*part) || !assigned.iter().any(|(name, _)| name == part) {
+        if !seen.insert(*part) {
             return Err(());
+        }
+        if assigned.iter().any(|(name, _)| name == part) {
+            continue;
+        }
+        let (name, parameter) = part.split_once(':').ok_or(())?;
+        let (_, pattern) = dynamic.iter().find(|(n, _)| *n == name).ok_or(())?;
+        if !parameter_ok(parameter) || !pattern.is_match(parameter) {
+            return Err(());
+        }
+        if !blocked.contains(&name) {
+            parameterized.push((*part).to_string());
         }
     }
     let mut out: Vec<String> = assigned
@@ -82,11 +134,58 @@ pub(crate) fn resolve(
         })
         .map(|(name, _)| (*name).to_string())
         .collect();
+    out.extend(parameterized);
     if !out.iter().any(|s| s == "openid") {
         return Err(());
     }
     out.sort();
     Ok(out)
+}
+
+/// A client's assigned scopes, split into static `(name, kind)` and dynamic `(name, pattern)`.
+struct Assigned {
+    fixed: Vec<(String, String)>,
+    dynamic: Vec<(String, Regex)>,
+}
+impl Assigned {
+    fn from_rows(rows: &[sqlx::postgres::PgRow]) -> Result<Self, ApiError> {
+        let mut out = Assigned {
+            fixed: Vec::new(),
+            dynamic: Vec::new(),
+        };
+        for r in rows {
+            let name: String = r.try_get("name").map_err(db_error)?;
+            match r
+                .try_get::<Option<String>, _>("parameter_pattern")
+                .map_err(db_error)?
+            {
+                // Patterns are validated when stored; a stored one that no longer compiles is a
+                // server fault, never a reason to accept the scope.
+                Some(p) => out.dynamic.push((
+                    name,
+                    parameter_pattern(&p).map_err(|_| {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "server_error".to_string(),
+                        )
+                    })?,
+                )),
+                None => out.fixed.push((name, r.try_get("kind").map_err(db_error)?)),
+            }
+        }
+        Ok(out)
+    }
+    fn resolve(&self, requested: &str, blocked: &[&str]) -> Result<Vec<String>, ApiError> {
+        let fixed: Vec<(&str, &str)> = self
+            .fixed
+            .iter()
+            .map(|(n, k)| (n.as_str(), k.as_str()))
+            .collect();
+        let dynamic: Vec<(&str, &Regex)> =
+            self.dynamic.iter().map(|(n, p)| (n.as_str(), p)).collect();
+        resolve(requested, &fixed, &dynamic, blocked)
+            .map_err(|()| (StatusCode::BAD_REQUEST, "invalid_scope".into()))
+    }
 }
 
 /// Client-level scope validation before any user is authenticated (PAR/device).
@@ -96,19 +195,9 @@ pub(crate) async fn validate_requested(
     client: Uuid,
     requested: &str,
 ) -> Result<(), ApiError> {
-    let rows = sqlx::query("SELECT s.name,a.kind FROM client_scope_assignments a JOIN client_scopes s ON s.id=a.scope_id AND s.tenant_id=a.tenant_id WHERE a.client_pk=$1 AND a.realm_id=$2")
+    let rows = sqlx::query("SELECT s.name,a.kind,s.parameter_pattern FROM client_scope_assignments a JOIN client_scopes s ON s.id=a.scope_id AND s.tenant_id=a.tenant_id WHERE a.client_pk=$1 AND a.realm_id=$2")
         .bind(client).bind(realm).fetch_all(pool).await.map_err(db_error)?;
-    let assigned: Vec<(String, String)> = rows
-        .iter()
-        .map(|r| Ok((r.try_get("name")?, r.try_get("kind")?)))
-        .collect::<Result<_, sqlx::Error>>()
-        .map_err(db_error)?;
-    let refs: Vec<(&str, &str)> = assigned
-        .iter()
-        .map(|(n, k)| (n.as_str(), k.as_str()))
-        .collect();
-    resolve(requested, &refs, &[])
-        .map_err(|()| (StatusCode::BAD_REQUEST, "invalid_scope".into()))?;
+    Assigned::from_rows(&rows)?.resolve(requested, &[])?;
     Ok(())
 }
 
@@ -121,7 +210,7 @@ pub(crate) async fn prepare(
     requested: &str,
 ) -> Result<Prepared, ApiError> {
     let rows = sqlx::query(
-        "SELECT s.name, a.kind, NOT EXISTS (SELECT 1 FROM client_scope_policies p WHERE p.scope_id=s.id AND p.tenant_id=s.tenant_id AND NOT user_has_role($4,$5,p.role_id)) AS allowed FROM client_scope_assignments a JOIN client_scopes s ON s.id=a.scope_id AND s.tenant_id=a.tenant_id WHERE a.client_pk=$1 AND a.realm_id=$2 AND a.tenant_id=$3",
+        "SELECT s.name, a.kind, s.parameter_pattern, NOT EXISTS (SELECT 1 FROM client_scope_policies p WHERE p.scope_id=s.id AND p.tenant_id=s.tenant_id AND NOT user_has_role($4,$5,p.role_id)) AS allowed FROM client_scope_assignments a JOIN client_scopes s ON s.id=a.scope_id AND s.tenant_id=a.tenant_id WHERE a.client_pk=$1 AND a.realm_id=$2 AND a.tenant_id=$3",
     )
     .bind(client)
     .bind(realm)
@@ -131,24 +220,15 @@ pub(crate) async fn prepare(
     .fetch_all(pool)
     .await
     .map_err(db_error)?;
-    let assigned: Vec<(String, String)> = rows
-        .iter()
-        .map(|r| Ok((r.try_get("name")?, r.try_get("kind")?)))
-        .collect::<Result<_, sqlx::Error>>()
-        .map_err(db_error)?;
+    let assigned = Assigned::from_rows(&rows)?;
     let blocked: Vec<String> = rows
         .iter()
         .filter(|r| r.try_get::<bool, _>("allowed").ok() == Some(false))
         .map(|r| r.try_get("name"))
         .collect::<Result<_, _>>()
         .map_err(db_error)?;
-    let pairs: Vec<(&str, &str)> = assigned
-        .iter()
-        .map(|(n, k)| (n.as_str(), k.as_str()))
-        .collect();
     let blocked_ref: Vec<&str> = blocked.iter().map(String::as_str).collect();
-    let scopes = resolve(requested, &pairs, &blocked_ref)
-        .map_err(|()| (StatusCode::BAD_REQUEST, "invalid_scope".into()))?;
+    let scopes = assigned.resolve(requested, &blocked_ref)?;
     // A built-in client (the account console) never asks for consent, as in Keycloak.
     let count: i64 = sqlx::query_scalar(
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM oauth_clients WHERE id=$2 AND realm_id=$1 AND builtin IS NOT NULL) THEN cardinality($5::text[]) ELSE (SELECT count(*) FROM oauth_consents WHERE realm_id=$1 AND client_pk=$2 AND tenant_id=$3 AND user_id=$4 AND scope = ANY($5)) END",
@@ -276,7 +356,8 @@ pub(crate) async fn discovery_lists(
     realm: Uuid,
 ) -> Result<(Vec<String>, Vec<String>), ApiError> {
     let mut scopes: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM client_scopes WHERE realm_id=$1")
+        // A dynamic scope's bare name is not requestable, so it is not advertised.
+        sqlx::query_scalar("SELECT name FROM client_scopes WHERE realm_id=$1 AND parameter_pattern IS NULL")
             .bind(realm)
             .fetch_all(pool)
             .await
@@ -325,6 +406,9 @@ fn bad(message: &'static str) -> ApiError {
 #[derive(Deserialize)]
 pub(crate) struct NewScope {
     name: String,
+    /// Makes the scope dynamic (KC-DYNAMIC-SCOPES): requested as `name:parameter`.
+    #[serde(default)]
+    parameter_pattern: Option<String>,
 }
 pub(crate) async fn create_scope(
     Path(realm): Path<Uuid>,
@@ -334,13 +418,17 @@ pub(crate) async fn create_scope(
     if !scope_name(&req.name) {
         return Err(bad("invalid scope name"));
     }
+    if let Some(pattern) = &req.parameter_pattern {
+        dynamic_scope_ok(&req.name, pattern).map_err(bad)?;
+    }
     let id = Uuid::new_v4();
     let done = sqlx::query(
-        "INSERT INTO client_scopes(id,realm_id,tenant_id,name) SELECT $1,r.id,r.tenant_id,$3 FROM realms r WHERE r.id=$2 AND r.enabled",
+        "INSERT INTO client_scopes(id,realm_id,tenant_id,name,parameter_pattern) SELECT $1,r.id,r.tenant_id,$3,$4 FROM realms r WHERE r.id=$2 AND r.enabled",
     )
     .bind(id)
     .bind(realm)
     .bind(&req.name)
+    .bind(&req.parameter_pattern)
     .execute(&s.pool)
     .await
     .map_err(db_error)?;
@@ -356,7 +444,7 @@ pub(crate) async fn create_scope(
     .await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"id": id, "name": req.name})),
+        Json(json!({"id": id, "name": req.name, "parameter_pattern": req.parameter_pattern})),
     ))
 }
 
@@ -366,20 +454,36 @@ pub(crate) async fn list_scopes(
     State(s): State<Shared>,
 ) -> Result<Json<Vec<Value>>, ApiError> {
     realm_tenant(&s.pool, realm).await?;
-    let rows = sqlx::query("SELECT id,name FROM client_scopes WHERE realm_id=$1 ORDER BY name")
-        .bind(realm)
-        .fetch_all(&s.pool)
-        .await
-        .map_err(db_error)?;
+    let rows = sqlx::query(
+        "SELECT id,name,parameter_pattern FROM client_scopes WHERE realm_id=$1 ORDER BY name",
+    )
+    .bind(realm)
+    .fetch_all(&s.pool)
+    .await
+    .map_err(db_error)?;
     rows.iter()
         .map(|r| {
             Ok(json!({
                 "id": r.try_get::<Uuid, _>("id").map_err(db_error)?,
                 "name": r.try_get::<String, _>("name").map_err(db_error)?,
+                "parameter_pattern": r.try_get::<Option<String>, _>("parameter_pattern").map_err(db_error)?,
             }))
         })
         .collect::<Result<Vec<_>, ApiError>>()
         .map(Json)
+}
+
+/// Whether the realm's scope is dynamic. An unknown scope is not dynamic; callers then report it.
+async fn dynamic(pool: &PgPool, realm: Uuid, scope: Uuid) -> Result<bool, ApiError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT parameter_pattern IS NOT NULL FROM client_scopes WHERE id=$1 AND realm_id=$2",
+    )
+    .bind(scope)
+    .bind(realm)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_error)?
+    .unwrap_or(false))
 }
 
 async fn realm_tenant(pool: &PgPool, realm: Uuid) -> Result<Uuid, ApiError> {
@@ -473,9 +577,12 @@ pub(crate) async fn create_mapper(
     if clash.is_some() {
         return Err((StatusCode::CONFLICT, "duplicate claim".into()));
     }
+    if dynamic(&s.pool, realm, scope).await? {
+        return Err(bad("a dynamic scope has no protocol mappers"));
+    }
     let id = Uuid::new_v4();
     let done = sqlx::query(
-        "INSERT INTO client_scope_mappers(id,scope_id,tenant_id,name,mapper_type,config) SELECT $1,s.id,s.tenant_id,$4,$5,$6 FROM client_scopes s WHERE s.id=$2 AND s.realm_id=$3",
+        "INSERT INTO client_scope_mappers(id,scope_id,tenant_id,name,mapper_type,config) SELECT $1,s.id,s.tenant_id,$4,$5,$6 FROM client_scopes s WHERE s.id=$2 AND s.realm_id=$3 AND s.parameter_pattern IS NULL",
     )
     .bind(id)
     .bind(scope)
@@ -539,6 +646,10 @@ pub(crate) async fn assign_scope(
     if req.kind != "default" && req.kind != "optional" {
         return Err(bad("invalid scope assignment"));
     }
+    // As in Keycloak, a dynamic scope is only ever optional: it needs a requested parameter.
+    if req.kind == "default" && dynamic(&s.pool, realm, req.scope_id).await? {
+        return Err(bad("a dynamic scope can only be optional"));
+    }
     let clash: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM client_scope_mappers mine JOIN client_scope_mappers other ON other.tenant_id=mine.tenant_id AND other.scope_id<>mine.scope_id AND other.config->>'claim'=mine.config->>'claim' JOIN client_scope_assignments a ON a.scope_id=other.scope_id AND a.client_pk=$1 AND a.realm_id=$2 WHERE mine.scope_id=$3",
     )
@@ -552,7 +663,7 @@ pub(crate) async fn assign_scope(
         return Err((StatusCode::CONFLICT, "duplicate claim".into()));
     }
     let done = sqlx::query(
-        "INSERT INTO client_scope_assignments(client_pk,scope_id,realm_id,tenant_id,kind) SELECT c.id,s.id,c.realm_id,realm.tenant_id,$4 FROM oauth_clients c JOIN realms realm ON realm.id=c.realm_id JOIN client_scopes s ON s.id=$3 AND s.realm_id=c.realm_id AND s.tenant_id=realm.tenant_id WHERE c.id=$1 AND c.realm_id=$2 AND c.enabled AND realm.enabled",
+        "INSERT INTO client_scope_assignments(client_pk,scope_id,realm_id,tenant_id,kind) SELECT c.id,s.id,c.realm_id,realm.tenant_id,$4 FROM oauth_clients c JOIN realms realm ON realm.id=c.realm_id JOIN client_scopes s ON s.id=$3 AND s.realm_id=c.realm_id AND s.tenant_id=realm.tenant_id AND (s.parameter_pattern IS NULL OR $4='optional') WHERE c.id=$1 AND c.realm_id=$2 AND c.enabled AND realm.enabled",
     )
     .bind(client)
     .bind(realm)
@@ -597,9 +708,9 @@ mod tests {
 
     #[test]
     fn scope_resolution_and_legacy_clients() {
-        assert_eq!(resolve("openid", &[], &[]).unwrap(), vec!["openid"]);
-        assert!(resolve("openid email", &[], &[]).is_err());
-        assert!(resolve("openid openid", &[], &[]).is_err());
+        assert_eq!(resolve("openid", &[], &[], &[]).unwrap(), vec!["openid"]);
+        assert!(resolve("openid email", &[], &[], &[]).is_err());
+        assert!(resolve("openid openid", &[], &[], &[]).is_err());
         let assigned = [
             ("openid", "default"),
             ("profile", "default"),
@@ -607,21 +718,95 @@ mod tests {
             ("roles", "optional"),
         ];
         assert_eq!(
-            resolve("openid", &assigned, &[]).unwrap(),
+            resolve("openid", &assigned, &[], &[]).unwrap(),
             vec!["openid", "profile"]
         );
         assert_eq!(
-            resolve("openid email roles", &assigned, &["email"]).unwrap(),
+            resolve("openid email roles", &assigned, &[], &["email"]).unwrap(),
             vec!["openid", "profile", "roles"]
         );
-        assert!(resolve("openid calendar", &assigned, &[]).is_err());
-        assert!(resolve("openid openid", &assigned, &[]).is_err());
+        assert!(resolve("openid calendar", &assigned, &[], &[]).is_err());
+        assert!(resolve("openid openid", &assigned, &[], &[]).is_err());
         assert_eq!(
-            resolve("email", &assigned, &[]).unwrap(),
+            resolve("email", &assigned, &[], &[]).unwrap(),
             vec!["email", "openid", "profile"]
         );
         let optional_openid = [("openid", "optional"), ("email", "optional")];
-        assert!(resolve("email", &optional_openid, &[]).is_err());
+        assert!(resolve("email", &optional_openid, &[], &[]).is_err());
+    }
+
+    #[test]
+    fn dynamic_scope_parameters() {
+        let assigned = [("openid", "default"), ("profile", "default")];
+        let group = parameter_pattern("[0-9]{1,6}").unwrap();
+        let dynamic = [("group", &group)];
+        assert_eq!(
+            resolve("openid group:42", &assigned, &dynamic, &[]).unwrap(),
+            vec!["group:42", "openid", "profile"]
+        );
+        assert_eq!(
+            resolve("openid group:1 group:2", &assigned, &dynamic, &[]).unwrap(),
+            vec!["group:1", "group:2", "openid", "profile"]
+        );
+        // A role policy on the dynamic scope drops every parameterized request for it.
+        assert_eq!(
+            resolve("openid group:42", &assigned, &dynamic, &["group"]).unwrap(),
+            vec!["openid", "profile"]
+        );
+        for bad in [
+            "openid group",
+            "openid group:",
+            "openid group:*",
+            "openid group:.*",
+            "openid group:42x",
+            "openid group:1234567",
+            "openid group:42 group:42",
+            "openid group:4%32",
+            "openid group:42:1",
+            "openid team:42",
+            "openid profile:42",
+        ] {
+            assert!(resolve(bad, &assigned, &dynamic, &[]).is_err(), "{bad}");
+        }
+        // The legacy openid-only client never gains a dynamic scope.
+        assert!(resolve("openid group:42", &[], &dynamic, &[]).is_err());
+        // Even a permissive pattern only sees the safe parameter character set.
+        let any = parameter_pattern(".+").unwrap();
+        let open = [("tag", &any)];
+        assert!(resolve("openid tag:a-b.c_1", &assigned, &open, &[]).is_ok());
+        for bad in [
+            "openid tag:*",
+            "openid tag:%2A",
+            "openid tag:a/b",
+            "openid tag:'x'",
+        ] {
+            assert!(resolve(bad, &assigned, &open, &[]).is_err(), "{bad}");
+        }
+        assert!(
+            resolve(
+                &format!("openid tag:{}", "a".repeat(65)),
+                &assigned,
+                &open,
+                &[]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn dynamic_scope_patterns_are_anchored_and_bounded() {
+        let p = parameter_pattern("a|b").unwrap();
+        assert!(p.is_match("a") && p.is_match("b") && !p.is_match("ab") && !p.is_match("xa"));
+        // The pattern cannot close the anchoring group to match everything.
+        assert!(parameter_pattern("a)|(.*").is_err());
+        assert!(parameter_pattern("").is_err());
+        assert!(parameter_pattern(&"a".repeat(201)).is_err());
+        assert!(parameter_pattern("(").is_err());
+        assert!(parameter_pattern("a{1000}{1000}").is_err());
+        assert!(dynamic_scope_ok("group", "[0-9]+").is_ok());
+        assert!(dynamic_scope_ok("org:group", "[0-9]+").is_err());
+        assert!(dynamic_scope_ok("openid", "[0-9]+").is_err());
+        assert!(dynamic_scope_ok("Group", "[0-9]+").is_err());
     }
 
     #[test]

@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--keycloak-gaps', action='store_true')
     parser.add_argument('--pkjwt', action='store_true')
     parser.add_argument('--telemetry', action='store_true')
+    parser.add_argument('--dynamic-scopes', action='store_true')
     parser.add_argument('--account-console', action='store_true', help='Account Console v3 in a real browser through the Next.js dashboard')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
@@ -62,6 +63,7 @@ def main():
     if args.ldap: OUT=ROOT/'evidence/LDAP-01'
     if args.kerberos: OUT=ROOT/'evidence/KERB-01'
     if args.clients: OUT=ROOT/'evidence/CLIENTS-01'
+    if args.dynamic_scopes: OUT=ROOT/'evidence/KC-DYNAMIC-SCOPES'
     if args.scim: OUT=ROOT/'evidence/SCIM-01'
     if args.ext: OUT=ROOT/'evidence/EXT-01'
     if args.authz: OUT=ROOT/'evidence/AUTHZ-01'
@@ -177,7 +179,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
@@ -187,6 +189,7 @@ def main():
                     elif args.console:scripts=[["node_modules/.bin/playwright","test"]]
                     elif args.scim:scripts=["scripts/scim_regression.py"]
                     elif args.clients:scripts=["scripts/clients_regression.py"]
+                    elif args.dynamic_scopes:scripts=["scripts/dynamic_scopes_regression.py"]
                     elif args.session:scripts=["scripts/session_refresh_regression.py"]
                     elif args.recovery_codes:scripts=["scripts/recovery_codes_regression.py"]
                     elif args.email_mfa:scripts=["scripts/email_mfa_regression.py"]

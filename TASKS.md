@@ -368,7 +368,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2` (EXPERIMENTAL). Depends: EXT-01, FED-OIDC
   - Done when: Exchange a token from a configured external OIDC provider for a local token; issuer, signature, audience and expiry verified against the provider JWKS; no auto-linking by email; negatives for forged and foreign tokens.
 
-- [ ] **KC-DYNAMIC-SCOPES [P2]** Dynamic OAuth 2.0 scopes (parameterized scopes)
+- [x] **KC-DYNAMIC-SCOPES [P2]** Dynamic OAuth 2.0 scopes (parameterized scopes)
   - Keycloak: `DYNAMIC_SCOPES` (EXPERIMENTAL). Depends: CLIENTS-01
   - Done when: Scopes with a regex parameter (e.g. group:{id}) validated per client; parameter reaches tokens and consent; injection and wildcard negatives.
 

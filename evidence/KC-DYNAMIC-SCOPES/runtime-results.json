@@ -1,0 +1,18 @@
+[
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 1,
+    "exit_code": 0,
+    "migrations": 93
+  },
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
+    "exit_code": 0,
+    "migrations": 93
+  },
+  {
+    "command": "python3 scripts/dynamic_scopes_regression.py",
+    "exit_code": 0
+  }
+]

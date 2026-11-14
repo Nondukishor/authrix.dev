@@ -1,0 +1,5 @@
+mutation 's/    limited(pattern)?;/    \/\/ mutated/': test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 146 filtered out; finished in 0.00s
+mutation 's/if !parameter_ok(parameter) || /if /': test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 146 filtered out; finished in 0.01s
+mutation 's/        if !blocked.contains(\&name) {/        if true {/': test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 146 filtered out; finished in 0.00s
+mutation 's/ AND (s.parameter_pattern IS NULL OR $4='optional')//': test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 146 filtered out; finished in 0.00s
+note: mutation 4 removes the SQL defense-in-depth guard; unit tests cannot reach SQL. The application pre-check returns 400 and scripts/dynamic_scopes_regression.py asserts it ('dynamic scope cannot be default').

@@ -239,9 +239,11 @@
       "keycloak": "Dynamic OAuth 2.0 scopes",
       "kc_key": "DYNAMIC_SCOPES",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-DYNAMIC-SCOPES/summary.json"
+      ],
+      "difference": "A client scope with a parameter pattern is dynamic: it is requested as `name:parameter`, only as an optional assignment, and the parameter must fully match the pattern (anchored, size-limited regex) within `[A-Za-z0-9_.-]{1,64}`. The parameterized scope is consented per value and reaches the token response and introspection. Dynamic scopes carry no protocol mappers, are not listed in discovery, and are dropped by token exchange. Keycloak's `is.dynamic.scope` attributes and `*` regexp syntax are not used; this is the /v1 operator API."
     },
     {
       "id": "feature.CLIENT_SECRET_ROTATION",
