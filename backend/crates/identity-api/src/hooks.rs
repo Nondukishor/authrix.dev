@@ -554,6 +554,28 @@ pub(crate) async fn user_summary(
     tenant: Uuid,
     user: Uuid,
 ) -> Result<Value, ApiError> {
+    user_summary_for_session(pool, tenant, user, None).await
+}
+
+pub(crate) async fn user_summary_for_session(
+    pool: &PgPool,
+    tenant: Uuid,
+    user: Uuid,
+    session_hash: Option<&[u8]>,
+) -> Result<Value, ApiError> {
+    if let Some(sh) = session_hash
+        && let Some((sub, tc)) = crate::transient::session_claims(pool, sh).await?
+    {
+        return Ok(json!({
+            "id": sub,
+            "username": tc["username"].as_str().unwrap_or_default(),
+            "email": tc["email"],
+            "email_verified": false,
+            "transient": true,
+            "user_metadata": {},
+            "app_metadata": {},
+        }));
+    }
     let row =
         sqlx::query("SELECT username,email,email_verified,user_metadata,app_metadata FROM users WHERE tenant_id=$1 AND id=$2")
             .bind(tenant)

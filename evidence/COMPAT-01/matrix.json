@@ -392,9 +392,12 @@
       "keycloak": "Transient users for brokering",
       "kc_key": "TRANSIENT_USERS",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-TRANSIENT-USERS/summary.json",
+        "evidence/KC-TRANSIENT-USERS/runtime-results.json"
+      ],
+      "difference": "An OIDC or SAML identity provider with `configuration.transient_users = true` signs in unlinked upstream users into a session-only identity (`user_sessions.transient_subject` and `transient_claims`, `amr = [\"federated\", \"transient\"]`) without creating a `users`, `external_identity_links`, `oauth_consents`, or MAU row. Upstream email/username hints never auto-link and `email_verified` is always `false`. Account linking, the Account REST API, consoles, workspace buyer APIs, passkey enrollment, and realms demanding persistent required actions reject transient sessions; sign-in and logout audit `broker.transient_login` and `broker.transient_logout` and purge all transient session/code/token/consent state. See `docs/AUTHENTICATION-FLOWS.md`."
     },
     {
       "id": "feature.MULTI_SITE",

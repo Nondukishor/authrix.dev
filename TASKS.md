@@ -394,9 +394,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Build and runtime mode that uses only a validated cryptographic module, disables non-approved algorithms, and fails closed; documented module certificate.
   - **Decision:** Needs a FIPS-validated crypto module and build decision (e.g. aws-lc-rs FIPS).
 
-- [ ] **KC-TRANSIENT-USERS [P2]** Transient users for identity brokering
+- [x] **KC-TRANSIENT-USERS [P2]** Transient users for identity brokering
   - Keycloak: `TRANSIENT_USERS` (EXPERIMENTAL). Depends: FED-OIDC, FLOWS-01
   - Done when: Per-provider option to sign in brokered users without storing them; session-only identity; no persistence after logout; audit; negatives for linking and admin access.
+  - 2026-11-26: done. Migration 0099, `transient.rs`, `federation_admin.rs`, `federation_oidc.rs`, `federation_saml.rs`, `federation_saml_slo.rs`, `oauth.rs`, `oidc.rs`, `client_scopes.rs`, `flows.rs`, `account_rest.rs`, `docs/AUTHENTICATION-FLOWS.md`; `runtime_regression.py --transient-users` passes (`evidence/KC-TRANSIENT-USERS/`).
 
 - [ ] **KC-MULTI-SITE [P2]** Multi-site (active/passive, two data centers)
   - Keycloak: `MULTI_SITE` (DISABLED_BY_DEFAULT). Depends: OPER-01

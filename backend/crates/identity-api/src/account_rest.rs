@@ -47,6 +47,12 @@ async fn caller(
     let row = oidc::active_user_token(&s.pool, realm, token)
         .await?
         .ok_or_else(unauthorized)?;
+    if row.try_get::<bool, _>("is_transient").map_err(db_error)? {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Transient broker sessions have no stored account.".into(),
+        ));
+    }
     let bound: Option<String> = row.try_get("dpop_jkt").map_err(db_error)?;
     let scope: String = row.try_get("scope").map_err(db_error)?;
     if bound.is_some() || !scope.split_ascii_whitespace().any(|x| x == ACCOUNT_SCOPE) {

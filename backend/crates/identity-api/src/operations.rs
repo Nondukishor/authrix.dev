@@ -184,6 +184,13 @@ pub(super) async fn purge(pool: &PgPool) -> Result<u64, ApiError> {
             .map_err(db_error)?
             .rows_affected();
     }
+    removed += sqlx::query(
+        "DELETE FROM user_sessions WHERE transient_subject IS NOT NULL AND refresh_expires_at < now() - interval '60 seconds'",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_error)?
+    .rows_affected();
     telemetry::record_db_query("retention_purge", start.elapsed().as_secs_f64(), true);
     telemetry::record_background_job("retention", true);
     if let Ok(active) =

@@ -1318,11 +1318,19 @@
         "FLOWS-01"
       ],
       "title": "Transient users for identity brokering",
-      "status": "in_progress",
+      "status": "done",
       "acceptance": "Per-provider option to sign in brokered users without storing them; session-only identity; no persistence after logout; audit; negatives for linking and admin access.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-TRANSIENT-USERS/summary.json",
+        "evidence/KC-TRANSIENT-USERS/runtime-results.json",
+        "evidence/KC-TRANSIENT-USERS/integration-smoke.log",
+        "scripts/transient_users_regression.py",
+        "backend/crates/identity-api/src/transient.rs",
+        "backend/migrations/0099_transient_broker_users.sql",
+        "docs/AUTHENTICATION-FLOWS.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature TRANSIENT_USERS (EXPERIMENTAL). Current gap: An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."
+      "notes": "Keycloak feature TRANSIENT_USERS (EXPERIMENTAL). 2026-11-26: done. Migration 0099 and transient.rs allow OIDC/SAML providers with configuration.transient_users=true to issue session-only identities directly on user_sessions (no users, external_identity_links, oauth_consents, or MAU rows; email_verified forced false; no auto-linking by email/username). Rejects linking, Account REST API, account/admin consoles, buyer APIs, passkey enrollment, directory memberships/roles, and realms requiring persistent actions; audits broker.transient_login and broker.transient_logout and deletes all transient codes, tokens, consents, and broker sessions on logout."
     },
     {
       "id": "KC-MULTI-SITE",
@@ -1358,7 +1366,7 @@
         "GAP-CLIENT-POLICIES"
       ],
       "title": "Client types (templates that fix allowed client settings)",
-      "status": "todo",
+      "status": "in_progress",
       "acceptance": "Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.",
       "evidence": [],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",

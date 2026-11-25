@@ -151,7 +151,7 @@ ROWS = [
     row(FEATURES[29], "absent", ABSENT),
     row(FEATURES[30], "local", "DPoP is ES256 only, without server nonces. UserInfo checks the proof. Other resource servers are not included.", ("evidence/EXT-01/regressions.json",)),
     row(FEATURES[31], "local", "Device authorization is off unless the client opts in. Approval is a browser form on this server, not a Keycloak device page.", ("evidence/EXT-01/regressions.json",)),
-    row(FEATURES[32], "absent", "An unlinked upstream identity gets no session until an administrator links it. Transient broker users are not created."),
+    row(FEATURES[32], "local", "An OIDC or SAML identity provider with `configuration.transient_users = true` signs in unlinked upstream users into a session-only identity (`user_sessions.transient_subject` and `transient_claims`, `amr = [\"federated\", \"transient\"]`) without creating a `users`, `external_identity_links`, `oauth_consents`, or MAU row. Upstream email/username hints never auto-link and `email_verified` is always `false`. Account linking, the Account REST API, consoles, workspace buyer APIs, passkey enrollment, and realms demanding persistent required actions reject transient sessions; sign-in and logout audit `broker.transient_login` and `broker.transient_logout` and purge all transient session/code/token/consent state. See `docs/AUTHENTICATION-FLOWS.md`.", ("evidence/KC-TRANSIENT-USERS/summary.json", "evidence/KC-TRANSIENT-USERS/runtime-results.json")),
     row(FEATURES[33], "absent", "A disposable two-process failover shares one PostgreSQL database. Multi-site replication is not implemented."),
     row(FEATURES[34], "absent", ABSENT),
     row(FEATURES[35], "absent", ABSENT),

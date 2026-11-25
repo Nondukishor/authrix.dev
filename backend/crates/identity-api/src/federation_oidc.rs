@@ -207,6 +207,7 @@ struct Provider {
     preset: Option<social::Preset>,
     apple_team_id: Option<String>,
     apple_key_id: Option<String>,
+    transient_users: bool,
 }
 impl Provider {
     /// The issuer that discovery and ID tokens must match (differs only under the test origin).
@@ -244,6 +245,7 @@ async fn provider(s: &AppState, realm: Uuid, alias: &str) -> Result<Provider, Ap
         preset,
         apple_team_id: text("apple_team_id"),
         apple_key_id: text("apple_key_id"),
+        transient_users: configuration["transient_users"].as_bool().unwrap_or(false),
     })
 }
 /// Token request authenticated the way the provider expects.
@@ -728,6 +730,55 @@ async fn finish(
     ret: &str,
 ) -> Result<axum::response::Response, ApiError> {
     let (pid, tenant, issuer) = (p.id, p.tenant, p.issuer.as_str());
+    if p.transient_users {
+        let (transient_sub, session) = crate::transient::issue_broker_session(
+            s,
+            crate::transient::TransientLogin {
+                tenant,
+                realm,
+                provider_id: pid,
+                provider_alias: alias,
+                protocol: a.protocol,
+                username: a.username,
+                email: a.email,
+                first_name: a.first_name,
+                last_name: a.last_name,
+            },
+        )
+        .await?;
+        if let Some(id_token) = a.id_token {
+            sqlx::query(
+                "INSERT INTO federation_oidc_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,transient_subject,id_token,upstream_sid)
+                 VALUES($1,$2,$3,$4,NULL,$5,$6,$7)",
+            )
+            .bind(Sha256::digest(session.as_bytes()).to_vec())
+            .bind(realm)
+            .bind(pid)
+            .bind(tenant)
+            .bind(transient_sub)
+            .bind(id_token)
+            .bind(a.upstream_sid)
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?;
+        }
+        let suffix = if browser::secure_cookie() {
+            "; Secure"
+        } else {
+            ""
+        };
+        let mut response = Redirect::to(ret).into_response();
+        let h = response.headers_mut();
+        h.insert(
+            SET_COOKIE,
+            HeaderValue::from_str(&format!(
+                "identity_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
+            ))
+            .map_err(|_| invalid("invalid cookie"))?,
+        );
+        h.append(SET_COOKIE, binding_cookie(realm, alias, "", 0)?);
+        return Ok(response);
+    }
     // Explicit link only: do not silently create or merge accounts by email.
     let linked=sqlx::query("SELECT l.user_id FROM external_identity_links l JOIN users u ON u.id=l.user_id AND u.tenant_id=l.tenant_id WHERE l.provider_id=$1 AND l.realm_id=$2 AND l.issuer=$3 AND l.external_sub=$4 AND l.tenant_id=$5 AND u.enabled")
  .bind(pid).bind(realm).bind(issuer).bind(a.subject).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?;
@@ -907,9 +958,17 @@ pub(crate) async fn link(
         return Err(invalid("invalid external subject"));
     }
     // OIDC providers are keyed by `issuer`, SAML providers by the IdP entity ID.
-    let row = sqlx::query("SELECT p.id,r.tenant_id,CASE p.protocol WHEN 'saml' THEN p.configuration->>'idp_entity_id' ELSE p.configuration->>'issuer' END AS issuer FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol IN ('oidc','oauth2','saml') AND p.enabled AND r.enabled")
+    let row = sqlx::query("SELECT p.id,r.tenant_id,COALESCE((p.configuration->>'transient_users')::boolean,false) AS transient_users,CASE p.protocol WHEN 'saml' THEN p.configuration->>'idp_entity_id' ELSE p.configuration->>'issuer' END AS issuer FROM external_identity_providers p JOIN realms r ON r.id=p.realm_id WHERE p.realm_id=$1 AND p.alias=$2 AND p.protocol IN ('oidc','oauth2','saml') AND p.enabled AND r.enabled")
         .bind(q.realm_id).bind(&q.alias).fetch_optional(&s.pool).await.map_err(db_error)?
         .ok_or((StatusCode::NOT_FOUND, "identity provider unavailable".into()))?;
+    if row
+        .try_get::<bool, _>("transient_users")
+        .map_err(db_error)?
+    {
+        return Err(invalid(
+            "cannot link accounts to a transient_users identity provider",
+        ));
+    }
     let pid: Uuid = row.try_get("id").map_err(db_error)?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let issuer: Option<String> = row.try_get("issuer").map_err(db_error)?;

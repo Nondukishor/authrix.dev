@@ -89,10 +89,11 @@ pub(crate) async fn logout_start(
         ))?;
     let (pid, _, _) = saml::provider(&s, realm, &alias).await?;
     // Only a session established through this provider can be logged out there.
-    let row=sqlx::query("SELECT fs.user_id,fs.tenant_id,fs.name_id,fs.name_id_format,fs.session_index FROM federation_saml_sessions fs JOIN user_sessions ss ON ss.token_hash=fs.session_hash WHERE fs.session_hash=$1 AND fs.realm_id=$2 AND fs.provider_id=$3 AND ss.expires_at>now()")
+    let row=sqlx::query("SELECT fs.user_id,fs.transient_subject,fs.tenant_id,fs.name_id,fs.name_id_format,fs.session_index FROM federation_saml_sessions fs JOIN user_sessions ss ON ss.token_hash=fs.session_hash WHERE fs.session_hash=$1 AND fs.realm_id=$2 AND fs.provider_id=$3 AND ss.expires_at>now()")
  .bind(&hash).bind(realm).bind(pid).fetch_optional(&s.pool).await.map_err(db_error)?
  .ok_or((StatusCode::UNAUTHORIZED,"no SAML session with this provider".into()))?;
-    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let user: Option<Uuid> = row.try_get("user_id").map_err(db_error)?;
+    let transient_subject: Option<Uuid> = row.try_get("transient_subject").map_err(db_error)?;
     let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
     let nameid: String = row.try_get("name_id").map_err(db_error)?;
     let format: Option<String> = row.try_get("name_id_format").map_err(db_error)?;
@@ -121,8 +122,8 @@ pub(crate) async fn logout_start(
     // Sign before committing, so a signing failure leaves the session intact.
     let redirect = saml::signed_redirect(&slo, &xml, Some(&relay), "SAMLRequest").await?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    sqlx::query("INSERT INTO federation_saml_logout_transactions(relay_hash,realm_id,provider_id,request_id,user_id,tenant_id) VALUES ($1,$2,$3,$4,$5,$6)")
- .bind(Sha256::digest(relay.as_bytes()).to_vec()).bind(realm).bind(pid).bind(&request_id).bind(user).bind(tenant).execute(&mut *tx).await.map_err(db_error)?;
+    sqlx::query("INSERT INTO federation_saml_logout_transactions(relay_hash,realm_id,provider_id,request_id,user_id,transient_subject,tenant_id) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+ .bind(Sha256::digest(relay.as_bytes()).to_vec()).bind(realm).bind(pid).bind(&request_id).bind(user).bind(transient_subject).bind(tenant).execute(&mut *tx).await.map_err(db_error)?;
     // Local sign-out is immediate and triggers session-bound OAuth revocation.
     sqlx::query("SELECT set_config('identity.bcl_initiator','idp_logout',true)")
         .execute(&mut *tx)
@@ -585,7 +586,7 @@ async fn sp_logout_completed(
         .as_deref()
         .ok_or(invalid("missing RelayState"))?;
     let mut tx = s.pool.begin().await.map_err(db_error)?;
-    let consumed=sqlx::query("DELETE FROM federation_saml_logout_transactions WHERE relay_hash=$1 AND realm_id=$2 AND provider_id=$3 AND request_id=$4 AND expires_at>now() RETURNING user_id")
+    let consumed=sqlx::query("DELETE FROM federation_saml_logout_transactions WHERE relay_hash=$1 AND realm_id=$2 AND provider_id=$3 AND request_id=$4 AND expires_at>now() RETURNING relay_hash")
  .bind(Sha256::digest(relay.as_bytes()).to_vec()).bind(realm).bind(pid).bind(&request_id).fetch_optional(&mut *tx).await.map_err(db_error)?;
     if consumed.is_none() {
         return Err((

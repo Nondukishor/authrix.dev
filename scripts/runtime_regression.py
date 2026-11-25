@@ -52,6 +52,7 @@ def main():
     parser.add_argument('--federated-client-auth', action='store_true', help='Federated IdP JWT client authentication checks')
     parser.add_argument('--spiffe', action='store_true', help='SPIFFE JWT-SVID client authentication with disposable SPIRE server')
     parser.add_argument('--kubernetes', action='store_true', help='Kubernetes service-account JWT client authentication with disposable kind cluster')
+    parser.add_argument('--transient-users', action='store_true', help='Transient brokered users (OIDC + SAML) session-only checks')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     if args.account_console or args.login_v2 or args.quick_theme:
@@ -90,6 +91,7 @@ def main():
     if args.federated_client_auth: OUT=ROOT/'evidence/KC-CLIENT-AUTH-FEDERATED'
     if args.spiffe: OUT=ROOT/'evidence/KC-SPIFFE'
     if args.kubernetes: OUT=ROOT/'evidence/KC-KUBERNETES-SERVICE-ACCOUNTS'
+    if args.transient_users: OUT=ROOT/'evidence/KC-TRANSIENT-USERS'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -114,10 +116,12 @@ def main():
         with socket.socket() as probe:
             probe.bind(('127.0.0.1',0));otel_port=probe.getsockname()[1]
         env.update(OTEL_EXPORTER_OTLP_ENDPOINT=f'http://127.0.0.1:{otel_port}',OTEL_TEST_PORT=str(otel_port),OTEL_SAMPLING_RATIO='1.0')
-    if args.pkjwt or args.federated_client_auth or args.spiffe or args.kubernetes:
+    if args.pkjwt or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users:
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
+    if args.transient_users:
+        env.update(FEDERATION_OIDC_SECRET_TRANSIENT_OIDC='transient-oidc-test-secret-0123456789')
     if args.saml:
         sys.path.insert(0,str(ROOT/'scripts'))
         import saml_regression
@@ -191,7 +195,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
                     elif args.login_v2:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/login-v2-live.spec.mjs"]]
@@ -199,6 +203,7 @@ def main():
                     elif args.federated_client_auth:scripts=["scripts/federated_client_auth_regression.py"]
                     elif args.spiffe:scripts=["scripts/spiffe_regression.py"]
                     elif args.kubernetes:scripts=["scripts/kubernetes_sa_regression.py"]
+                    elif args.transient_users:scripts=["scripts/transient_users_regression.py"]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
                     elif args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
                     elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]

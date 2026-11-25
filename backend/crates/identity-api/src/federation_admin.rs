@@ -71,6 +71,26 @@ fn validate_provider(p: &NewProvider) -> Result<(), ApiError> {
             "first_login_flow must be link_only or create_or_link (OIDC/SAML only)",
         ));
     }
+    if let Some(transient) = cfg.and_then(|m| m.get("transient_users")) {
+        let Some(flag) = transient.as_bool() else {
+            return Err(invalid("transient_users must be a boolean"));
+        };
+        if !matches!(p.protocol.as_str(), "oidc" | "saml") {
+            return Err(invalid(
+                "transient_users is supported for OIDC and SAML providers only",
+            ));
+        }
+        if flag
+            && cfg
+                .and_then(|m| m.get("first_login_flow"))
+                .and_then(Value::as_str)
+                == Some("create_or_link")
+        {
+            return Err(invalid(
+                "transient_users cannot be combined with first_login_flow=create_or_link",
+            ));
+        }
+    }
     if p.protocol == "ldap" {
         crate::federation_ldap::validate_config(&Value::Object(cfg.cloned().unwrap_or_default()))?;
     }
@@ -243,6 +263,25 @@ mod tests {
     #[test]
     fn accepts_public_oidc_config() {
         assert!(validate_provider(&public_oidc_provider()).is_ok());
+        let mut t = public_oidc_provider();
+        t.configuration
+            .as_mut()
+            .unwrap()
+            .insert("transient_users".into(), Value::Bool(true));
+        assert!(validate_provider(&t).is_ok());
+        // Cannot combine transient_users with create_or_link or non-boolean values or LDAP.
+        t.configuration.as_mut().unwrap().insert(
+            "first_login_flow".into(),
+            Value::String("create_or_link".into()),
+        );
+        assert!(validate_provider(&t).is_err());
+        let mut bad_type = public_oidc_provider();
+        bad_type
+            .configuration
+            .as_mut()
+            .unwrap()
+            .insert("transient_users".into(), Value::String("true".into()));
+        assert!(validate_provider(&bad_type).is_err());
     }
     #[test]
     fn rejects_missing_client_and_unsafe_issuer() {

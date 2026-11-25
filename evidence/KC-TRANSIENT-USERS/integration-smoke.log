@@ -1,0 +1,75 @@
+PASS create tenant 201
+PASS create realm 201
+PASS create organization 201
+PASS create role 201
+PASS create local user alice 201
+PASS set alice email 204
+PASS reject non-boolean transient_users 400
+PASS reject transient_users combined with create_or_link 400
+PASS reject transient_users on kerberos provider 400
+PASS create transient-oidc provider 201
+PASS enable transient-oidc provider 204
+PASS create standard-oidc provider 201
+PASS enable standard-oidc provider 204
+PASS reject POST /v1/identity-links against transient_users provider 400
+PASS register confidential RP client 201
+PASS create profile scope 201
+PASS add preferred_username mapper 201
+PASS add given_name mapper 201
+PASS add family_name mapper 201
+PASS create email scope 201
+PASS add email mapper 201
+PASS add email_verified mapper 201
+PASS assign openid default scope 201
+PASS assign scope to RP client 201
+PASS assign scope to RP client 201
+PASS assign scope to RP client 201
+PASS unauthenticated /auth redirects to /browser/login True
+PASS broker start redirects to upstream OIDC authorize True
+PASS upstream authorize redirects back to broker callback True
+PASS transient broker callback issues session and skips first-broker-login True
+PASS identity_session cookie issued True
+PASS /auth redirects transient session to /browser/consent True
+PASS consent screen renders CSRF token True
+PASS consent approval redirects back to /auth True
+PASS /auth issues authorization code to RP True
+PASS no transient user row created in users table 1
+PASS no external_identity_links row created 0
+PASS no durable oauth_consents row created 0
+PASS session-scoped transient_session_consents recorded 4
+PASS transient login does not inflate MAU table 0
+PASS SCIM directory lists only persistent alice True
+PASS redeem authorization code for transient user tokens True
+PASS transient sub is NOT local alice's id (no email/username auto-link) True
+PASS ID token amr marks federated + transient ['federated', 'transient']
+PASS ID token maps transient username/given_name/family_name ('alice', 'Alice', 'Transient')
+PASS ID token carries upstream email with email_verified forced false ('alice@corp.example', False)
+PASS UserInfo succeeds for transient token with email_verified=False True
+PASS token introspection active with transient sub True
+PASS refresh_token rotation succeeds during active transient session 200
+PASS /v1/me resolves transient session subject True
+PASS Account REST API rejects transient bearer token even with account scope (403) 403
+PASS Account console API rejects transient browser session (403) 403
+PASS Admin console API rejects transient browser session (403) 403
+PASS Buyer summary API rejects transient browser session (403) 403
+PASS Passkey management page rejects transient browser session (403) 403
+PASS POST /v1/memberships rejects transient subject (404) 404
+PASS POST /v1/role-assignments rejects transient subject (403) 403
+PASS POST /v1/check-access denies transient subject True
+PASS POST /v1/identity-links on standard provider rejects transient subject (403) 403
+PASS RP-initiated broker logout redirects to upstream end_session_endpoint True
+PASS UserInfo rejects transient access_token immediately after logout 401
+PASS Refresh grant rejects transient refresh_token after logout 400
+PASS Introspection reports active=False after logout True
+PASS user_sessions row removed on logout 0
+PASS oauth_tokens rows completely purged on transient logout 0
+PASS oauth_codes rows completely purged on transient logout 0
+PASS transient_session_consents cascaded on logout 0
+PASS federation_oidc_sessions cascaded on logout 0
+PASS users table still has only persistent alice 1
+PASS broker.transient_login audited 1
+PASS broker.transient_logout audited with idp_logout initiator 1
+PASS audit details contain no email or token secrets True
+PASS enable verify_email realm authentication policy 204
+PASS realm requiring verify_email denies transient session at /auth True
+PASS: KC-TRANSIENT-USERS 74/74 checks

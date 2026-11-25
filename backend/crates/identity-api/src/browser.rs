@@ -131,7 +131,7 @@ pub(super) async fn browser_identity(
     let hash = session_refresh::binding_hash(s, &token, true)
         .await?
         .ok_or((StatusCode::UNAUTHORIZED, "session expired".into()))?;
-    let row=sqlx::query("SELECT ss.id,ss.tenant_id,ss.user_id,floor(extract(epoch FROM ss.created_at))::bigint AS auth_time FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id AND u.enabled WHERE ss.token_hash=$1 AND ss.expires_at>now()")
+    let row=sqlx::query("SELECT ss.id,ss.tenant_id,COALESCE(ss.user_id,ss.transient_subject) AS user_id,floor(extract(epoch FROM ss.created_at))::bigint AS auth_time FROM user_sessions ss LEFT JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND (ss.transient_subject IS NOT NULL OR COALESCE(u.enabled,false))")
  .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or((StatusCode::UNAUTHORIZED,"session expired".into()))?;
     record_session_mdc(&row)?;
     Ok((
@@ -881,11 +881,20 @@ pub(super) async fn consent_page(
     let client=sqlx::query("SELECT c.id FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND r.tenant_id=$2 AND c.client_id=$3 AND c.enabled")
  .bind(realm).bind(tenant).bind(&client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(invalid("invalid client"))?;
     let pk: Uuid = client.try_get("id").map_err(db_error)?;
-    let prepared = client_scopes::prepare(&s.pool, realm, pk, tenant, user, &requested).await?;
+    let prepared = client_scopes::prepare_for_session(
+        &s.pool,
+        realm,
+        pk,
+        tenant,
+        user,
+        Some(&session_hash),
+        &requested,
+    )
+    .await?;
     let scope = prepared.scope;
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     sqlx::query("INSERT INTO browser_csrf(token_hash,session_hash,realm_id,client_pk,request_uri) VALUES($1,$2,$3,$4,$5)")
- .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(session_hash).bind(realm).bind(pk).bind(&q.return_to).execute(&s.pool).await.map_err(db_error)?;
+ .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(&session_hash).bind(realm).bind(pk).bind(&q.return_to).execute(&s.pool).await.map_err(db_error)?;
     let page = screen::themed(
         &s,
         tenant,
@@ -925,12 +934,28 @@ pub(super) async fn consent_post(
     let realm: Uuid = row.try_get("realm_id").map_err(db_error)?;
     let (_, requested) = oauth::consent_parameters(&s, realm, &uri, &session_hash).await?;
     let client_pk: Uuid = row.try_get("client_pk").map_err(db_error)?;
-    let prepared =
-        client_scopes::prepare(&s.pool, realm, client_pk, tenant, user, &requested).await?;
+    let prepared = client_scopes::prepare_for_session(
+        &s.pool,
+        realm,
+        client_pk,
+        tenant,
+        user,
+        Some(&session_hash),
+        &requested,
+    )
+    .await?;
+    let is_transient = crate::transient::session_claims(&s.pool, &session_hash)
+        .await?
+        .is_some();
     if q.decision == "approve" {
         for scope in prepared.scope.split_ascii_whitespace() {
-            sqlx::query("INSERT INTO oauth_consents(realm_id,client_pk,tenant_id,user_id,scope) VALUES($1,$2,$3,$4,$5) ON CONFLICT (realm_id,client_pk,tenant_id,user_id,scope) DO UPDATE SET granted_at=now()")
-                .bind(realm).bind(client_pk).bind(tenant).bind(user).bind(scope).execute(&mut *tx).await.map_err(db_error)?;
+            if is_transient {
+                sqlx::query("INSERT INTO transient_session_consents(session_hash,realm_id,client_pk,scope) VALUES($1,$2,$3,$4) ON CONFLICT (session_hash,client_pk,scope) DO UPDATE SET granted_at=now()")
+                    .bind(&session_hash).bind(realm).bind(client_pk).bind(scope).execute(&mut *tx).await.map_err(db_error)?;
+            } else {
+                sqlx::query("INSERT INTO oauth_consents(realm_id,client_pk,tenant_id,user_id,scope) VALUES($1,$2,$3,$4,$5) ON CONFLICT (realm_id,client_pk,tenant_id,user_id,scope) DO UPDATE SET granted_at=now()")
+                    .bind(realm).bind(client_pk).bind(tenant).bind(user).bind(scope).execute(&mut *tx).await.map_err(db_error)?;
+            }
         }
     } else if q.decision != "deny" {
         return Err(invalid("invalid consent decision"));
@@ -953,7 +978,8 @@ pub(super) async fn passkey_manage(
     State(s): State<Shared>,
     headers: HeaderMap,
 ) -> Result<Html<&'static str>, ApiError> {
-    let _ = browser_identity(&s, &headers).await?;
+    let (_, _, session_hash, _) = browser_identity(&s, &headers).await?;
+    crate::transient::reject_transient(&s.pool, &session_hash).await?;
     Ok(Html(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Manage passkeys</title></head><body><h1>Add a passkey</h1><button id='pk-enroll' type='button'>Create passkey</button><p role='alert' id='pk-message'></p><script type='module' src='/browser/passkey.js'></script></body></html>",
     ))

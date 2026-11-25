@@ -62,6 +62,14 @@ An external OIDC or SAML identity that passes every protocol check but has no li
 
 The upstream session data (OIDC `id_token`/`sid`, SAML NameID format/SessionIndex) is replayed into the broker session tables, so broker logout and SAML SLO keep working.
 
+### Transient brokered users (`KC-TRANSIENT-USERS`)
+An OIDC or SAML identity provider may set `"transient_users": true` in its `configuration` (`POST /v1/identity-providers`; mutually exclusive with `"first_login_flow": "create_or_link"`). When enabled:
+- Verified upstream logins issue a session-bound identity directly on `user_sessions` (`transient_subject` UUID, `transient_claims`, `amr = ["federated", "transient"]`, `acr = "urn:identity:loa:1"`). No `users` row, `external_identity_links` row, or `tenant_monthly_active_users` row is created.
+- Upstream email and username hints are never matched against local accounts and `email_verified` is always `false`.
+- Relying parties obtain standard authorization-code + PKCE tokens, ID tokens, UserInfo claims, introspection, RP-initiated logout, OIDC broker logout, and SAML Single Logout while the session is open; scope consents live in `transient_session_consents` and vanish with the session.
+- Account linking (`POST /v1/identity-links`), the Account REST API (`/realms/{realm}/account`), the account and admin web consoles, workspace buyer APIs, passkey enrollment, and realms demanding persistent required actions (`otp = "required"`, `verify_email`, `terms_required`, or hosted forms) reject transient sessions.
+- Sign-in records `broker.transient_login`, and ending or purging the session records `broker.transient_logout` and deletes transient `oauth_codes`, `oauth_tokens`, `transient_session_consents`, and broker session rows.
+
 ## Verified
 `python3 scripts/runtime_regression.py --flows`. It runs against a disposable Mailpit SMTP server (`axllent/mailpit:v1.27.10`) and the scriptable TLS OIDC mock provider. The Keycloak OIDC and SAML suites (`--fed`, `--saml`) cover unlinked upstream users, and the SAML fixture suite completes a first-broker-login link. Evidence: `evidence/FLOWS-01/`.
 

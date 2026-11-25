@@ -209,6 +209,18 @@ pub(crate) async fn prepare(
     user: Uuid,
     requested: &str,
 ) -> Result<Prepared, ApiError> {
+    prepare_for_session(pool, realm, client, tenant, user, None, requested).await
+}
+
+pub(crate) async fn prepare_for_session(
+    pool: &PgPool,
+    realm: Uuid,
+    client: Uuid,
+    tenant: Uuid,
+    user: Uuid,
+    session_hash: Option<&[u8]>,
+    requested: &str,
+) -> Result<Prepared, ApiError> {
     let rows = sqlx::query(
         "SELECT s.name, a.kind, s.parameter_pattern, NOT EXISTS (SELECT 1 FROM client_scope_policies p WHERE p.scope_id=s.id AND p.tenant_id=s.tenant_id AND NOT user_has_role($4,$5,p.role_id)) AS allowed FROM client_scope_assignments a JOIN client_scopes s ON s.id=a.scope_id AND s.tenant_id=a.tenant_id WHERE a.client_pk=$1 AND a.realm_id=$2 AND a.tenant_id=$3",
     )
@@ -229,18 +241,35 @@ pub(crate) async fn prepare(
         .map_err(db_error)?;
     let blocked_ref: Vec<&str> = blocked.iter().map(String::as_str).collect();
     let scopes = assigned.resolve(requested, &blocked_ref)?;
-    // A built-in client (the account console) never asks for consent, as in Keycloak.
-    let count: i64 = sqlx::query_scalar(
-        "SELECT CASE WHEN EXISTS(SELECT 1 FROM oauth_clients WHERE id=$2 AND realm_id=$1 AND builtin IS NOT NULL) THEN cardinality($5::text[]) ELSE (SELECT count(*) FROM oauth_consents WHERE realm_id=$1 AND client_pk=$2 AND tenant_id=$3 AND user_id=$4 AND scope = ANY($5)) END",
-    )
-    .bind(realm)
-    .bind(client)
-    .bind(tenant)
-    .bind(user)
-    .bind(&scopes)
-    .fetch_one(pool)
-    .await
-    .map_err(db_error)?;
+    let is_transient = match session_hash {
+        Some(sh) => crate::transient::session_claims(pool, sh).await?.is_some(),
+        None => false,
+    };
+    let count: i64 = if is_transient {
+        sqlx::query_scalar(
+            "SELECT CASE WHEN EXISTS(SELECT 1 FROM oauth_clients WHERE id=$2 AND realm_id=$1 AND builtin IS NOT NULL) THEN cardinality($4::text[]) ELSE (SELECT count(*) FROM transient_session_consents WHERE session_hash=$3 AND realm_id=$1 AND client_pk=$2 AND scope = ANY($4)) END",
+        )
+        .bind(realm)
+        .bind(client)
+        .bind(session_hash)
+        .bind(&scopes)
+        .fetch_one(pool)
+        .await
+        .map_err(db_error)?
+    } else {
+        // A built-in client (the account console) never asks for consent, as in Keycloak.
+        sqlx::query_scalar(
+            "SELECT CASE WHEN EXISTS(SELECT 1 FROM oauth_clients WHERE id=$2 AND realm_id=$1 AND builtin IS NOT NULL) THEN cardinality($5::text[]) ELSE (SELECT count(*) FROM oauth_consents WHERE realm_id=$1 AND client_pk=$2 AND tenant_id=$3 AND user_id=$4 AND scope = ANY($5)) END",
+        )
+        .bind(realm)
+        .bind(client)
+        .bind(tenant)
+        .bind(user)
+        .bind(&scopes)
+        .fetch_one(pool)
+        .await
+        .map_err(db_error)?
+    };
     Ok(Prepared {
         consented: count == scopes.len() as i64,
         scope: scopes.join(" "),
@@ -258,16 +287,80 @@ pub(crate) async fn claims(
     scope: &str,
     id_token: bool,
 ) -> Result<Map<String, Value>, ApiError> {
+    claims_for_session(pool, realm, client, (tenant, user), None, scope, id_token).await
+}
+
+pub(crate) async fn claims_for_session(
+    pool: &PgPool,
+    realm: Uuid,
+    client: Uuid,
+    (tenant, user): (Uuid, Uuid),
+    session_hash: Option<&[u8]>,
+    scope: &str,
+    id_token: bool,
+) -> Result<Map<String, Value>, ApiError> {
     let granted: Vec<&str> = scope.split_ascii_whitespace().collect();
-    let user_row = sqlx::query(
-        "SELECT username,email,email_verified,first_name,last_name,user_metadata,app_metadata FROM users WHERE tenant_id=$1 AND id=$2 AND enabled",
-    )
-    .bind(tenant)
-    .bind(user)
-    .fetch_optional(pool)
-    .await
-    .map_err(db_error)?
-    .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
+    let (username, email, verified, given, family, user_metadata, app_metadata, roles) = if let Some(
+        sh,
+    ) =
+        session_hash
+        && let Some((_, tc)) = crate::transient::session_claims(pool, sh).await?
+    {
+        (
+            tc["username"].as_str().unwrap_or_default().to_owned(),
+            tc["email"].as_str().map(str::to_owned),
+            false,
+            tc["first_name"].as_str().map(str::to_owned),
+            tc["last_name"].as_str().map(str::to_owned),
+            json!({}),
+            json!({}),
+            Vec::<String>::new(),
+        )
+    } else {
+        let user_row = sqlx::query(
+                "SELECT username,email,email_verified,first_name,last_name,user_metadata,app_metadata FROM users WHERE tenant_id=$1 AND id=$2 AND enabled",
+            )
+            .bind(tenant)
+            .bind(user)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)?
+            .ok_or((StatusCode::UNAUTHORIZED, "invalid_token".into()))?;
+        let roles: Vec<String> = sqlx::query_scalar(
+                "SELECT r.name FROM client_role_mappings m JOIN roles r ON r.tenant_id=m.tenant_id AND r.id=m.role_id WHERE m.client_pk=$1 AND m.realm_id=$2 AND m.tenant_id=$3 AND user_has_role($3,$4,r.id) ORDER BY r.name",
+            )
+            .bind(client)
+            .bind(realm)
+            .bind(tenant)
+            .bind(user)
+            .fetch_all(pool)
+            .await
+            .map_err(db_error)?;
+        (
+            user_row
+                .try_get::<String, _>("username")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<Option<String>, _>("email")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<bool, _>("email_verified")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<Option<String>, _>("first_name")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<Option<String>, _>("last_name")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<Value, _>("user_metadata")
+                .map_err(db_error)?,
+            user_row
+                .try_get::<Value, _>("app_metadata")
+                .map_err(db_error)?,
+            roles,
+        )
+    };
     let mappers = sqlx::query(
         "SELECT s.name, m.mapper_type, m.config FROM client_scope_mappers m JOIN client_scopes s ON s.id=m.scope_id AND s.tenant_id=m.tenant_id JOIN client_scope_assignments a ON a.scope_id=s.id AND a.tenant_id=s.tenant_id AND a.client_pk=$1 AND a.realm_id=$2 WHERE s.realm_id=$2 AND NOT EXISTS (SELECT 1 FROM client_scope_policies p WHERE p.scope_id=s.id AND p.tenant_id=s.tenant_id AND NOT user_has_role($3,$4,p.role_id))",
     )
@@ -278,23 +371,6 @@ pub(crate) async fn claims(
     .fetch_all(pool)
     .await
     .map_err(db_error)?;
-    let roles: Vec<String> = sqlx::query_scalar(
-        "SELECT r.name FROM client_role_mappings m JOIN roles r ON r.tenant_id=m.tenant_id AND r.id=m.role_id WHERE m.client_pk=$1 AND m.realm_id=$2 AND m.tenant_id=$3 AND user_has_role($3,$4,r.id) ORDER BY r.name",
-    )
-    .bind(client)
-    .bind(realm)
-    .bind(tenant)
-    .bind(user)
-    .fetch_all(pool)
-    .await
-    .map_err(db_error)?;
-    let username: String = user_row.try_get("username").map_err(db_error)?;
-    let email: Option<String> = user_row.try_get("email").map_err(db_error)?;
-    let verified: bool = user_row.try_get("email_verified").map_err(db_error)?;
-    let given: Option<String> = user_row.try_get("first_name").map_err(db_error)?;
-    let family: Option<String> = user_row.try_get("last_name").map_err(db_error)?;
-    let user_metadata: Value = user_row.try_get("user_metadata").map_err(db_error)?;
-    let app_metadata: Value = user_row.try_get("app_metadata").map_err(db_error)?;
     let mut out = Map::new();
     for row in mappers {
         let name: String = row.try_get("name").map_err(db_error)?;

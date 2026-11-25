@@ -60,6 +60,7 @@ mod spiffe;
 mod streams;
 mod telemetry;
 mod themes;
+mod transient;
 mod user_metadata;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -1309,7 +1310,7 @@ async fn session_identity(
             return Err((StatusCode::UNAUTHORIZED, "invalid session".into()));
         }
     };
-    let row = match sqlx::query("SELECT ss.id,ss.tenant_id,ss.user_id FROM user_sessions ss JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND u.enabled")
+    let row = match sqlx::query("SELECT ss.id,ss.tenant_id,COALESCE(ss.user_id,ss.transient_subject) AS user_id FROM user_sessions ss LEFT JOIN users u ON u.id=ss.user_id AND u.tenant_id=ss.tenant_id WHERE ss.token_hash=$1 AND ss.expires_at>now() AND (ss.transient_subject IS NOT NULL OR COALESCE(u.enabled,false))")
         .bind(&hash).fetch_optional(&s.pool).await.map_err(db_error)? {
             Some(r) => r,
             None => {

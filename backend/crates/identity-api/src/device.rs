@@ -458,6 +458,7 @@ pub(super) async fn token(
             client: pk,
             tenant,
             user,
+            is_transient: false,
             scope: scope.clone(),
             family: Uuid::new_v4(),
             session_hash: &session,

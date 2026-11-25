@@ -251,6 +251,47 @@ pub(crate) async fn gate(
     Ok(evaluate(&p, &state, acr))
 }
 
+/// Gate check supporting session-only transient brokered identities (`KC-TRANSIENT-USERS`).
+/// Transient sessions have no stored account, so if the realm demands persistent TOTP,
+/// verified email, terms acceptance, or a hosted form, access fails closed.
+pub(crate) async fn gate_for_session(
+    pool: &PgPool,
+    realm: Uuid,
+    tenant: Uuid,
+    user: Uuid,
+    session_hash: &[u8],
+    acr: &str,
+) -> Result<Gate, ApiError> {
+    if crate::transient::session_claims(pool, session_hash)
+        .await?
+        .is_some()
+    {
+        let p = policy(pool, realm).await?;
+        let has_form: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM realm_forms WHERE tenant_id=$1 AND realm_id=$2 AND enabled)",
+        )
+        .bind(tenant)
+        .bind(realm)
+        .fetch_one(pool)
+        .await
+        .map_err(db_error)?;
+        let state = UserState {
+            has_email: false,
+            email_verified: false,
+            totp: false,
+            terms_accepted: false,
+            has_role: false,
+            form_pending: has_form,
+            stored: Vec::new(),
+        };
+        return match evaluate(&p, &state, acr) {
+            Gate::Open => Ok(Gate::Open),
+            _ => Err((StatusCode::FORBIDDEN, "interaction_required".into())),
+        };
+    }
+    gate(pool, realm, tenant, user, acr).await
+}
+
 pub(crate) fn page(title: &str, body: &str) -> Html<String> {
     Html(format!(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='referrer' content='same-origin'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{t}</title></head><body><main><h1>{t}</h1>{body}</main></body></html>",

@@ -86,7 +86,7 @@ async fn revoke_if_retired(s: &AppState, presented: &[u8]) -> Result<(), ApiErro
     let revoked = sqlx::query(
         "DELETE FROM user_sessions ss USING user_session_retired_cookies r
          WHERE r.cookie_hash=$1 AND ss.token_hash=r.session_token_hash
-         RETURNING ss.tenant_id, ss.user_id",
+         RETURNING ss.tenant_id, COALESCE(ss.user_id, ss.transient_subject) AS user_id",
     )
     .bind(presented)
     .fetch_optional(&mut *tx)
@@ -128,9 +128,10 @@ pub(super) async fn refresh(
     let row = sqlx::query(
         "SELECT ss.token_hash, ss.tenant_id, ss.cookie_hash=$1 AS current
          FROM user_sessions ss
-         JOIN users u ON u.tenant_id=ss.tenant_id AND u.id=ss.user_id AND u.enabled
+         LEFT JOIN users u ON u.tenant_id=ss.tenant_id AND u.id=ss.user_id
          WHERE (ss.cookie_hash=$1 OR (ss.previous_cookie_hash=$1 AND ss.previous_valid_until>now()))
            AND ss.refresh_expires_at>now()
+           AND (ss.transient_subject IS NOT NULL OR COALESCE(u.enabled, false))
          FOR UPDATE OF ss",
     )
     .bind(&presented)

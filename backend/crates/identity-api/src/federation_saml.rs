@@ -1028,6 +1028,62 @@ pub(crate) async fn acs(
     if !browser::valid_return(&ret) || !ret.starts_with(&format!("/realms/{realm}/")) {
         return Err(invalid("invalid saved return path"));
     }
+    let is_transient_provider: bool = sqlx::query_scalar(
+        "SELECT COALESCE((configuration->>'transient_users')::boolean, false) FROM external_identity_providers WHERE id=$1",
+    )
+    .bind(pid)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(db_error)?;
+    if is_transient_provider {
+        let (transient_sub, token) = crate::transient::issue_broker_session(
+            &s,
+            crate::transient::TransientLogin {
+                tenant,
+                realm,
+                provider_id: pid,
+                provider_alias: &alias,
+                protocol: "saml",
+                username: Some(&external_sub),
+                email: None,
+                first_name: None,
+                last_name: None,
+            },
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO federation_saml_sessions(session_hash,realm_id,provider_id,tenant_id,user_id,transient_subject,name_id,name_id_format,session_index)
+             VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8)",
+        )
+        .bind(Sha256::digest(token.as_bytes()).to_vec())
+        .bind(realm)
+        .bind(pid)
+        .bind(tenant)
+        .bind(transient_sub)
+        .bind(&external_sub)
+        .bind(&name_id_format)
+        .bind(&session_index)
+        .execute(&s.pool)
+        .await
+        .map_err(db_error)?;
+        let suffix = if browser::secure_cookie() {
+            "; Secure"
+        } else {
+            ""
+        };
+        let mut response = Redirect::to(&ret).into_response();
+        response.headers_mut().insert(
+            SET_COOKIE,
+            HeaderValue::from_str(&format!(
+                "identity_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_COOKIE_MAX_AGE}{suffix}"
+            ))
+            .map_err(|_| invalid("invalid session cookie"))?,
+        );
+        response
+            .headers_mut()
+            .append(SET_COOKIE, binding_cookie(realm, &alias, "", 0)?);
+        return Ok(response);
+    }
     let Some(linked) = linked else {
         // Same-NameID accounts are not matched: the user must prove ownership or create one.
         let (redirect, pending) = crate::first_broker_login::begin(
