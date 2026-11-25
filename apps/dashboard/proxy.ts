@@ -16,7 +16,7 @@ function isNextPage(pathname: string, method: string): boolean {
   }
   if (/^\/workspaces\/[0-9a-f-]{36}$/i.test(pathname)) return true;
   if (
-    /^\/browser\/(login|signup|reset-password(?:\/confirm)?|verify-email|mfa|passkeys|denied|complete|consent|required-actions|first-broker-login|passwordless(?:\/code|\/link)?)$/.test(
+    /^\/browser\/(login|signup|reset-password(?:\/confirm)?|verify-email|mfa|passkeys|denied|error|info|complete|consent|required-actions|first-broker-login|passwordless(?:\/code|\/link)?)$/.test(
       pathname,
     )
   ) {

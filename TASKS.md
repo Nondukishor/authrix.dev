@@ -336,9 +336,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `ADMIN_V2` (DEFAULT). Depends: KC-ADMIN-API
   - Done when: Dashboard admin sections for the Admin REST API resources; uses only the public admin API; Playwright and accessibility checks.
 
-- [ ] **KC-LOGIN-V2 [P1]** Login theme v2 parity (PatternFly 5 look and full page set)
+- [x] **KC-LOGIN-V2 [P1]** Login theme v2 parity (PatternFly 5 look and full page set)
   - Keycloak: `LOGIN_V2` (DEFAULT). Depends: GAP-THEMES
   - Done when: Every Keycloak login page type (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) has a themed equivalent; installed themes can style all of them; visual regression snapshots.
+  - 2026-11-25: done. Migration 0095, `/browser/theme-context`, `Screen.theme`, PatternFly 5 `keycloak.v2` `AuthShell` look with `data-kc-page`, `/browser/error` and `/browser/info` pages, and visual regression snapshots (`apps/dashboard/e2e/login-v2-themes.spec.mjs`, `login-v2-live.spec.mjs`, `evidence/KC-LOGIN-V2/`).
 
 - [ ] **KC-LOGIN-V1 [P3]** Legacy login theme compatibility
   - Keycloak: `LOGIN_V1` (DEPRECATED). Depends: KC-LOGIN-V2

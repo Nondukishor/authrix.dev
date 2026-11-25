@@ -1979,6 +1979,7 @@ async fn main() {
         )
         .route("/browser/buyer-login", post(browser::buyer_login_post))
         .route("/browser/login-config", get(browser::login_config))
+        .route("/browser/theme-context", get(browser::theme_context))
         .route(
             "/browser/login-assets/{asset_id}",
             get(buyer::serve_realm_logo),

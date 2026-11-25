@@ -1,12 +1,12 @@
 "use client";
 
-import { useText } from "@identity/i18n/text";
+import { useText, withOverrides, type TextOverrides } from "@identity/i18n/text";
 import { Box, Button, Typography } from "@mui/material";
 import { useState } from "react";
 
 /** On the MFA page: ask the server to email a 6-digit code for the current sign-in. */
-export function EmailCodeButton() {
-  const tx = useText();
+export function EmailCodeButton({ messages }: { messages?: TextOverrides } = {}) {
+  const tx = withOverrides(useText(), messages);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 

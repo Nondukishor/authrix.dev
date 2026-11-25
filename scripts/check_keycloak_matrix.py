@@ -126,7 +126,7 @@ ROWS = [
     row(FEATURES[4], "local", "Admin calls need an organization-scoped admin permission, subtree reach, containment, and outranking. That is not the Keycloak FGAP v2 schema or admin UI.", ("evidence/ADMIN-01/regressions.json",)),
     row(FEATURES[5], "absent", "The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer."),
     row(FEATURES[6], "absent", "The admin console is this server's own shell. It is not the Keycloak admin console."),
-    row(FEATURES[7], "absent", "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."),
+    row(FEATURES[7], "local", "Interactive login pages (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) render with a PatternFly 5 Login v2 centered card look (`keycloak.v2`) or optional two-column split layout, and apply the realm's installed theme package (CSS, colors, logo, favicon, per-locale text overrides) through `/browser/login-config`, `/browser/theme-context`, and server screen payloads. FreeMarker templates, scripts, and Keycloak theme JARs are not used. See `docs/THEMES.md`.", ("evidence/KC-LOGIN-V2/results.json", "evidence/KC-GAPS/checks.json")),
     row(FEATURES[8], "absent", "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."),
     row(FEATURES[9], "absent", ABSENT),
     row(FEATURES[10], "absent", ABSENT),

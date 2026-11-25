@@ -11,8 +11,19 @@ use axum::{
 };
 
 #[derive(Serialize)]
+pub(crate) struct ScreenTheme {
+    pub(crate) branding: buyer::LoginBranding,
+    pub(crate) messages: serde_json::Value,
+    pub(crate) layout: &'static str,
+}
+
+#[derive(Serialize)]
 pub(crate) struct Screen {
     title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_type: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<ScreenTheme>,
     blocks: Vec<Block>,
 }
 
@@ -75,8 +86,18 @@ impl Screen {
     pub(crate) fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            page_type: None,
+            theme: None,
             blocks: Vec::new(),
         }
+    }
+    pub(crate) fn page_type(mut self, kind: &'static str) -> Self {
+        self.page_type = Some(kind);
+        self
+    }
+    pub(crate) fn with_theme(mut self, theme: ScreenTheme) -> Self {
+        self.theme = Some(theme);
+        self
     }
     pub(crate) fn text(mut self, text: impl Into<String>) -> Self {
         self.blocks.push(Block::Text { text: text.into() });
@@ -273,6 +294,27 @@ pub(crate) fn show(headers: &HeaderMap, screen: Screen) -> Response {
     respond(headers, StatusCode::OK, screen)
 }
 
+/// Attaches the realm's active login theme, branding and text overrides to a screen.
+pub(crate) async fn themed(
+    s: &AppState,
+    tenant: Uuid,
+    realm: Uuid,
+    return_to: &str,
+    screen: Screen,
+) -> Result<Screen, ApiError> {
+    let (branding, _, messages) =
+        match buyer::resolve_login_branding(s, tenant, realm, return_to).await {
+            Ok(resolved) => resolved,
+            Err(_) => buyer::resolve_login_branding(s, tenant, realm, "").await?,
+        };
+    let layout = themes::layout_of(s, tenant, realm).await?;
+    Ok(screen.with_theme(ScreenTheme {
+        branding,
+        messages,
+        layout,
+    }))
+}
+
 /// Navigation decided by the server. The Next.js renderer receives the same-origin target as
 /// data because a fetch cannot expose a redirect's Location.
 pub(crate) fn redirect(headers: &HeaderMap, to: &str) -> Response {
@@ -303,8 +345,12 @@ impl Screen {
                 Block::Form(form) => body.push_str(&form.html()),
             }
         }
+        let page_attr = self
+            .page_type
+            .map(|kind| format!(" data-kc-page='{}'", esc(kind)))
+            .unwrap_or_default();
         format!(
-            "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='referrer' content='same-origin'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{t}</title></head><body><main><h1>{t}</h1>{body}</main></body></html>",
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='referrer' content='same-origin'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{t}</title></head><body><main class='pf-v5-c-login kc-login'{page_attr}><h1>{t}</h1>{body}</main></body></html>",
             t = esc(&self.title)
         )
     }

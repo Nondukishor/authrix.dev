@@ -1,6 +1,6 @@
 "use client";
 
-import { useText } from "@identity/i18n/text";
+import { useText, withOverrides, type TextOverrides } from "@identity/i18n/text";
 
 
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -29,15 +29,17 @@ export function BrowserForm({
   children,
   onComplete,
   submitLabel = "Continue",
+  messages,
   sx,
 }: {
   action: string;
   children: ReactNode;
   onComplete?: () => void;
   submitLabel?: string;
+  messages?: TextOverrides;
   sx?: SxProps<Theme>;
 }) {
-  const tx = useText();
+  const tx = withOverrides(useText(), messages);
 
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);

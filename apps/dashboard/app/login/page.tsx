@@ -35,25 +35,20 @@ export default async function LoginPage({ searchParams }: Props) {
   const tx = withOverrides(baseText, config?.messages);
   const buyerLogin = !hasReturnTo;
   return (
-    <>
-      {config?.branding.custom_css ? (
-        <style dangerouslySetInnerHTML={{ __html: config.branding.custom_css }} />
-      ) : null}
-      <AuthShell
-        eyebrow={tx("ACCOUNT ACCESS")}
-        title={tx(buyerLogin ? "Sign in to your workspace" : "Sign in")}
-        description={tx(
-          config?.branding.welcome_message ??
-            (buyerLogin
-              ? "Use the verified work email and password you chose when creating your workspace. After sign-in, choose which workspace to open."
-              : "Use your account credentials or a passkey to continue to your organization."),
-        )}
-        brandName={config?.branding.brand_name ?? "Identity"}
-        primaryColor={config?.branding.primary_color ?? identityColors.primary}
-        brandLogo={config?.branding.logo_url ?? null}
-        faviconUrl={config?.branding.favicon_url ?? null}
-        backgroundColor={config?.branding.background_color ?? null}
-      >
+    <AuthShell
+      eyebrow="ACCOUNT ACCESS"
+      title={buyerLogin ? "Sign in to your workspace" : "Sign in"}
+      description={
+        config?.branding.welcome_message ??
+        (buyerLogin
+          ? "Use the verified work email and password you chose when creating your workspace. After sign-in, choose which workspace to open."
+          : "Use your account credentials or a passkey to continue to your organization.")
+      }
+      pageType="login"
+      layout={config?.theme_layout ?? "keycloak.v2"}
+      branding={config?.branding ?? null}
+      textOverrides={config?.messages}
+    >
       {buyerLogin ? (
         <>
           <BuyerLoginForm />
@@ -81,6 +76,5 @@ export default async function LoginPage({ searchParams }: Props) {
         </Alert>
       )}
     </AuthShell>
-    </>
   );
 }

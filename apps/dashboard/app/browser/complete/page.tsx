@@ -1,8 +1,10 @@
 import { getText } from "@identity/i18n/server";
+import { withOverrides } from "@identity/i18n/text";
 import { identityColors } from "@identity/ui/tokens";
 import { Box } from "@mui/material";
 import type { Metadata } from "next";
 import { AuthShell } from "@/app/components/auth-shell";
+import { resolveBrowserTheme, type ThemeSearchParams } from "@/lib/browser-theme";
 
 export const metadata: Metadata = { title: "Request complete" };
 
@@ -30,18 +32,31 @@ const RESULTS: Record<string, { eyebrow: string; title: string; description: str
   },
 };
 
-type Props = { searchParams: Promise<{ result?: string | string[] }> };
+type Props = {
+  searchParams: Promise<ThemeSearchParams & { result?: string | string[] }>;
+};
 
 export default async function CompletePage({ searchParams }: Props) {
-  const tx = await getText();
-  const { result } = await searchParams;
+  const baseText = await getText();
+  const query = await searchParams;
+  const theme = await resolveBrowserTheme(query);
+  const tx = withOverrides(baseText, theme.messages);
+  const { result } = query;
   const copy = (typeof result === "string" && Object.hasOwn(RESULTS, result) ? RESULTS[result] : undefined) ?? {
     eyebrow: "IDENTITY",
     title: "Request complete",
     description: "You can close this page.",
   };
   return (
-    <AuthShell eyebrow={tx(copy.eyebrow)} title={copy.title} description={copy.description}>
+    <AuthShell
+      eyebrow={copy.eyebrow}
+      title={copy.title}
+      description={copy.description}
+      pageType="info"
+      layout={theme.theme_layout}
+      branding={theme.branding}
+      textOverrides={theme.messages}
+    >
       <Box component="p" sx={{ fontSize: "0.875rem", lineHeight: "1.5rem", color: identityColors.muted }}>
         {tx("If you did not expect this, sign in and review your active sessions.")}
       </Box>

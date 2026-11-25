@@ -31,6 +31,8 @@ pub(crate) struct Properties {
     primary_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     background_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<String>,
 }
 
 /// The installable package. `type` is `login`, the only theme type this server renders.
@@ -113,6 +115,11 @@ fn validate(p: &Package) -> Result<Valid, ApiError> {
     }
     color(&p.properties.primary_color)?;
     color(&p.properties.background_color)?;
+    if let Some(layout) = &p.properties.layout
+        && !matches!(layout.as_str(), "keycloak.v2" | "split")
+    {
+        return Err(invalid("theme layout must be keycloak.v2 or split"));
+    }
     let css = p.css.trim().to_owned();
     if css.len() > MAX_CSS {
         return Err(invalid("theme CSS exceeds 65536 characters"));
@@ -233,8 +240,8 @@ pub(crate) async fn install(
     let v = validate(&package)?;
     let id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO login_themes(id,tenant_id,name,version,css,primary_color,background_color,messages,logo,favicon,favicon_content_type)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (tenant_id,name,version) DO NOTHING",
+        "INSERT INTO login_themes(id,tenant_id,name,version,css,primary_color,background_color,layout,messages,logo,favicon,favicon_content_type)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (tenant_id,name,version) DO NOTHING",
     )
     .bind(id)
     .bind(c.tenant)
@@ -243,6 +250,7 @@ pub(crate) async fn install(
     .bind(&v.css)
     .bind(&package.properties.primary_color)
     .bind(&package.properties.background_color)
+    .bind(&package.properties.layout)
     .bind(serde_json::to_value(&v.messages).map_err(|_| invalid("invalid messages"))?)
     .bind(&v.logo)
     .bind(v.favicon.as_ref().map(|f| &f.0))
@@ -278,7 +286,7 @@ pub(crate) async fn export(
 ) -> Result<Json<Package>, ApiError> {
     let c = owner(&s, &headers, &method, realm, MANAGE).await?;
     let r = sqlx::query(
-        "SELECT name,version,css,primary_color,background_color,messages,logo,favicon FROM login_themes WHERE tenant_id=$1 AND id=$2",
+        "SELECT name,version,css,primary_color,background_color,layout,messages,logo,favicon FROM login_themes WHERE tenant_id=$1 AND id=$2",
     )
     .bind(c.tenant)
     .bind(id)
@@ -295,6 +303,7 @@ pub(crate) async fn export(
         properties: Properties {
             primary_color: r.try_get("primary_color").map_err(db_error)?,
             background_color: r.try_get("background_color").map_err(db_error)?,
+            layout: r.try_get("layout").map_err(db_error)?,
         },
         css: r.try_get("css").map_err(db_error)?,
         messages: serde_json::from_value(r.try_get("messages").map_err(db_error)?)
@@ -465,6 +474,27 @@ pub(crate) async fn apply(
     Ok((base, r.try_get("messages").map_err(db_error)?))
 }
 
+/// Active login theme layout for the realm (`keycloak.v2` PatternFly 5 look by default).
+pub(crate) async fn layout_of(
+    s: &AppState,
+    tenant: Uuid,
+    realm: Uuid,
+) -> Result<&'static str, ApiError> {
+    let layout: Option<String> = sqlx::query_scalar(
+        "SELECT t.layout FROM realms r JOIN login_themes t ON t.tenant_id=r.tenant_id AND t.id=r.login_theme_id WHERE r.tenant_id=$1 AND r.id=$2",
+    )
+    .bind(tenant)
+    .bind(realm)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .flatten();
+    Ok(match layout.as_deref() {
+        Some("split") => "split",
+        _ => "keycloak.v2",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,6 +529,12 @@ mod tests {
         assert!(bad(&|p| p.css = "</style><script>alert(1)</script>".into()));
         assert!(bad(&|p| p.css = "a".repeat(MAX_CSS + 1)));
         assert!(bad(&|p| p.properties.primary_color = Some("red".into())));
+        assert!(bad(&|p| p.properties.layout = Some("freemarker".into())));
+        let mut pf = package();
+        pf.properties.layout = Some("keycloak.v2".into());
+        assert!(validate(&pf).is_ok());
+        pf.properties.layout = Some("split".into());
+        assert!(validate(&pf).is_ok());
         assert!(bad(&|p| {
             p.messages.insert("english".into(), BTreeMap::new());
         }));

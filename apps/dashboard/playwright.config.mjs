@@ -1,8 +1,12 @@
+import fs from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
 const port = process.env.WEB_TEST_PORT ?? '3000';
 const tls = Boolean(process.env.WEB_TEST_TLS_CERT && process.env.WEB_TEST_TLS_KEY);
 const baseURL = `${tls ? 'https' : 'http'}://127.0.0.1:${port}`;
+const channel =
+  process.env.PLAYWRIGHT_CHANNEL ??
+  (fs.existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined);
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,7 +19,7 @@ export default defineConfig({
   use: {
     baseURL,
     ignoreHTTPSErrors: tls,
-    channel: 'chrome',
+    ...(channel ? { channel } : {}),
     headless: true,
     trace: 'off',
     screenshot: 'off',

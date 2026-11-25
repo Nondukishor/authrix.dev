@@ -662,6 +662,62 @@
     {
       "check": "account API changes are audited",
       "pass": true
+    },
+    {
+      "check": "invalid theme layout is rejected",
+      "pass": true
+    },
+    {
+      "check": "install login v2 theme with layout",
+      "pass": true
+    },
+    {
+      "check": "export preserves layout property",
+      "pass": true
+    },
+    {
+      "check": "select login v2 theme for realm1",
+      "pass": true
+    },
+    {
+      "check": "theme-context resolves return_to",
+      "pass": true
+    },
+    {
+      "check": "theme-context resolves realm_id",
+      "pass": true
+    },
+    {
+      "check": "theme-context resolves unexpired action token without consuming it",
+      "pass": true
+    },
+    {
+      "check": "theme-context returns unresolved default for unknown key",
+      "pass": true
+    },
+    {
+      "check": "theme-context ignores unsafe return_to",
+      "pass": true
+    },
+    {
+      "check": "theme-context resolves browser session cookie",
+      "pass": true
+    },
+    {
+      "check": "theme-context resolves pending MFA cookie",
+      "pass": true
+    },
+    {
+      "check": "required-actions terms screen includes page_type and active theme",
+      "pass": true
+    },
+    {
+      "check": "required-actions update-profile screen includes page_type and active theme",
+      "pass": true
+    },
+    {
+      "check": "uninstall login v2 theme after clearing realm selection",
+      "pass": true
     }
   ]
 }

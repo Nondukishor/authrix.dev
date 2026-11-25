@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline": "Iteration 22: rust-identity-iteration22-saml-slo.zip",
   "meaning": "todo/in_progress/blocked/implemented_unverified/done",
-  "last_updated": "2026-11-14",
+  "last_updated": "2026-11-25",
   "tasks": [
     {
       "id": "BASE-01",
@@ -1105,11 +1105,21 @@
         "GAP-THEMES"
       ],
       "title": "Login theme v2 parity (PatternFly 5 look and full page set)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Every Keycloak login page type (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) has a themed equivalent; installed themes can style all of them; visual regression snapshots.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-LOGIN-V2/results.json",
+        "evidence/KC-LOGIN-V2/runtime-results.json",
+        "evidence/KC-LOGIN-V2/integration-smoke.log",
+        "evidence/KC-LOGIN-V2/snapshots/",
+        "evidence/KC-GAPS/checks.json",
+        "apps/dashboard/e2e/login-v2-themes.spec.mjs",
+        "apps/dashboard/e2e/login-v2-themes.spec.mjs-snapshots/",
+        "apps/dashboard/e2e/login-v2-live.spec.mjs",
+        "docs/THEMES.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature LOGIN_V2 (DEFAULT). Current gap: Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+      "notes": "Keycloak feature LOGIN_V2 (DEFAULT). 2026-11-25: done. Migration 0095 adds optional properties.layout ('keycloak.v2' | 'split') to login_themes; GET /browser/theme-context and Screen.theme propagate active realm branding, CSS, assets, layout and per-locale message overrides across all 10 Keycloak login page types (login, register, reset, otp, webauthn, consent, error, info, update-profile, terms) with PatternFly 5 centered card look (.pf-v5-c-login.kc-login, .kc-login-card, data-kc-page) and visual regression snapshots. FreeMarker templates and scripts remain excluded."
     },
     {
       "id": "KC-LOGIN-V1",

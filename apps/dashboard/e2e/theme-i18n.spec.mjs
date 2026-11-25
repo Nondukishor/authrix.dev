@@ -19,6 +19,8 @@ const routes = [
   "/browser/mfa",
   "/browser/passkeys",
   "/browser/denied",
+  "/browser/error",
+  "/browser/info",
   `/realms/${realm}/console/account`,
   `/realms/${realm}/console/admin`,
 ];
@@ -48,6 +50,7 @@ for (const locale of ["en", "bn"]) {
       for (const [index, route] of routes.entries()) {
         const response = await page.goto(route);
         expect(response?.status(), route).toBe(200);
+        await page.waitForLoadState("networkidle");
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
         await expect(page.locator("h1").first(), route).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBeLessThanOrEqual(

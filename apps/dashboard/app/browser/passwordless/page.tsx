@@ -1,27 +1,41 @@
 import { getText } from "@identity/i18n/server";
+import { withOverrides } from "@identity/i18n/text";
 import { Alert, Link, TextField } from "@mui/material";
 import type { Metadata } from "next";
 import { AuthShell } from "@/app/components/auth-shell";
 import { BrowserForm } from "@/app/components/browser-form";
+import { resolveBrowserTheme, type ThemeSearchParams } from "@/lib/browser-theme";
 
 export const metadata: Metadata = { title: "Sign in with email" };
 
-type Props = { searchParams: Promise<{ return_to?: string | string[] }> };
+type Props = { searchParams: Promise<ThemeSearchParams> };
 
 export default async function PasswordlessStartPage({ searchParams }: Props) {
-  const tx = await getText();
-  const { return_to: value } = await searchParams;
+  const baseText = await getText();
+  const query = await searchParams;
+  const value = query.return_to;
   // The API validates the return target again; this only avoids rendering an unusable form.
   const returnTo = typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : "";
+  const theme = await resolveBrowserTheme(query);
+  const tx = withOverrides(baseText, theme.messages);
+
   return (
     <AuthShell
-      eyebrow={tx("PASSWORDLESS SIGN-IN")}
+      eyebrow="PASSWORDLESS SIGN-IN"
       title="Sign in with email"
       description="We will email you a sign-in code and link. Use them in this browser within 5 minutes."
+      pageType="login"
+      layout={theme.theme_layout}
+      branding={theme.branding}
+      textOverrides={theme.messages}
     >
       {returnTo ? (
         <>
-          <BrowserForm action="/browser/passwordless" submitLabel={tx("Email me a sign-in code")}>
+          <BrowserForm
+            action="/browser/passwordless"
+            submitLabel={tx("Email me a sign-in code")}
+            messages={theme.messages}
+          >
             <input type="hidden" name="return_to" value={returnTo} />
             <TextField
               id="passwordless-email"

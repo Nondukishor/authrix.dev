@@ -129,9 +129,11 @@ pub(super) async fn inbox(
     };
     let rows=sqlx::query("SELECT d.request_id,d.binding_message,c.client_id FROM oauth_device_requests d JOIN realms r ON r.id=d.realm_id JOIN oauth_clients c ON c.id=d.client_pk AND c.realm_id=d.realm_id WHERE d.realm_id=$1 AND r.tenant_id=$2 AND r.enabled AND d.target_user_id=$3 AND d.kind='ciba' AND d.status='pending' AND d.expires_at>now() AND c.enabled AND c.ciba_enabled ORDER BY d.created_at DESC LIMIT 20")
         .bind(realm).bind(tenant).bind(user).fetch_all(&s.pool).await.map_err(db_error)?;
-    let mut page = screen::Screen::new("Sign-in requests").text(
-        "Open a request only if you started it. Check its binding message on your other device before approving.",
-    );
+    let mut page = screen::Screen::new("Sign-in requests")
+        .page_type("info")
+        .text(
+            "Open a request only if you started it. Check its binding message on your other device before approving.",
+        );
     if rows.is_empty() {
         page = page.text("There are no pending sign-in requests.");
     }
@@ -144,6 +146,7 @@ pub(super) async fn inbox(
             format!("/realms/{realm}/device?ciba_request={request}"),
         );
     }
+    let page = screen::themed(&s, tenant, realm, "", page).await?;
     Ok(screen::show(&headers, page))
 }
 

@@ -172,9 +172,13 @@ pub(super) async fn page(
         }
     }
     if code.is_none() && q.ciba_request.is_none() {
-        return Ok(screen::show(
-            &headers,
+        let page = screen::themed(
+            &s,
+            tenant,
+            realm,
+            "",
             screen::Screen::new("Connect your device")
+                .page_type("consent")
                 .text("Enter the code shown on the device you are using.")
                 .form(
                     screen::Form::get(format!("/realms/{realm}/device"))
@@ -187,7 +191,9 @@ pub(super) async fn page(
                         )
                         .submit("Continue"),
                 ),
-        ));
+        )
+        .await?;
+        return Ok(screen::show(&headers, page));
     }
     let attempts: i32 = sqlx::query_scalar("INSERT INTO oauth_device_lookup_limits(realm_id,session_hash) VALUES($1,$2) ON CONFLICT(realm_id,session_hash) DO UPDATE SET window_start=CASE WHEN oauth_device_lookup_limits.window_start<now()-interval '1 minute' THEN now() ELSE oauth_device_lookup_limits.window_start END, attempts=CASE WHEN oauth_device_lookup_limits.window_start<now()-interval '1 minute' THEN 1 ELSE LEAST(oauth_device_lookup_limits.attempts+1,11) END RETURNING attempts")
         .bind(realm).bind(&session).fetch_one(&s.pool).await.map_err(db_error)?;
@@ -241,9 +247,13 @@ pub(super) async fn page(
         "Approve device"
     };
     let client_id: String = row.try_get("client_id").map_err(db_error)?;
-    Ok(screen::show(
-        &headers,
+    let page = screen::themed(
+        &s,
+        tenant,
+        realm,
+        "",
         screen::Screen::new(format!("Authorize {client_id}"))
+            .page_type("consent")
             .text(format!("Check that the value below {description}."))
             .code(if q.ciba_request.is_some() { "Binding message" } else { "Device code" }, code)
             .text(format!("Requested scope: {}", prepared.scope))
@@ -254,7 +264,9 @@ pub(super) async fn page(
                     .decision(approve_label, "approve")
                     .decision("Deny", "deny"),
             ),
-    ))
+    )
+    .await?;
+    Ok(screen::show(&headers, page))
 }
 
 async fn session_acr(s: &AppState, hash: &[u8]) -> Result<String, ApiError> {

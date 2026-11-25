@@ -92,9 +92,13 @@ pub(super) async fn page(
     let csrf = oauth::opaque();
     sqlx::query("INSERT INTO oauth_logout_forms(token_hash,session_hash,realm_id,client_pk,redirect_uri,state) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(oauth::digest(&csrf)).bind(session).bind(realm).bind(row.try_get::<Uuid,_>("id").map_err(db_error)?).bind(q.post_logout_redirect_uri).bind(q.state).execute(&s.pool).await.map_err(db_error)?;
-    Ok(screen::show(
-        &headers,
+    let page = screen::themed(
+        &s,
+        tenant,
+        realm,
+        "",
         screen::Screen::new("Sign out?")
+            .page_type("consent")
             .text(format!("{} requests to end this browser session. Its access and refresh tokens will stop working.", q.client_id))
             .form(
                 screen::Form::post(format!("/realms/{realm}/protocol/openid-connect/logout"))
@@ -102,7 +106,9 @@ pub(super) async fn page(
                     .decision("Sign out", "approve")
                     .decision("Stay signed in", "deny"),
             ),
-    ))
+    )
+    .await?;
+    Ok(screen::show(&headers, page))
 }
 pub(super) async fn decision(
     Path(realm): Path<Uuid>,

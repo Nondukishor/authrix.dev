@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ✓  1 e2e/login-v2-live.spec.mjs:122:1 › installed Login v2 theme styles all 10 Keycloak page types end-to-end (5.0s)
+
+  1 passed (6.9s)

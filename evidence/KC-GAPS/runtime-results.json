@@ -3,13 +3,13 @@
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 1,
     "exit_code": 0,
-    "migrations": 90
+    "migrations": 95
   },
   {
     "command": "API startup + GET /health + SQLx migration count",
     "iteration": 2,
     "exit_code": 0,
-    "migrations": 90
+    "migrations": 95
   },
   {
     "command": "python3 scripts/keycloak_gaps_regression.py",

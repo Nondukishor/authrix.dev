@@ -177,10 +177,178 @@ struct LoginConfig {
     signup_enabled: bool,
     password_reset_allowed: bool,
     passwordless_email: bool,
+    theme_layout: &'static str,
     branding: buyer::LoginBranding,
     branding_scope: String,
     /// Login-page text overrides from the realm's theme: `{locale: {english text: replacement}}`.
     messages: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ThemeContextQuery {
+    return_to: Option<String>,
+    realm_id: Option<Uuid>,
+    key: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ThemeContext {
+    resolved: bool,
+    realm_id: Option<Uuid>,
+    theme_layout: &'static str,
+    branding: Option<buyer::LoginBranding>,
+    branding_scope: Option<String>,
+    messages: serde_json::Value,
+}
+
+async fn resolve_theme_target(
+    s: &AppState,
+    headers: &HeaderMap,
+    q: &ThemeContextQuery,
+) -> Result<Option<(Uuid, Uuid, String)>, ApiError> {
+    if let Some(rt) = q.return_to.as_deref().filter(|r| valid_return(r))
+        && let Ok(realm) = flows::realm_of(rt)
+        && let Some(tenant) =
+            sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM realms WHERE id=$1 AND enabled")
+                .bind(realm)
+                .fetch_optional(&s.pool)
+                .await
+                .map_err(db_error)?
+    {
+        return Ok(Some((tenant, realm, rt.to_owned())));
+    }
+    if let Some(realm) = q.realm_id
+        && let Some(tenant) =
+            sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM realms WHERE id=$1 AND enabled")
+                .bind(realm)
+                .fetch_optional(&s.pool)
+                .await
+                .map_err(db_error)?
+    {
+        return Ok(Some((tenant, realm, String::new())));
+    }
+    if let Some(key) = q.key.as_deref().filter(|k| flows::valid_token(k))
+        && let Some(row) = sqlx::query(
+            "SELECT t.tenant_id,t.realm_id,t.return_to FROM action_tokens t
+             JOIN realms r ON r.tenant_id=t.tenant_id AND r.id=t.realm_id AND r.enabled
+             WHERE t.token_hash=$1 AND t.expires_at>now()",
+        )
+        .bind(Sha256::digest(key.as_bytes()).to_vec())
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+    {
+        let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+        let realm: Uuid = row.try_get("realm_id").map_err(db_error)?;
+        let rt: String = row.try_get("return_to").map_err(db_error)?;
+        let safe_rt = if valid_return(&rt) { rt } else { String::new() };
+        return Ok(Some((tenant, realm, safe_rt)));
+    }
+    if let Some(mfa_tok) = cookie_value(headers, "identity_mfa")
+        .filter(|v| v.len() == 96 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        && let Some(row) = sqlx::query(
+            "SELECT m.tenant_id,u.realm_id,m.return_to FROM mfa_pending m
+             JOIN users u ON u.tenant_id=m.tenant_id AND u.id=m.user_id AND u.enabled
+             JOIN realms r ON r.tenant_id=u.tenant_id AND r.id=u.realm_id AND r.enabled
+             WHERE m.token_hash=$1 AND m.expires_at>now()",
+        )
+        .bind(Sha256::digest(mfa_tok.as_bytes()).to_vec())
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+    {
+        let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+        let user_realm: Uuid = row.try_get("realm_id").map_err(db_error)?;
+        let rt: Option<String> = row.try_get("return_to").map_err(db_error)?;
+        if let Some(rt) = rt.filter(|r| valid_return(r))
+            && let Ok(rt_realm) = flows::realm_of(&rt)
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM realms WHERE tenant_id=$1 AND id=$2 AND enabled)",
+            )
+            .bind(tenant)
+            .bind(rt_realm)
+            .fetch_one(&s.pool)
+            .await
+            .map_err(db_error)?
+        {
+            return Ok(Some((tenant, rt_realm, rt)));
+        }
+        return Ok(Some((tenant, user_realm, String::new())));
+    }
+    if let Some(pl_tok) =
+        cookie_value(headers, "identity_passwordless").filter(|v| flows::valid_token(v))
+        && let Some(row) = sqlx::query(
+            "SELECT p.tenant_id,p.realm_id,p.return_to FROM passwordless_pending p
+             JOIN realms r ON r.tenant_id=p.tenant_id AND r.id=p.realm_id AND r.enabled
+             WHERE p.browser_hash=$1 AND p.expires_at>now()",
+        )
+        .bind(Sha256::digest(pl_tok.as_bytes()).to_vec())
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+    {
+        let tenant: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+        let realm: Uuid = row.try_get("realm_id").map_err(db_error)?;
+        let rt: String = row.try_get("return_to").map_err(db_error)?;
+        let safe_rt = if valid_return(&rt) { rt } else { String::new() };
+        return Ok(Some((tenant, realm, safe_rt)));
+    }
+    if let Ok((tenant, _, session_hash, _)) = browser_identity(s, headers).await
+        && let Some(realm) = sqlx::query_scalar::<_, Uuid>(
+            "SELECT ss.realm_id FROM user_sessions ss
+             JOIN realms r ON r.tenant_id=ss.tenant_id AND r.id=ss.realm_id AND r.enabled
+             WHERE ss.token_hash=$1 AND ss.tenant_id=$2 AND ss.expires_at>now()",
+        )
+        .bind(&session_hash)
+        .bind(tenant)
+        .fetch_optional(&s.pool)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Some((tenant, realm, String::new())));
+    }
+    Ok(None)
+}
+
+pub(super) async fn theme_context(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ThemeContextQuery>,
+) -> Result<Response, ApiError> {
+    let context = match resolve_theme_target(&s, &headers, &q).await? {
+        Some((tenant_id, realm, return_to)) => {
+            let (branding, branding_scope, messages) =
+                match buyer::resolve_login_branding(&s, tenant_id, realm, &return_to).await {
+                    Ok(resolved) => resolved,
+                    Err(_) => buyer::resolve_login_branding(&s, tenant_id, realm, "").await?,
+                };
+            let theme_layout = themes::layout_of(&s, tenant_id, realm).await?;
+            ThemeContext {
+                resolved: true,
+                realm_id: Some(realm),
+                theme_layout,
+                branding: Some(branding),
+                branding_scope: Some(branding_scope),
+                messages,
+            }
+        }
+        None => ThemeContext {
+            resolved: false,
+            realm_id: None,
+            theme_layout: "keycloak.v2",
+            branding: None,
+            branding_scope: None,
+            messages: serde_json::json!({}),
+        },
+    };
+    Ok((
+        [
+            (CACHE_CONTROL, "no-store"),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        Json(context),
+    )
+        .into_response())
 }
 
 pub(super) async fn login_config(
@@ -200,12 +368,14 @@ pub(super) async fn login_config(
     let policy = flows::policy(&s.pool, realm).await?;
     let (branding, branding_scope, messages) =
         buyer::resolve_login_branding(&s, tenant_id, realm, &q.return_to).await?;
+    let theme_layout = themes::layout_of(&s, tenant_id, realm).await?;
     let config = LoginConfig {
         tenant_id,
         signup_enabled: signup_realm() == Some(realm),
         password_reset_allowed: policy.reset_password_allowed,
         passwordless_email: policy.passwordless_email
             && passwordless::eligible_return(&q.return_to),
+        theme_layout,
         branding,
         branding_scope,
         messages,
@@ -716,9 +886,13 @@ pub(super) async fn consent_page(
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     sqlx::query("INSERT INTO browser_csrf(token_hash,session_hash,realm_id,client_pk,request_uri) VALUES($1,$2,$3,$4,$5)")
  .bind(Sha256::digest(token.as_bytes()).to_vec()).bind(session_hash).bind(realm).bind(pk).bind(&q.return_to).execute(&s.pool).await.map_err(db_error)?;
-    Ok(screen::show(
-        &headers,
+    let page = screen::themed(
+        &s,
+        tenant,
+        realm,
+        &q.return_to,
         screen::Screen::new(format!("Authorize {client_id}"))
+            .page_type("consent")
             .text(format!("Requested scope: {scope}"))
             .form(
                 screen::Form::post("/browser/consent")
@@ -726,7 +900,9 @@ pub(super) async fn consent_page(
                     .decision("Approve", "approve")
                     .decision("Deny", "deny"),
             ),
-    ))
+    )
+    .await?;
+    Ok(screen::show(&headers, page))
 }
 #[derive(Deserialize)]
 pub(super) struct ConsentPost {

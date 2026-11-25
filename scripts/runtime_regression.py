@@ -47,9 +47,10 @@ def main():
     parser.add_argument('--dynamic-scopes', action='store_true')
     parser.add_argument('--external-exchange', action='store_true')
     parser.add_argument('--account-console', action='store_true', help='Account Console v3 in a real browser through the Next.js dashboard')
+    parser.add_argument('--login-v2', action='store_true', help='Login Theme v2 across all 10 page types in a real browser through Next.js')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
-    if args.account_console:
+    if args.account_console or args.login_v2:
         # The dashboard serves the browser pages and proxies the API, so it is the browser origin.
         import socket
         with socket.socket() as probe:
@@ -80,6 +81,7 @@ def main():
     if args.pkjwt: OUT=ROOT/'evidence/GAP-PKJWT'
     if args.telemetry: OUT=ROOT/'evidence/OBS-OTEL'
     if args.account_console: OUT=ROOT/'evidence/KC-ACCOUNT-V3'
+    if args.login_v2: OUT=ROOT/'evidence/KC-LOGIN-V2'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -181,9 +183,10 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
+                    elif args.login_v2:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/login-v2-live.spec.mjs"]]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
                     elif args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
                     elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]
@@ -214,6 +217,8 @@ def main():
                         script_env=dict(env, CONSOLE_ORIGIN=test_origin, API_URL=f'http://127.0.0.1:{args.port}')
                         if args.account_console:
                             script_env.update(WEB_TEST_PORT=str(web_port),IDENTITY_API_ORIGIN=f'http://127.0.0.1:{args.port}',ACCOUNT_CONSOLE_LIVE='1')
+                        if args.login_v2:
+                            script_env.update(WEB_TEST_PORT=str(web_port),IDENTITY_API_ORIGIN=f'http://127.0.0.1:{args.port}',LOGIN_V2_LIVE='1')
                         r=subprocess.run(command,env=script_env,capture_output=True,text=True,cwd=ROOT)
                         log+=r.stdout+r.stderr
                         (OUT/'integration-smoke.log').write_text(log)

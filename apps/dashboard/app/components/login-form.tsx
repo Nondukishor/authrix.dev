@@ -23,7 +23,7 @@ export function LoginForm({
 
   return (
     <>
-      <BrowserForm action="/browser/login" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":2.5}}} submitLabel={tx("Sign in")}>
+      <BrowserForm action="/browser/login" sx={{"& > :not([hidden]) ~ :not([hidden])":{"marginTop":2.5}}} submitLabel={tx("Sign in")} messages={config.messages}>
         <input type="hidden" name="return_to" value={returnTo} />
         <TextField id="login-username" label={tx("Username")} name="username" required fullWidth autoComplete="username" slotProps={{ htmlInput: { maxLength: 200, autoCapitalize: "none", spellCheck: false } }} />
         <div>

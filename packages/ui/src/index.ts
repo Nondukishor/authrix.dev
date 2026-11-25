@@ -12,7 +12,12 @@ export {
 } from "./components/language-switcher";
 export { AppLink } from "./components/app-link";
 export { BrandMark } from "./components/brand-mark";
-export { AuthShell, type AuthShellProps } from "./components/auth-shell";
+export {
+  AuthShell,
+  type AuthShellProps,
+  type LoginPageType,
+  type LoginThemeLayout,
+} from "./components/auth-shell";
 export { SiteHeader, type NavItem } from "./components/site-header";
 export { SiteFooter, type FooterGroup } from "./components/site-footer";
 export { PageHeader } from "./components/page-header";

@@ -1,4 +1,9 @@
+import fs from 'node:fs';
 import { defineConfig } from '@playwright/test';
+
+const channel =
+  process.env.PLAYWRIGHT_CHANNEL ??
+  (fs.existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined);
 
 // Run through `npm test`, which starts a disposable database and API first.
 export default defineConfig({
@@ -12,7 +17,7 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: 'target/playwright-results.json' }]],
   use: {
     baseURL: process.env.CONSOLE_ORIGIN ?? 'http://localhost:8080',
-    channel: 'chrome',
+    ...(channel ? { channel } : {}),
     headless: true,
     trace: 'off',
     screenshot: 'off',

@@ -428,7 +428,7 @@ pub(crate) async fn actions_page(
             let Some(pending) = forms::pending(&s.pool, c.tenant, c.realm, c.user).await? else {
                 return Ok(screen::redirect(&headers, &actions_url(&q.return_to)));
             };
-            let mut page = screen::Screen::new(pending.name.clone());
+            let mut page = screen::Screen::new(pending.name.clone()).page_type("update-profile");
             if !pending.description.is_empty() {
                 page = page.text(pending.description.clone());
             }
@@ -436,11 +436,17 @@ pub(crate) async fn actions_page(
         }
         "UPDATE_PASSWORD" => {
             if directory_managed(&s.pool, c.tenant, c.user).await? {
-                return Ok(screen::respond(
-                    &headers,
-                    StatusCode::CONFLICT,
-                    screen::Screen::new("Password change required").text("Your password is managed by your organization's directory. Ask your administrator to complete this change."),
-                ));
+                let err_screen = screen::themed(
+                    &s,
+                    c.tenant,
+                    c.realm,
+                    &q.return_to,
+                    screen::Screen::new("Password change required")
+                        .page_type("error")
+                        .text("Your password is managed by your organization's directory. Ask your administrator to complete this change."),
+                )
+                .await?;
+                return Ok(screen::respond(&headers, StatusCode::CONFLICT, err_screen));
             }
             let minimum = security_policy::load(&s.pool, c.tenant)
                 .await?
@@ -452,6 +458,7 @@ pub(crate) async fn actions_page(
                     .autocomplete("new-password")
             };
             screen::Screen::new("Update password")
+                .page_type("reset")
                 .text(format!(
                     "You need to change your password to continue. Use at least {minimum} bytes."
                 ))
@@ -482,6 +489,7 @@ pub(crate) async fn actions_page(
                 form = form.escape("Cancel setup", "cancel");
             }
             screen::Screen::new("Set up two-factor authentication")
+                .page_type("otp")
                 .text("Your account requires an authenticator app. Add this key, then enter the 6-digit code it shows.")
                 .code("Key", secret.clone())
                 .code("Setup URI", format!("otpauth://totp/Identity?secret={secret}&issuer=Identity&algorithm=SHA1&digits=6&period=30"))
@@ -502,6 +510,7 @@ pub(crate) async fn actions_page(
                     .unwrap_or_default())
             };
             screen::Screen::new("Update profile")
+                .page_type("update-profile")
                 .text("Please review your profile.")
                 .form(
                     form.field(
@@ -546,6 +555,7 @@ pub(crate) async fn actions_page(
             )
             .await?;
             screen::Screen::new("Verify your email")
+                .page_type("info")
                 .text(format!(
                     "We sent a verification link to {email}. Open it to continue, then return here."
                 ))
@@ -553,6 +563,7 @@ pub(crate) async fn actions_page(
                 .link("I have verified my email", actions_url(&q.return_to))
         }
         "TERMS_AND_CONDITIONS" => screen::Screen::new("Terms and conditions")
+            .page_type("terms")
             .text("You must accept the terms and conditions of this service to continue.")
             .form(
                 form.decision("Accept", "accept")
@@ -565,6 +576,7 @@ pub(crate) async fn actions_page(
             ));
         }
     };
+    let page = screen::themed(&s, c.tenant, c.realm, &q.return_to, page).await?;
     sqlx::query("INSERT INTO required_action_forms(token_hash,session_hash,action,realm_id,return_to) VALUES($1,$2,$3,$4,$5)")
         .bind(Sha256::digest(csrf.as_bytes()).to_vec()).bind(&c.session).bind(action).bind(c.realm).bind(&q.return_to)
         .execute(&s.pool).await.map_err(db_error)?;

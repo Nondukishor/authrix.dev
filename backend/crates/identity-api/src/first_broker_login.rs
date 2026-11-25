@@ -93,10 +93,14 @@ pub(crate) async fn page_get(
             StatusCode::UNAUTHORIZED,
             "external sign-in expired; start again".into(),
         ))?;
+    let tenant: Uuid = r.try_get("tenant_id").map_err(db_error)?;
+    let realm: Uuid = r.try_get("realm_id").map_err(db_error)?;
+    let return_to: String = r.try_get("return_to").map_err(db_error)?;
     let display: String = r.try_get("display_name").map_err(db_error)?;
     let username = text(&r, "username_hint")?;
     let action = "/browser/first-broker-login";
     let mut page = screen::Screen::new("Finish signing in")
+        .page_type("login")
         .text(format!("You signed in with {display}, but this identity is not connected to an account here yet."))
         .heading("I already have an account")
         .text("Sign in to that account to connect it. Accounts are never connected automatically.")
@@ -137,10 +141,15 @@ pub(crate) async fn page_get(
         );
     }
     let cancel = screen::Form::post(action).hidden("op", "cancel");
-    Ok(screen::show(
-        &headers,
+    let page = screen::themed(
+        &s,
+        tenant,
+        realm,
+        &return_to,
         page.form(cancel.secondary("Cancel")),
-    ))
+    )
+    .await?;
+    Ok(screen::show(&headers, page))
 }
 
 #[derive(Deserialize)]

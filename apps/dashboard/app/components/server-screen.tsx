@@ -1,6 +1,6 @@
 "use client";
 
-import { useText } from "@identity/i18n/text";
+import { useText, withOverrides, type TextOverrides } from "@identity/i18n/text";
 import { identityColors } from "@identity/ui/tokens";
 import {
   Alert,
@@ -13,16 +13,12 @@ import {
   TextField,
 } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
-import { AuthShell } from "./auth-shell";
+import type { LoginBrandingShape, ThemeContext } from "@/lib/identity-api";
+import { AuthShell, type LoginPageType, type LoginThemeLayout } from "./auth-shell";
 
 /**
  * Renders an interactive screen that the identity API describes as data: consent, required
  * actions, first-broker-login, device/CIBA approval and RP-initiated logout.
- *
- * The API owns authentication, gating and single-use CSRF issuance for these screens; this
- * component only draws them with the shared Material UI theme. Forms submit natively so that
- * protocol redirects (including cross-origin ones back to the application) are followed by the
- * browser exactly as the server issues them.
  */
 
 type Field = {
@@ -63,17 +59,39 @@ type Block =
   | { kind: "link"; label: string; href: string }
   | ({ kind: "form" } & ScreenForm);
 
-type Screen = { title: string; blocks: Block[] };
+type ScreenTheme = {
+  branding: LoginBrandingShape;
+  messages?: Record<string, Record<string, string>>;
+  layout?: LoginThemeLayout;
+};
 
-type State = { status: "loading" } | { status: "ready"; screen: Screen } | { status: "error"; message: string };
+type Screen = {
+  title: string;
+  page_type?: LoginPageType;
+  theme?: ScreenTheme;
+  blocks: Block[];
+};
+
+type State =
+  | { status: "loading"; fallbackTheme?: ScreenTheme | null }
+  | { status: "ready"; screen: Screen }
+  | { status: "error"; message: string; fallbackTheme?: ScreenTheme | null };
 
 /** Only same-origin absolute paths are followed; `//host` and `/\host` are other origins. */
 export function sameOriginPath(value: unknown): value is string {
   return typeof value === "string" && /^\/(?![/\\])/.test(value);
 }
 
-function FieldInput({ field, id }: { field: Field; id: string }) {
-  const tx = useText();
+function FieldInput({
+  field,
+  id,
+  overrides,
+}: {
+  field: Field;
+  id: string;
+  overrides?: TextOverrides;
+}) {
+  const tx = withOverrides(useText(), overrides);
   const label = tx(field.label);
   if (field.kind === "checkbox") {
     return (
@@ -130,8 +148,16 @@ function FieldInput({ field, id }: { field: Field; id: string }) {
   );
 }
 
-function ScreenFormView({ form, index }: { form: ScreenForm; index: number }) {
-  const tx = useText();
+function ScreenFormView({
+  form,
+  index,
+  overrides,
+}: {
+  form: ScreenForm;
+  index: number;
+  overrides?: TextOverrides;
+}) {
+  const tx = withOverrides(useText(), overrides);
   return (
     <Box
       component="form"
@@ -143,7 +169,12 @@ function ScreenFormView({ form, index }: { form: ScreenForm; index: number }) {
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       {form.fields.map((field) => (
-        <FieldInput key={field.name} field={field} id={`screen-${index}-${field.name}`} />
+        <FieldInput
+          key={field.name}
+          field={field}
+          id={`screen-${index}-${field.name}`}
+          overrides={overrides}
+        />
       ))}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
         {form.buttons.map((button) => (
@@ -164,8 +195,16 @@ function ScreenFormView({ form, index }: { form: ScreenForm; index: number }) {
   );
 }
 
-function BlockView({ block, index }: { block: Block; index: number }) {
-  const tx = useText();
+function BlockView({
+  block,
+  index,
+  overrides,
+}: {
+  block: Block;
+  index: number;
+  overrides?: TextOverrides;
+}) {
+  const tx = withOverrides(useText(), overrides);
   switch (block.kind) {
     case "text":
       return (
@@ -212,12 +251,48 @@ function BlockView({ block, index }: { block: Block; index: number }) {
         </Box>
       );
     case "form":
-      return <ScreenFormView form={block} index={index} />;
+      return <ScreenFormView form={block} index={index} overrides={overrides} />;
   }
 }
 
-export function ServerScreen({ eyebrow }: { eyebrow: string }) {
-  const tx = useText();
+async function fetchFallbackTheme(): Promise<ScreenTheme | null> {
+  try {
+    const params = new URLSearchParams();
+    const search = new URLSearchParams(window.location.search);
+    const returnTo = search.get("return_to");
+    const realmMatch = /^\/realms\/([0-9a-f-]{36})\//i.exec(window.location.pathname);
+    if (returnTo) params.set("return_to", returnTo);
+    else if (realmMatch?.[1]) params.set("realm_id", realmMatch[1]);
+    const query = params.toString();
+    const response = await fetch(
+      `/api-backend/browser/theme-context${query ? `?${query}` : ""}`,
+      {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      },
+    );
+    if (!response.ok) return null;
+    const ctx = (await response.json()) as ThemeContext;
+    if (!ctx.resolved || !ctx.branding) return null;
+    return {
+      branding: ctx.branding,
+      messages: ctx.messages,
+      layout: ctx.theme_layout,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function ServerScreen({
+  eyebrow,
+  defaultPageType = "consent",
+}: {
+  eyebrow: string;
+  defaultPageType?: LoginPageType;
+}) {
+  const baseTx = useText();
   const [state, setState] = useState<State>({ status: "loading" });
   // Loading a screen can issue a single-use token or send an email; never request it twice.
   const requested = useRef(false);
@@ -240,26 +315,39 @@ export function ServerScreen({ eyebrow }: { eyebrow: string }) {
           window.location.replace(body.redirect);
           return;
         }
-        setState({ status: "ready", screen: body as Screen });
+        const screen = body as Screen;
+        if (!screen.theme) {
+          const fallback = await fetchFallbackTheme();
+          if (fallback) screen.theme = fallback;
+        }
+        setState({ status: "ready", screen });
       })
-      .catch((reason: unknown) => {
+      .catch(async (reason: unknown) => {
+        const fallbackTheme = await fetchFallbackTheme();
         setState({
           status: "error",
           message: reason instanceof Error ? reason.message : "The request could not be completed.",
+          fallbackTheme,
         });
       });
   }, []);
 
   if (state.status !== "ready") {
+    const activeTheme = state.fallbackTheme ?? null;
+    const tx = withOverrides(baseTx, activeTheme?.messages);
     return (
       <AuthShell
-        eyebrow={tx(eyebrow)}
+        eyebrow={eyebrow}
         title={state.status === "error" ? "This request cannot continue" : "Loading…"}
         description={
           state.status === "error"
             ? "Start again from the application that sent you here."
             : "Checking your session."
         }
+        pageType={state.status === "error" ? "error" : defaultPageType}
+        branding={activeTheme?.branding ?? null}
+        layout={activeTheme?.layout ?? "keycloak.v2"}
+        textOverrides={activeTheme?.messages}
       >
         {state.status === "error" ? (
           <Alert severity="error" role="alert">
@@ -272,13 +360,22 @@ export function ServerScreen({ eyebrow }: { eyebrow: string }) {
     );
   }
 
+  const activeTheme = state.screen.theme ?? null;
   const [first, ...rest] = state.screen.blocks;
   const intro = first?.kind === "text" ? first.text : "";
   const blocks = first?.kind === "text" ? rest : state.screen.blocks;
   return (
-    <AuthShell eyebrow={tx(eyebrow)} title={state.screen.title} description={intro}>
+    <AuthShell
+      eyebrow={eyebrow}
+      title={state.screen.title}
+      description={intro}
+      pageType={state.screen.page_type ?? defaultPageType}
+      branding={activeTheme?.branding ?? null}
+      layout={activeTheme?.layout ?? "keycloak.v2"}
+      textOverrides={activeTheme?.messages}
+    >
       {blocks.map((block, index) => (
-        <BlockView key={index} block={block} index={index} />
+        <BlockView key={index} block={block} index={index} overrides={activeTheme?.messages} />
       ))}
     </AuthShell>
   );

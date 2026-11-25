@@ -493,15 +493,11 @@ fn smtp_host_allowed(raw_host: &str) -> bool {
             IpAddr::V6(v6) => !private_v6(v6),
         };
     }
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-        || !host.contains('.')
-    {
-        return false;
-    }
-    true
+    host.contains('.')
+        && host != "localhost"
+        && !host.ends_with(".localhost")
+        && !host.ends_with(".local")
+        && !host.ends_with(".internal")
 }
 
 /// Validates a per-tenant SMTP URL. Unlike the process-wide dev `SMTP_URL`, a per-tenant SMTP

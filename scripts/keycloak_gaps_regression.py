@@ -997,6 +997,94 @@ try:
         "('account.profile_updated','account.identity_unlinked','account.consent_granted',"
         "'account.consent_revoked','account.sessions_ended');")) >= 5)
     print("PASS 10: Account REST API")
+
+    # 11. Login theme v2 context and themed protocol screens (KC-LOGIN-V2)
+    v2_pkg = dict(
+        theme_pkg,
+        version="2.0.0",
+        properties={"primary_color": "#0066cc", "background_color": "#f5f7fa", "layout": "keycloak.v2"},
+        css=".kc-login-card { border-radius: 12px } [data-kc-page='terms'] .kc-login-title { letter-spacing: 0.01em }",
+        messages={"en": {
+            "Sign in": "Sign in to Acme v2",
+            "Forgot your password?": "Reset Acme password",
+            "Enter your verification code": "Acme two-step code",
+            "Add a passkey": "Register Acme passkey",
+            "Terms and conditions": "Acme service terms",
+            "Update profile": "Review Acme profile",
+        }},
+    )
+    st, _ = req("POST", themes_path, dict(v2_pkg, properties={"layout": "legacy"}), owner_hdr)
+    check("invalid theme layout is rejected", st == 400, st)
+    st, v2_installed = req("POST", themes_path, v2_pkg, owner_hdr)
+    check("install login v2 theme with layout", st == 201, (st, v2_installed))
+    v2_theme_id = v2_installed["id"]
+    st, v2_exported = req("GET", f"{themes_path}/{v2_theme_id}/package", headers=owner_hdr)
+    check("export preserves layout property", st == 200 and v2_exported == v2_pkg, (st, v2_exported))
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": v2_theme_id}, owner_hdr)
+    check("select login v2 theme for realm1", st == 204, st)
+
+    st, ctx_rt = req("GET", f"/browser/theme-context?return_to={return_to}")
+    check("theme-context resolves return_to", st == 200 and ctx_rt["resolved"] is True
+          and ctx_rt["realm_id"] == realm1 and ctx_rt["theme_layout"] == "keycloak.v2"
+          and ctx_rt["branding"]["primary_color"] == "#0066cc"
+          and ctx_rt["messages"]["en"]["Terms and conditions"] == "Acme service terms", (st, ctx_rt))
+    st, ctx_realm = req("GET", f"/browser/theme-context?realm_id={realm1}")
+    check("theme-context resolves realm_id", st == 200 and ctx_realm["resolved"] is True
+          and ctx_realm["branding"]["background_color"] == "#f5f7fa", (st, ctx_realm))
+
+    action_raw = "a1" * 32
+    action_hash = hashlib.sha256(action_raw.encode()).hexdigest()
+    sql(f"INSERT INTO action_tokens(token_hash,kind,tenant_id,user_id,realm_id,email,return_to,expires_at) "
+        f"VALUES (decode('{action_hash}','hex'),'reset_password','{tenant_id}','{owner_id}','{realm1}',"
+        f"'owner@acme.test','/realms/{realm1}/console/account',now()+interval '10 minutes');")
+    st, ctx_key = req("GET", f"/browser/theme-context?key={action_raw}")
+    check("theme-context resolves unexpired action token without consuming it", st == 200
+          and ctx_key["resolved"] is True and ctx_key["realm_id"] == realm1
+          and sql(f"SELECT count(*) FROM action_tokens WHERE token_hash=decode('{action_hash}','hex');") == "1",
+          (st, ctx_key))
+    st, ctx_bad_key = req("GET", f"/browser/theme-context?key={'b2' * 32}")
+    check("theme-context returns unresolved default for unknown key", st == 200
+          and ctx_bad_key["resolved"] is False and ctx_bad_key["branding"] is None, (st, ctx_bad_key))
+    st, ctx_foreign = req("GET", f"/browser/theme-context?return_to={urllib.parse.quote('//evil.example/x', safe='')}")
+    check("theme-context ignores unsafe return_to", st == 200 and ctx_foreign["resolved"] is False, (st, ctx_foreign))
+
+    st, ctx_sess = req("GET", "/browser/theme-context", headers={"Cookie": owner_hdr["Cookie"]})
+    check("theme-context resolves browser session cookie", st == 200 and ctx_sess["resolved"] is True
+          and ctx_sess["realm_id"] == realm1, (st, ctx_sess))
+
+    mfa_raw = "c3" * 48
+    mfa_hash = hashlib.sha256(mfa_raw.encode()).hexdigest()
+    owner_ver = sql(f"SELECT auth_version FROM users WHERE id='{owner_id}';")
+    sql(f"INSERT INTO mfa_pending(token_hash,tenant_id,user_id,return_to,first_factor,auth_version) "
+        f"VALUES (decode('{mfa_hash}','hex'),'{tenant_id}','{owner_id}','/realms/{realm1}/console/account','pwd',{owner_ver});")
+    st, ctx_mfa = req("GET", "/browser/theme-context", headers={"Cookie": f"identity_mfa={mfa_raw}"})
+    check("theme-context resolves pending MFA cookie", st == 200 and ctx_mfa["resolved"] is True
+          and ctx_mfa["realm_id"] == realm1, (st, ctx_mfa))
+
+    sql(f"INSERT INTO user_required_actions(tenant_id,user_id,action) VALUES "
+        f"('{tenant_id}','{owner_id}','TERMS_AND_CONDITIONS') ON CONFLICT DO NOTHING;")
+    st, terms_screen = req("GET", f"/browser/required-actions?return_to={return_to}",
+                           headers={"Cookie": owner_hdr["Cookie"], "Accept": "application/json"})
+    check("required-actions terms screen includes page_type and active theme", st == 200
+          and terms_screen.get("page_type") == "terms"
+          and terms_screen.get("theme", {}).get("layout") == "keycloak.v2"
+          and terms_screen.get("theme", {}).get("branding", {}).get("primary_color") == "#0066cc"
+          and terms_screen.get("theme", {}).get("messages", {}).get("en", {}).get("Terms and conditions") == "Acme service terms",
+          (st, terms_screen))
+    sql(f"DELETE FROM user_required_actions WHERE tenant_id='{tenant_id}' AND user_id='{owner_id}' AND action='TERMS_AND_CONDITIONS';")
+    sql(f"INSERT INTO user_required_actions(tenant_id,user_id,action) VALUES "
+        f"('{tenant_id}','{owner_id}','UPDATE_PROFILE') ON CONFLICT DO NOTHING;")
+    st, prof_screen = req("GET", f"/browser/required-actions?return_to={return_to}",
+                          headers={"Cookie": owner_hdr["Cookie"], "Accept": "application/json"})
+    check("required-actions update-profile screen includes page_type and active theme", st == 200
+          and prof_screen.get("page_type") == "update-profile"
+          and prof_screen.get("theme", {}).get("branding", {}).get("primary_color") == "#0066cc",
+          (st, prof_screen))
+    sql(f"DELETE FROM user_required_actions WHERE tenant_id='{tenant_id}' AND user_id='{owner_id}' AND action='UPDATE_PROFILE';")
+    st, _ = req("PUT", f"/realms/{realm1}/buyer-api/login-theme", {"theme_id": None}, owner_hdr)
+    st, _ = req("DELETE", f"{themes_path}/{v2_theme_id}", headers=owner_hdr)
+    check("uninstall login v2 theme after clearing realm selection", st == 204, st)
+    print("PASS 11: Login theme v2 context and screens")
 finally:
     sql(f"DELETE FROM user_sessions WHERE realm_id IN ('{realm1}','{realm2}');")
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)

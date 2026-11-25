@@ -1,8 +1,30 @@
-# Installable login themes
+# Installable login themes (Login v2)
 
 A workspace owner installs versioned theme packages into the tenant's theme library and
-selects one per environment (realm). This is the counterpart of Keycloak themes, limited to
-content that cannot run code. Evidence: track 8 in `evidence/KC-GAPS/checks.json`.
+selects one per environment (realm). This is the counterpart of Keycloak Login Theme v2
+(`keycloak.v2`, PatternFly 5 look), restricted to content that cannot execute code.
+Evidence: tracks 8 and 11 in `evidence/KC-GAPS/checks.json` and `evidence/KC-LOGIN-V2/results.json`.
+
+## Shipped default look (`keycloak.v2`) and page coverage
+
+Every interactive authentication page renders with the PatternFly 5 Login v2 centered card
+structure (`.pf-v5-c-login.kc-login`, `.pf-v5-c-login__header.kc-login-header`,
+`.pf-v5-c-login__main.login-main.kc-login-card`, `.kc-login-title`, `.kc-login-body`) and
+sets `data-kc-page` so installed themes can style all pages uniformly or target individual
+page types:
+
+| Keycloak page type | `data-kc-page` | Routes |
+| --- | --- | --- |
+| `login` | `login` | `/login`, `/browser/first-broker-login`, `/browser/passwordless` |
+| `register` | `register` | `/browser/signup` |
+| `reset` | `reset` | `/browser/reset-password`, `/browser/reset-password/confirm`, `UPDATE_PASSWORD` action |
+| `otp` | `otp` | `/browser/mfa`, `CONFIGURE_TOTP` action, `/browser/passwordless/code` |
+| `webauthn` | `webauthn` | `/browser/passkeys` |
+| `consent` | `consent` | `/browser/consent`, `/realms/{realm}/device`, `/realms/{realm}/protocol/openid-connect/logout` |
+| `error` | `error` | `/browser/error`, `/browser/denied`, screen refusal states |
+| `info` | `info` | `/browser/info`, `/browser/complete`, `/browser/verify-email`, `VERIFY_EMAIL` action, `/realms/{realm}/ciba` |
+| `update-profile` | `update-profile` | `UPDATE_PROFILE` action and hosted forms on `/browser/required-actions` |
+| `terms` | `terms` | `TERMS_AND_CONDITIONS` action on `/browser/required-actions` |
 
 ## Package format
 
@@ -11,8 +33,12 @@ content that cannot run code. Evidence: track 8 in `evidence/KC-GAPS/checks.json
   "name": "acme",
   "version": "1.0.0",
   "type": "login",
-  "properties": { "primary_color": "#123456", "background_color": "#fafafa" },
-  "css": ".login-main { border-radius: 4px }",
+  "properties": {
+    "primary_color": "#0066cc",
+    "background_color": "#fafafa",
+    "layout": "keycloak.v2"
+  },
+  "css": ".kc-login-card { border-radius: 8px } [data-kc-page='consent'] .kc-login-title { letter-spacing: -0.01em }",
   "messages": { "en": { "Sign in": "Log in to Acme" }, "fr": { "Sign in": "Connexion Acme" } },
   "logo": "<base64 PNG>",
   "favicon": "<base64 PNG or ICO>"
@@ -23,6 +49,8 @@ content that cannot run code. Evidence: track 8 in `evidence/KC-GAPS/checks.json
   `MAJOR.MINOR.PATCH`. A tenant can hold many versions; each name and version installs once.
 - `type`: only `login`. Account, admin and email themes are not supported. Email has its
   own templates (`docs/EMAIL-TEMPLATES.md`).
+- `properties.layout`: optional `"keycloak.v2"` (default PatternFly 5 centered card) or
+  `"split"` (two-column brand aside + form).
 - `css`: up to 64 KiB. The same rules as realm branding CSS apply: no `<script`,
   `</style`, `javascript:`, `expression(`, `@import`, `behavior:` or `-moz-binding`. The
   login page Content Security Policy also blocks external images, fonts and connections.
@@ -35,7 +63,7 @@ content that cannot run code. Evidence: track 8 in `evidence/KC-GAPS/checks.json
 
 ## API
 
-All routes need `admin:branding:manage` and a browser session (dashboard).
+Management routes need `admin:branding:manage` and a browser session (dashboard):
 
 | Route | Purpose |
 | --- | --- |
@@ -44,6 +72,7 @@ All routes need `admin:branding:manage` and a browser session (dashboard).
 | `GET /realms/{realm}/buyer-api/themes/{id}/package` | Export the package unchanged |
 | `DELETE /realms/{realm}/buyer-api/themes/{id}` | Uninstall (409 while any realm uses it) |
 | `PUT /realms/{realm}/buyer-api/login-theme` | Select `{"theme_id": id}` or clear with `null` |
+| `GET /browser/theme-context` | Resolve active login theme for `return_to`, `realm_id`, action `key`, or browser cookie |
 
 Theme images are served at `/browser/theme-assets/{id}/logo|favicon` only while an
 enabled realm uses the theme, with `nosniff` and a sandbox CSP. Install, uninstall and

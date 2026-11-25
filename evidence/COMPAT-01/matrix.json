@@ -97,9 +97,12 @@
       "keycloak": "New Login Theme",
       "kc_key": "LOGIN_V2",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-LOGIN-V2/results.json",
+        "evidence/KC-GAPS/checks.json"
+      ],
+      "difference": "Interactive login pages (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) render with a PatternFly 5 Login v2 centered card look (`keycloak.v2`) or optional two-column split layout, and apply the realm's installed theme package (CSS, colors, logo, favicon, per-locale text overrides) through `/browser/login-config`, `/browser/theme-context`, and server screen payloads. FreeMarker templates, scripts, and Keycloak theme JARs are not used. See `docs/THEMES.md`."
     },
     {
       "id": "feature.LOGIN_V1",
