@@ -307,7 +307,8 @@ def device_tests(create, realm, other, tenant, user, password, public, confident
         assert response[1]['error'] in ('unauthorized_client', 'invalid_request')
     # Run the code-entry, login and explicit approval flow in real Chrome.
     with sync_playwright() as pw:
-        chrome = pw.chromium.launch(channel='chrome', headless=True)
+        channel = 'chrome' if os.path.exists('/Applications/Google Chrome.app') else None
+        chrome = pw.chromium.launch(**({'channel': channel} if channel else {}), headless=True)
         context = chrome.new_context()
         page = context.new_page()
         d = expect(start(c), 200, 'Chrome device request')[1]

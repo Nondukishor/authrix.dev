@@ -441,8 +441,9 @@ def slo_suite(f, results):
     idp_post(logout_request(f, alias, 'alice', [])[1], 401, 'POST LogoutRequest without signature')
     idp_post(sign(template, 'attacker', node=f'{SAMLP}:LogoutRequest'), 401, 'POST LogoutRequest signed by untrusted key')
     idp_post(signed.replace('>alice<', '>bob<'), 401, 'POST NameID changed after signing')
+    signed_body = re.sub(r"^<\?xml[^>]*\?>\s*", "", signed)
     wrapped = (f'<samlp:LogoutRequest xmlns:samlp="{SAMLP}" xmlns:saml="{SAML}" ID="_evil{uuid.uuid4().hex}" Version="2.0" IssueInstant="{iso(0)}" '
-               f'Destination="{f.slo(alias)}"><saml:Issuer>{MOCK_IDP}</saml:Issuer><samlp:Extensions>{re.sub(r"^<\?xml[^>]*\?>\s*", "", signed)}</samlp:Extensions><saml:NameID>bob</saml:NameID></samlp:LogoutRequest>')
+               f'Destination="{f.slo(alias)}"><saml:Issuer>{MOCK_IDP}</saml:Issuer><samlp:Extensions>{signed_body}</samlp:Extensions><saml:NameID>bob</saml:NameID></samlp:LogoutRequest>')
     idp_post(wrapped, 401, 'XSW: signed request wrapped in an unsigned one')
     assert alive(b) and alive(c) and alive(d)
     r = idp_post(signed, 303, 'IdP-initiated POST LogoutRequest')

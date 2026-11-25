@@ -45,7 +45,7 @@ test('all 10 Keycloak login page types render PatternFly 5 v2 structure, pass WC
     },
     {
       pageType: 'register',
-      url: `/browser/signup?return_to=${encodeURIComponent(returnTo)}`,
+      url: '/browser/signup',
       heading: 'Create an account',
     },
     {

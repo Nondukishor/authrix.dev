@@ -1,6 +1,6 @@
 # Environment-level identity isolation design
 
-**Status:** approved mapping (owner confirmation 2026-11-08); implemented, with database, API and upgrade regressions passing on disposable databases as of 2026-11-10. Browser-driven and LDAP/SAML/Kerberos runtime regressions have not been run against this build; see "Verification and open gates".  
+**Status:** approved mapping (owner confirmation 2026-11-08); implemented and verified across database, upgrade, browser, and protocol runtime suites as of 2026-11-25 (`evidence/ENV-ISO-01/final-verification.json`).  
 **Goal:** each workspace environment has its own customer identity directory and authorization graph. The workspace owner must still be able to select and administer each environment.
 
 ## Current model traced
@@ -74,12 +74,15 @@ Server enforcement added in this slice:
 - **OAuth authorize**: a browser session from another environment of the same tenant is not a login; the browser is redirected to that environment's sign-in. Another tenant's session still receives `invalid_client`.
 - **Operator API** (`/v1`): user, role, group and root-organization creation accept an optional `realm_id`. A tenant must have an environment before it can hold directory data.
 
-## Verification and open gates
+## Verification and known limits
 
-Passing on disposable PostgreSQL databases (see `evidence/ENV-ISO-01/verification.json`): `scripts/environment_regression.py`, `scripts/environment_upgrade_regression.py`, and the smoke, authorization, SCIM, tokens, OAuth, security, clients, session, recovery-code and OIDC federation runtime suites, plus the invitation, passwordless, password-policy, social and hooks suites.
+Passing on disposable PostgreSQL databases, Docker-hosted protocol peers, and real Chromium browser suites (see `evidence/ENV-ISO-01/verification.json` and `evidence/ENV-ISO-01/final-verification.json`):
 
-Not yet run against this build, and required before ENV-ISO-01 can be marked done:
+- `scripts/environment_regression.py --web` (23 API/DB isolation groups, including same-environment and negative cross-environment unaffiliated user checks, plus 60 dashboard Playwright tests, live owner dashboard, and live HTTPS application consent + PKCE + UserInfo).
+- `scripts/environment_upgrade_regression.py` (rollback retry safety, row-count preservation, Development-only backfill, cutover session/grant revocation, and workspace-operator vs ordinary-role isolation).
+- `scripts/runtime_regression.py` across `--smoke`, `--authz`, `--scim`, `--tokens`, `--oauth`, `--security`, `--clients`, `--session`, `--recovery-codes`, `--fed`, `--console`, `--mfa` (`mfa_browser.py`), `--ext`, `--saml`, `--flows`, `--email-mfa`, `--ldap`, and `--kerberos`.
 
-- Browser-driven regressions (dashboard Playwright against the live API, `mfa_browser.py`, device-flow browser checks).
-- LDAP, SAML and Kerberos runtime suites, and the flows/email-MFA suites, which need their Docker-hosted peers (directory, IdP, KDC, mail sink).
-- Audit events are still tenant-scoped; the Activity feed and failed-login totals are not split by environment.
+Known limits:
+
+- Audit events remain tenant-scoped; the Activity feed and failed-login totals are not split by environment.
+- Operator `/v1` writes that omit `realm_id` target the tenant's first-created Development realm; realm-less tenants reject directory writes with HTTP 400.

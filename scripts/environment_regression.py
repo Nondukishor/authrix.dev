@@ -319,11 +319,13 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert cross_environment_token.returncode != 0, "cross-environment OAuth token was accepted"
     sql(f"DELETE FROM oauth_tokens WHERE client_pk='{development_client}'; "
         f"DELETE FROM oauth_clients WHERE id IN ('{development_client}','{staging_client}');")
+    duplicate_user = str(uuid4())
     duplicate_login = sql(
-        f"INSERT INTO users(id,tenant_id,realm_id,username) VALUES('{uuid4()}','{a}','{second}','owner');",
+        f"INSERT INTO users(id,tenant_id,realm_id,username) VALUES('{duplicate_user}','{a}','{second}','owner');",
         check=False,
     )
     assert duplicate_login.returncode == 0, "same username could not exist in a separate environment"
+    sql(f"DELETE FROM users WHERE id='{duplicate_user}';")
     print("PASS: directory users are realm-bound, workspace owners retain cross-environment administration, ordinary users and foreign memberships are denied")
 
     buyer_email = "buyer-owner@example.test"
@@ -433,6 +435,16 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     assert status == 200 and {user["username"] for user in dev_users} == {"owner", "reader"}, dev_users
     status, stage_users = call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/users")
     assert status == 200 and stage_users == [], stage_users
+    stage_unaffiliated = str(uuid4())
+    sql(f"INSERT INTO users(id,tenant_id,realm_id,username) VALUES('{stage_unaffiliated}','{a}','{second}','stage-unaffiliated');")
+    status, dev_users_after = call(dev, owner_session, path=f"/admin-api/orgs/{org}/users")
+    assert status == 200 and {user["username"] for user in dev_users_after} == {"owner", "reader"}, dev_users_after
+    assert call(dev, owner_session, path=f"/admin-api/orgs/{org}/users/{stage_unaffiliated}")[0] == 404
+    assert call(dev, owner_session, {"enabled": False}, path=f"/admin-api/orgs/{org}/users/{stage_unaffiliated}/enabled", method="PUT")[0] == 404
+    status, stage_users_with_unaffiliated = call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/users")
+    assert status == 200 and [u["username"] for u in stage_users_with_unaffiliated] == ["stage-unaffiliated"], stage_users_with_unaffiliated
+    assert call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/users/{stage_unaffiliated}")[0] == 200
+    sql(f"DELETE FROM users WHERE id='{stage_unaffiliated}';")
     status, stage_roles = call(second, owner_session, path=f"/admin-api/orgs/{staging_root}/roles")
     assert status == 200 and stage_roles == [], stage_roles
     for resource in ("users", "organizations", "roles"):
@@ -581,14 +593,16 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     ]
     print("PASS: redirect updates, tenant and realm isolation, stale edit and rotation, one-time secret, old credential rejection and audit")
 
-    openid, profile, foreign_scope = (str(uuid4()) for _ in range(3))
+    openid = sql(f"SELECT id FROM client_scopes WHERE realm_id='{dev}' AND name='openid';").stdout.strip()
+    account_scope = sql(f"SELECT id FROM client_scopes WHERE realm_id='{dev}' AND name='account';").stdout.strip()
+    foreign_scope = sql(f"SELECT id FROM client_scopes WHERE realm_id='{foreign}' AND name='openid';").stdout.strip()
+    profile = str(uuid4())
     sql(f"""
         INSERT INTO client_scopes(id, realm_id, tenant_id, name) VALUES
-          ('{openid}','{dev}','{a}','openid'),('{profile}','{dev}','{a}','profile'),
-          ('{foreign_scope}','{foreign}','{b}','openid');
+          ('{profile}','{dev}','{a}','profile');
     """)
     status, catalog = call(dev, owner_session, path="application-scopes")
-    assert status == 200 and [item["id"] for item in catalog] == [openid, profile]
+    assert status == 200 and [item["id"] for item in catalog] == [account_scope, openid, profile]
     scopes = {"expected_revision": 2, "assignments": [
         {"scope_id": openid, "kind": "default"}, {"scope_id": profile, "kind": "optional"}]}
     assert call(dev, owner_session, {**scopes, "assignments": [{"scope_id": foreign_scope, "kind": "default"}]},
@@ -739,7 +753,7 @@ def exercise(pg_bin, tmp, pg_port, api_port, process, https_origin, provider_iss
     status, summary = call(dev, owner_session, path="summary")
     assert status == 200 and summary["application_limit"] == 10 and summary["trial_ends_at"] is None
     used = int(sql(f"SELECT count(*) FROM oauth_clients c JOIN realms r ON r.id=c.realm_id "
-                   f"WHERE r.tenant_id='{a}' AND c.buyer_deleted_at IS NULL;").stdout.strip())
+                   f"WHERE r.tenant_id='{a}' AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL;").stdout.strip())
     fillers = []
     for index in range(9 - used):
         status, filler = create_app(dev if index % 2 else second, f"Filler {index}", "spa")

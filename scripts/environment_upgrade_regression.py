@@ -110,6 +110,9 @@ def exercise(pg_bin, tmp, port):
 
     after = scalar(counts).split(",")
     expected = before.split(",")
+    # Migration 0079 backfills admin:branding:manage onto the flagged Workspace owner role only.
+    expected[tables.index("role_permissions")] = str(int(expected[tables.index("role_permissions")]) + 1)
+    assert scalar(f"SELECT count(*) FROM role_permissions WHERE role_id='{reader_role}';") == "2"
     audit_added = int(after[-1]) - int(expected[-1])
     assert after[:-1] == expected[:-1], f"identity rows changed: {dict(zip(tables, zip(expected, after)))}"
     assert audit_added == 2, f"expected one backfill audit event per tenant, got {audit_added}"

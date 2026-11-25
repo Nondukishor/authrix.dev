@@ -159,8 +159,8 @@ pub(crate) async fn users(
     if term.chars().count() > 200 {
         return Err(invalid("search term too long"));
     }
-    let rows = sqlx::query(&format!("SELECT u.id,u.username,u.email,u.enabled,u.email_verified,extract(epoch FROM {LAST_SIGN_IN})::bigint AS last_sign_in,coalesce(u.enabled AND coalesce({LAST_SIGN_IN},u.created_at)<now()-make_interval(days=>$5),false) AS inactive,coalesce(array_agg(DISTINCT o.name ORDER BY o.name) FILTER (WHERE o.name IS NOT NULL),'{{}}') AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u LEFT JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active LEFT JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND (m.organization_id IN (SELECT id FROM organization_reach($1,$2,$3)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m2 WHERE m2.tenant_id=u.tenant_id AND m2.user_id=u.id AND m2.active))) AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200"))
-        .bind(c.tenant).bind(org).bind(subtree).bind(&term).bind(INACTIVE_AFTER_DAYS)
+    let rows = sqlx::query(&format!("SELECT u.id,u.username,u.email,u.enabled,u.email_verified,extract(epoch FROM {LAST_SIGN_IN})::bigint AS last_sign_in,coalesce(u.enabled AND coalesce({LAST_SIGN_IN},u.created_at)<now()-make_interval(days=>$5),false) AS inactive,coalesce(array_agg(DISTINCT o.name ORDER BY o.name) FILTER (WHERE o.name IS NOT NULL),'{{}}') AS orgs,EXISTS(SELECT 1 FROM action_tokens a WHERE a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.kind='invitation' AND a.expires_at>now()) AS invitation_pending FROM users u LEFT JOIN memberships m ON m.tenant_id=u.tenant_id AND m.user_id=u.id AND m.active LEFT JOIN organizations o ON o.tenant_id=$1 AND o.id=m.organization_id WHERE u.tenant_id=$1 AND u.realm_id=$6 AND (m.organization_id IN (SELECT id FROM organization_reach($1,$2,$3)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m2 WHERE m2.tenant_id=u.tenant_id AND m2.user_id=u.id AND m2.active))) AND ($4='' OR strpos(lower(u.username),$4)>0 OR strpos(lower(coalesce(u.email,'')),$4)>0) GROUP BY u.id ORDER BY u.username LIMIT 200"))
+        .bind(c.tenant).bind(org).bind(subtree).bind(&term).bind(INACTIVE_AFTER_DAYS).bind(realm)
         .fetch_all(&s.pool).await.map_err(db_error)?;
     let list = rows
         .into_iter()
@@ -425,8 +425,8 @@ async fn placement(
     subtree: bool,
     target: Uuid,
 ) -> Result<(bool, bool), ApiError> {
-    let r = sqlx::query("WITH reach AS (SELECT id FROM organization_reach($1,$2,$3)), placed AS (SELECT organization_id FROM memberships WHERE tenant_id=$1 AND user_id=$4 AND active UNION SELECT organization_id FROM user_grant_organizations($1,$4)) SELECT (EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active AND m.organization_id IN (SELECT id FROM reach)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active))) AS inside, NOT EXISTS(SELECT 1 FROM placed WHERE organization_id NOT IN (SELECT id FROM reach)) AS contained")
-        .bind(c.tenant).bind(org).bind(subtree).bind(target)
+    let r = sqlx::query("WITH reach AS (SELECT id FROM organization_reach($1,$2,$3)), placed AS (SELECT organization_id FROM memberships WHERE tenant_id=$1 AND user_id=$4 AND active UNION SELECT organization_id FROM user_grant_organizations($1,$4)) SELECT (EXISTS(SELECT 1 FROM users u WHERE u.tenant_id=$1 AND u.realm_id=$5 AND u.id=$4) AND (EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active AND m.organization_id IN (SELECT id FROM reach)) OR ($3 AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.tenant_id=$1 AND m.user_id=$4 AND m.active)))) AS inside, NOT EXISTS(SELECT 1 FROM placed WHERE organization_id NOT IN (SELECT id FROM reach)) AS contained")
+        .bind(c.tenant).bind(org).bind(subtree).bind(target).bind(c.realm)
         .fetch_one(&s.pool).await.map_err(db_error)?;
     Ok((
         r.try_get("inside").map_err(db_error)?,

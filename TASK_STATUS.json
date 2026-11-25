@@ -652,7 +652,7 @@
         "Buyer email/password login requires a verified email and exactly one active workspace account with buyer-dashboard permission. When the same email has buyer access in multiple workspaces, use the workspace-specific sign-in link. Email-based account discovery is throttled, while per-IP/global edge rate limiting remains a deployment requirement.",
         "Sign-in Activity captures client IP only when TRUSTED_CLIENT_IP_HEADER names an ingress-overwritten header; the default Compose configuration leaves this unset. Existing events without metadata remain labeled as not recorded.",
         "Activity sign-in history is derived from retained session.started audit events. Signup creation times and failed-password-login aggregates begin at migration 0056; existing users remain unbackfilled and buyer email-discovery throttles are not attributed to a tenant chart.",
-        "Users, organizations, roles and memberships are isolated per environment (ENV-ISO-01, implemented; browser and LDAP/SAML/Kerberos regressions still pending). The workspace owner role spans every project workspace of the tenant. Audit events and the Activity feed remain tenant-wide.",
+        "Users, organizations, roles and memberships are isolated per environment (ENV-ISO-01, verified in evidence/ENV-ISO-01/final-verification.json). The workspace owner role spans every project workspace of the tenant. Audit events and the Activity feed remain tenant-wide.",
         "Hosted forms run at sign-in only; answers are stored per form and are not mapped to profile attributes or token claims. The Action Library configures signed webhook templates; versioned WebAssembly code actions with review, rollback and an isolated runner are tracked in ACTIONS-01."
       ]
     },
@@ -879,17 +879,18 @@
         "AUTHZ-01"
       ],
       "title": "Isolate identity directory and authorization by workspace environment while preserving workspace-wide operator access",
-      "status": "implemented_unverified",
+      "status": "done",
       "acceptance": "Realm-scoped identity data and same-environment database constraints; workspace-scoped operator access; tenant/environment enforcement in authentication, sessions, token flows, administration, SCIM and federation; Development-only legacy backfill without cloned identities/credentials; audit history preserved; positive and negative disposable-database/browser regressions.",
       "evidence": [
         "evidence/ENV-ISO-01/implementation.json",
         "evidence/ENV-ISO-01/protocol-isolation.json",
         "evidence/ENV-ISO-01/scim-isolation.json",
         "evidence/ENV-ISO-01/docker-startup.json",
-        "evidence/ENV-ISO-01/verification.json"
+        "evidence/ENV-ISO-01/verification.json",
+        "evidence/ENV-ISO-01/final-verification.json"
       ],
       "source": "docs/AUTH0-DASHBOARD-IMPLEMENTATION-PLAN.md",
-      "notes": "Owner confirmed the legacy mapping on 2026-11-08: existing tenant-wide directory data goes to Development only; other environments start empty; workspace owner remains able to manage all environments. 2026-11-10: implementation completed. Migration 0070 fixes defects found when 0069 first ran on disposable databases (trigger order, onboarding role provisioning, error codes, default-realm ordering) and widens the flagged operator role to every project workspace of its tenant, because a per-workspace operator was locked out of any workspace it created; this scope is an owner-reversible decision recorded in the design document. Console, buyer, sign-in lookup, authorize and operator API paths are bound to the request environment. Verified on disposable databases: environment and upgrade regressions, smoke, authz, SCIM, tokens, OAuth, security, clients, session, recovery-code, OIDC federation, invitation, passwordless, password-policy, social and hooks suites; 0070 applied to the local Compose database. Not done: browser-driven regressions and the LDAP/SAML/Kerberos/flows/email-MFA suites were not run against this build. Evidence: evidence/ENV-ISO-01/verification.json."
+      "notes": "Owner confirmed the legacy mapping on 2026-11-08: existing tenant-wide directory data goes to Development only; other environments start empty; workspace owner remains able to manage all environments. 2026-11-25: done. Fixed cross-realm unaffiliated user listing and placement in console_admin.rs (closing consoles.spec.mjs:159 and unaffiliated cross-environment user access) and conditional-UI passkey abort in passkey-browser.js. Verified across environment_regression.py --web (23 isolation groups + 60 Playwright tests + live owner dashboard + live HTTPS PKCE), environment_upgrade_regression.py, and runtime_regression.py --console, --mfa, --ext, --saml, --flows, --email-mfa, --ldap, and --kerberos. Audit events remain tenant-scoped."
     },
     {
       "id": "GAP-PKJWT",

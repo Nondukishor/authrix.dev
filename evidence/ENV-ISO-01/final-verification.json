@@ -1,0 +1,78 @@
+{
+  "task": "ENV-ISO-01",
+  "date": "2026-11-25",
+  "status": "done",
+  "summary": "All environment-level identity isolation acceptance gates passed across native macOS Rust builds, disposable PostgreSQL 17 clusters, Docker-backed protocol peers (OpenLDAP, MIT Kerberos KDC, Mailpit, Rust reference IdP), and real Chromium browser suites.",
+  "environment": {
+    "os": "macOS (Darwin arm64)",
+    "rust_build": "rustc/cargo 1.100.0 with Homebrew MIT krb5 1.22.3, pkgconf 3.0.11, and libxmlsec1 1.3.13",
+    "self_contained_postgres": "Disposable PostgreSQL 17.12 clusters via initdb/pg_ctl in temporary directories",
+    "runtime_postgres": "Throwaway databases created and dropped per run in Compose PostgreSQL 17",
+    "browser": "Playwright Chromium with CDP virtual WebAuthn authenticator and Next.js dashboard (HTTP and self-signed HTTPS)",
+    "data": "Synthetic disposable test data only; no secrets, tokens, or real identities logged or stored."
+  },
+  "defects_found_and_fixed_in_final_verification": [
+    "console_admin::users omitted u.realm_id = realm when listing unaffiliated users, leaking unaffiliated users from sibling realms of the same tenant to organization administrators (fixed in backend/crates/identity-api/src/console_admin.rs; resolved consoles.spec.mjs:159 and added positive/negative assertions in scripts/environment_regression.py).",
+    "console_admin::placement omitted target user realm check when evaluating unaffiliated user placement under a root subtree grant, allowing cross-environment inspection/mutation of unaffiliated users (fixed in backend/crates/identity-api/src/console_admin.rs and covered by negative HTTP assertions in scripts/environment_regression.py).",
+    "passkey-browser.js trapped the conditional-mediation AbortController inside startConditionalUi(), so blurring #pk-user to click #pk-signin left conditional WebAuthn pending and raised 'A request is already pending.' in Chromium (fixed in backend/crates/identity-api/src/passkey-browser.js).",
+    "scripts/kerberos_regression.py created a cross-tenant user before creating an environment in that tenant; updated to assert 400 on realm-less user creation and create the foreign realm first.",
+    "scripts/environment_upgrade_regression.py updated to account for migration 0079 backfilling admin:branding:manage onto the flagged Workspace owner role while keeping non-operator roles unchanged."
+  ],
+  "commands": [
+    {
+      "command": "cargo test --workspace --locked --manifest-path backend/Cargo.toml",
+      "exit_code": 0,
+      "summary": "167 unit tests passed across identity-api (148, including xmlsec1 SAML verification), identity-domain (10), identity-action-runner (8), and reference_idp (1)."
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --locked --manifest-path backend/Cargo.toml -- -D warnings",
+      "exit_code": 0,
+      "summary": "Zero warnings across all crates and targets."
+    },
+    {
+      "command": "PG_BIN=/opt/homebrew/opt/postgresql@17/bin .venv/bin/python scripts/environment_upgrade_regression.py",
+      "exit_code": 0,
+      "summary": "5/5 PASS groups: rollback retry safety, row-count preservation, audit preservation + per-tenant backfill event, Development-only backfill with empty Stage, session/grant cutover, and workspace-operator vs ordinary-role isolation."
+    },
+    {
+      "command": "PG_BIN=/opt/homebrew/opt/postgresql@17/bin .venv/bin/python scripts/environment_regression.py --web",
+      "exit_code": 0,
+      "summary": "23/23 API/DB isolation PASS groups (including cross-environment unaffiliated user list/read/disable denial), 60/60 dashboard Playwright tests, live owner dashboard against disposable API, and live HTTPS application consent+PKCE+UserInfo after signing-key rotation."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --console --port 18570",
+      "exit_code": 0,
+      "summary": "10/10 admin and account console browser tests passed, including multi-realm org-admin user isolation."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --mfa --port 18581",
+      "exit_code": 0,
+      "summary": "mfa_regression.py and real-browser mfa_browser.py (password+TOTP, CSRF logout refusal, WebAuthn virtual authenticator enrollment/login, RP ID/origin mismatch refusal, step-up, revoke-all) passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --ext --port 18592",
+      "exit_code": 0,
+      "summary": "ext_regression.py (including browser device-code approval) and advanced_ext_regression.py (PAR, DPoP, CIBA, token exchange, RP logout) passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --saml --port 18573",
+      "exit_code": 0,
+      "summary": "Signed/encrypted SAML ACS, malicious wrapping/signature fixtures, front-channel SLO, and SP key rollover passed against reference_idp."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --flows --port 18574 && .venv/bin/python scripts/runtime_regression.py --email-mfa --port 18575",
+      "exit_code": 0,
+      "summary": "Required actions, recovery/verification via disposable Mailpit SMTP, first-broker-login, and email OTP MFA passed."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --ldap --port 18576 && .venv/bin/python scripts/runtime_regression.py --kerberos --port 18587",
+      "exit_code": 0,
+      "summary": "Realm-scoped LDAPS sync/bind against disposable OpenLDAP TLS and SPNEGO authentication/downgrade refusals against disposable MIT KDC passed."
+    }
+  ],
+  "known_limits": [
+    "Audit events remain tenant-scoped: the Activity feed and failed-login totals are not split by environment.",
+    "Operator /v1 writes that omit realm_id resolve to the tenant's first-created Development realm; tenants without any environment reject directory writes with 400.",
+    "Team roles are provisioned in the onboarding Development environment; additional environments begin empty."
+  ]
+}

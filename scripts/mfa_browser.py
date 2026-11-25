@@ -58,7 +58,8 @@ def main():
         return jwt.decode(token['id_token'], key, algorithms=['RS256'], issuer=issuer, audience='browser-client')
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel='chrome', headless=True)
+        channel = 'chrome' if os.path.exists('/Applications/Google Chrome.app') else None
+        browser = p.chromium.launch(**({'channel': channel} if channel else {}), headless=True)
         context = browser.new_context()
         # Redirect-followed requests bypass Playwright routing, so read the code from the server's 303 Location.
         callbacks = []

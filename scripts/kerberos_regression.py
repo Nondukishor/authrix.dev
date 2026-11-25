@@ -136,6 +136,8 @@ def main():
     expect(call('PATCH', f'/v1/realms/{other}/identity-providers/corp', {'enabled': True}, admin), 204, 'enable other')
     alice = post('/v1/users', {'tenant_id': tenant, 'username': 'alice'}, 201, 'alice')['id']
     stranger = post('/v1/tenants', {'slug': 'kerb-x-' + uuid.uuid4().hex[:8]}, 201, 'other tenant')['id']
+    expect(call('POST', '/v1/users', {'tenant_id': stranger, 'username': 'alice'}, admin), 400, 'realm-less tenant user rejected')
+    post('/v1/realms', {'tenant_id': stranger, 'name': 'main'}, 201, 'foreign realm')
     foreign = post('/v1/users', {'tenant_id': stranger, 'username': 'alice'}, 201, 'foreign user')['id']
 
     def neg(tok, realm_id=realm, alias='corp', extra=None, authorization=None):
