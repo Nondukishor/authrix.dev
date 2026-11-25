@@ -4,10 +4,12 @@ import { api, DashboardError } from "@/lib/buyer-api";
 import { useText } from "@identity/i18n/text";
 import { identityColors } from "@identity/ui/tokens";
 import { Alert, Box, Button, Chip, Stack } from "@mui/material";
+import AutoFixHighRounded from "@mui/icons-material/AutoFixHighRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import UploadFileRounded from "@mui/icons-material/UploadFileRounded";
 import { useCallback, useEffect, useState } from "react";
+import { QuickThemeEditor, type ThemePackage } from "./quick-theme-editor";
 
 export type LoginTheme = {
   id: string;
@@ -26,6 +28,9 @@ export function LoginThemesSection({ realm }: { realm: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorSeed, setEditorSeed] = useState<ThemePackage | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
 
   const load = useCallback(async () => {
     setThemes(await api<LoginTheme[]>(`/realms/${realm}/buyer-api/themes`));
@@ -91,6 +96,50 @@ export function LoginThemesSection({ realm }: { realm: string }) {
       URL.revokeObjectURL(url);
     }, tx("Theme exported."));
 
+  const openBlankEditor = () => {
+    setError("");
+    setMessage("");
+    setEditorSeed(null);
+    setEditorKey((k) => k + 1);
+    setEditorOpen(true);
+  };
+
+  const customizeTheme = async (theme: LoginTheme) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const pkg = await api<ThemePackage>(`/realms/${realm}/buyer-api/themes/${theme.id}/package`);
+      setEditorSeed(pkg);
+      setEditorKey((k) => k + 1);
+      setEditorOpen(true);
+    } catch (e) {
+      setError(e instanceof DashboardError || e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installFromEditor = (pkg: ThemePackage, applyNow: boolean) =>
+    run(
+      async () => {
+        const created = await api<LoginTheme>(`/realms/${realm}/buyer-api/themes`, {
+          method: "POST",
+          body: JSON.stringify(pkg),
+        });
+        if (applyNow) {
+          await api(`/realms/${realm}/buyer-api/login-theme`, {
+            method: "PUT",
+            body: JSON.stringify({ theme_id: created.id }),
+          });
+        }
+        setEditorOpen(false);
+      },
+      applyNow
+        ? tx("Theme built, installed, and applied to this environment.")
+        : tx("Theme built and installed."),
+    );
+
   const active = themes.find((t) => t.selected_by.includes(realm));
 
   return (
@@ -131,12 +180,29 @@ export function LoginThemesSection({ realm }: { realm: string }) {
             }}
           />
         </Button>
+        <Button
+          variant="outlined"
+          startIcon={<AutoFixHighRounded />}
+          disabled={busy}
+          onClick={openBlankEditor}
+        >
+          {tx("Quick Theme builder")}
+        </Button>
         {active ? (
           <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
             {tx("Use default look")}
           </Button>
         ) : null}
       </Stack>
+      {editorOpen ? (
+        <QuickThemeEditor
+          key={editorKey}
+          initialPackage={editorSeed}
+          busy={busy}
+          onClose={() => setEditorOpen(false)}
+          onInstall={installFromEditor}
+        />
+      ) : null}
       {themes.length === 0 ? (
         <Box component="p" sx={{ fontSize: "0.875rem", color: identityColors.muted }}>
           {tx("No themes are installed.")}
@@ -180,6 +246,14 @@ export function LoginThemesSection({ realm }: { realm: string }) {
                       {tx("Apply")}
                     </Button>
                   ) : null}
+                  <Button
+                    size="small"
+                    startIcon={<AutoFixHighRounded />}
+                    disabled={busy}
+                    onClick={() => void customizeTheme(theme)}
+                  >
+                    {tx("Customize")}
+                  </Button>
                   <Button
                     size="small"
                     startIcon={<DownloadRounded />}

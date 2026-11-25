@@ -346,9 +346,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Optional legacy look selectable per realm without new markup capabilities.
   - **Decision:** Deprecated in Keycloak; confirm it is wanted before building.
 
-- [ ] **KC-QUICK-THEME [P2]** WYSIWYG theme configuration tool
+- [x] **KC-QUICK-THEME [P2]** WYSIWYG theme configuration tool
   - Keycloak: `QUICK_THEME` (EXPERIMENTAL). Depends: GAP-THEMES
   - Done when: Dashboard editor that edits colors, logo, favicon, CSS and text with live preview and produces an installable theme package; no template or script editing.
+  - 2026-11-25: done. `quick-theme-editor.tsx` integrated into `login-themes.tsx` (Quick Theme builder + Customize installed theme), live scriptless CSP-locked iframe preview across all 10 login page types, JSON package export and direct install/apply, WCAG 2.1 AA and live E2E verified (`evidence/KC-QUICK-THEME/`).
 
 - [ ] **KC-DOCKER [P2]** Docker Registry v2 token authentication protocol
   - Keycloak: `DOCKER` (DISABLED_BY_DEFAULT). Depends: OAUTH-01

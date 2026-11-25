@@ -1,0 +1,34 @@
+{
+  "task": "KC-QUICK-THEME",
+  "keycloak_feature": "QUICK_THEME",
+  "date": "2026-11-25",
+  "status": "done",
+  "summary": "Implemented dashboard WYSIWYG Quick Theme visual editor (apps/dashboard/app/components/quick-theme-editor.tsx) integrated into Branding -> Login themes (login-themes.tsx) for creating and customizing versioned login theme packages without templates or scripts.",
+  "capabilities": [
+    "Edits theme name, version (auto-bumping PATCH when customizing an installed theme), layout (keycloak.v2 or split), primary_color, background_color, PNG logo, PNG/ICO favicon, custom CSS, and per-locale message overrides.",
+    "Renders a live WYSIWYG preview across all 10 Keycloak login page types inside a scriptless, CSP-locked iframe (sandbox='allow-same-origin' without allow-scripts; Content-Security-Policy default-src 'none'; img-src data:; style-src 'unsafe-inline').",
+    "Downloads an installable .json theme package or installs and applies it directly via POST /realms/{realm}/buyer-api/themes and PUT /realms/{realm}/buyer-api/login-theme.",
+    "Rejects disallowed CSS directives (<script, </style, @import, javascript:, expression(, behavior:, -moz-binding), non-PNG/ICO assets, invalid locales, and control characters client-side and server-side; exposes no template or script editing."
+  ],
+  "commands": [
+    {
+      "command": "pnpm --dir apps/dashboard exec tsc --noEmit && pnpm --dir apps/dashboard exec eslint --max-warnings 0 app/components/quick-theme-editor.tsx app/components/login-themes.tsx e2e/quick-theme.spec.mjs e2e/quick-theme-live.spec.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "WEB_TEST_PORT=13127 pnpm --dir apps/dashboard exec playwright test e2e/quick-theme.spec.mjs",
+      "exit_code": 0,
+      "summary": "2/2 passed: WCAG 2.1 AA axe check, live preview style/layout/asset/locale checks, package download schema check, Customize version bump, and unsafe CSS/non-PNG/invalid locale negatives."
+    },
+    {
+      "command": ".venv/bin/python scripts/runtime_regression.py --quick-theme --port 18595",
+      "exit_code": 0,
+      "summary": "Live end-to-end Chromium + Next.js + disposable Rust API + PostgreSQL check: owner builds, exports, installs, and applies a theme in Quick Theme and verifies live /login styling, logo, and text overrides."
+    },
+    {
+      "command": ".venv/bin/python scripts/check_keycloak_matrix.py --write",
+      "exit_code": 0,
+      "summary": "QUICK_THEME updated from absent to local with evidence."
+    }
+  ]
+}

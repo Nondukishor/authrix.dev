@@ -1,0 +1,18 @@
+[
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 1,
+    "exit_code": 0,
+    "migrations": 95
+  },
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
+    "exit_code": 0,
+    "migrations": 95
+  },
+  {
+    "command": "pnpm --dir apps/dashboard exec playwright test e2e/quick-theme-live.spec.mjs",
+    "exit_code": 0
+  }
+]

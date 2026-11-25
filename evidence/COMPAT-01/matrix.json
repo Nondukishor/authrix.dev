@@ -120,9 +120,12 @@
       "keycloak": "WYSIWYG theme configuration tool",
       "kc_key": "QUICK_THEME",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-QUICK-THEME/results.json",
+        "evidence/KC-QUICK-THEME/runtime-results.json"
+      ],
+      "difference": "The dashboard Branding page provides a Quick Theme visual editor (and Customize on installed themes) that edits colors, layout (`keycloak.v2` or `split`), PNG logo, PNG/ICO favicon, sanitized CSS, and per-locale text overrides with a live preview across all 10 login page types in a scriptless CSP-locked iframe, and downloads or installs/applies a standard login theme package. FreeMarker templates, scripts, and Keycloak theme JARs are not offered. See `docs/THEMES.md`."
     },
     {
       "id": "feature.DOCKER",

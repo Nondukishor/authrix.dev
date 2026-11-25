@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ✓  1 e2e/quick-theme-live.spec.mjs:114:1 › Quick Theme builder creates, exports, installs, and applies a live login theme end-to-end (3.4s)
+
+  1 passed (5.4s)

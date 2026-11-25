@@ -960,3 +960,11 @@
 - Negative tests: cross-environment unaffiliated user list/read/disable denied (404); cross-environment membership, token, role grant, organization mutation, and ordinary-admin console access denied; realm-less tenant user creation rejected (400); cross-realm Kerberos ticket rejected (403); WebAuthn RP ID/origin mismatch and cross-site logout CSRF rejected.
 - Blockers: none. Known limit: `audit_events` and the Activity feed remain tenant-scoped.
 - Next task: KC-QUICK-THEME.
+
+#### 2026-11-25 — KC-QUICK-THEME
+- Changes: Built `apps/dashboard/app/components/quick-theme-editor.tsx` and integrated it into `apps/dashboard/app/components/login-themes.tsx` (`Quick Theme builder` + `Customize` on installed themes with automatic patch version bump). Supports editing theme name, version, layout (`keycloak.v2` | `split`), primary/background colors, PNG logo, PNG/ICO favicon, sanitized CSS, and per-locale message overrides with live preview across all 10 Keycloak login page types inside a scriptless CSP-locked `<iframe sandbox="allow-same-origin">`, plus `.json` package download and direct install/apply. Added `apps/dashboard/e2e/quick-theme.spec.mjs`, `apps/dashboard/e2e/quick-theme-live.spec.mjs`, `runtime_regression.py --quick-theme`, `docs/THEMES.md` section, and updated compatibility matrix `QUICK_THEME` -> `local`.
+- Command and exit code: `tsc --noEmit` (0); `eslint --max-warnings 0` (0); `playwright test e2e/quick-theme.spec.mjs` (0, 2/2 incl. axe WCAG 2.1 AA); `runtime_regression.py --quick-theme --port 18595` (0); `check_keycloak_matrix.py --write` (0, `local=52 absent=25`).
+- Evidence location: `evidence/KC-QUICK-THEME/`.
+- Negative tests: `@import`, `</style><script>`, and `javascript:` CSS blocked client-side and excluded from preview; non-PNG logo and malformed locale codes rejected; no template or script inputs offered.
+- Blockers: none.
+- Next task: KC-CLIENT-AUTH-FEDERATED.

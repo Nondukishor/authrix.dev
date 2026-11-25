@@ -1142,11 +1142,19 @@
         "GAP-THEMES"
       ],
       "title": "WYSIWYG theme configuration tool",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Dashboard editor that edits colors, logo, favicon, CSS and text with live preview and produces an installable theme package; no template or script editing.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-QUICK-THEME/results.json",
+        "evidence/KC-QUICK-THEME/runtime-results.json",
+        "evidence/KC-QUICK-THEME/integration-smoke.log",
+        "apps/dashboard/app/components/quick-theme-editor.tsx",
+        "apps/dashboard/e2e/quick-theme.spec.mjs",
+        "apps/dashboard/e2e/quick-theme-live.spec.mjs",
+        "docs/THEMES.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature QUICK_THEME (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature QUICK_THEME (EXPERIMENTAL). 2026-11-25: done. QuickThemeEditor in Branding -> Login themes edits name, version, layout (keycloak.v2 | split), primary/background colors, PNG logo, PNG/ICO favicon, sanitized CSS, and per-locale text overrides with live preview across all 10 login page types inside a scriptless CSP-locked iframe, and downloads or installs/applies a standard .json theme package. No template or script editing."
     },
     {
       "id": "KC-DOCKER",
