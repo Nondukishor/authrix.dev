@@ -309,9 +309,12 @@
       "keycloak": "Kubernetes service accounts trust relationship provider",
       "kc_key": "KUBERNETES_SERVICE_ACCOUNTS",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/summary.json",
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/runtime-results.json"
+      ],
+      "difference": "Operators register Kubernetes clusters per realm (`/v1/realms/{realm}/kubernetes-clusters`) with a canonical HTTPS `issuer` and either an inline JWKS (`kubectl get --raw /openid/v1/jwks`) or an SSRF-guarded HTTPS `jwks_uri`, and bind confidential `kubernetes_jwt` clients to `(cluster, namespace, service_account)`. Clients authenticate with short-lived projected ServiceAccount tokens (`system:serviceaccount:<ns>:<sa>`, <= 900 s) verified against the cluster JWKS, `iss`, `sub`, structured `kubernetes.io` namespace/account claims, `aud`, `iat`, `nbf`, and single-use `jti`; verified against a disposable `kind` Kubernetes cluster. See `docs/OAUTH-EXTENSIONS.md`."
     },
     {
       "id": "feature.KERBEROS",
@@ -665,9 +668,10 @@
       "evidence": [
         "evidence/GAP-PKJWT/private-key-jwt.json",
         "evidence/KC-CLIENT-AUTH-FEDERATED/summary.json",
-        "evidence/KC-SPIFFE/summary.json"
+        "evidence/KC-SPIFFE/summary.json",
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/summary.json"
       ],
-      "difference": "Clients authenticate with a secret (Basic or post), client_secret_jwt (HS256, secret kept encrypted), private_key_jwt with an inline JWK set or a guarded HTTPS jwks_uri (RS256, PS256, ES256), federated_jwt assertions signed by an enabled OIDC identity provider in the same realm, or spiffe_jwt SPIFFE JWT-SVIDs verified against a realm SPIFFE trust domain bundle. X.509 mTLS is not implemented."
+      "difference": "Clients authenticate with a secret (Basic or post), client_secret_jwt (HS256, secret kept encrypted), private_key_jwt with an inline JWK set or a guarded HTTPS jwks_uri (RS256, PS256, ES256), federated_jwt assertions signed by an enabled OIDC identity provider in the same realm, spiffe_jwt SPIFFE JWT-SVIDs verified against a realm SPIFFE trust domain bundle, or kubernetes_jwt projected Kubernetes service-account tokens verified against a realm Kubernetes cluster JWKS. X.509 mTLS is not implemented."
     },
     {
       "id": "core.oidc-provider",

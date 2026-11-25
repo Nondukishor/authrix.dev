@@ -1025,6 +1025,7 @@ pub(super) async fn authenticate_client(
     let extra = sqlx::query(
         "SELECT secret_jwt_encrypted, jwks_uri, federated_idp_id, federated_subject,
             spiffe_trust_domain_id, spiffe_id,
+            k8s_cluster_id, k8s_namespace, k8s_service_account,
             floor(extract(epoch FROM now()-jwks_fetched_at))::bigint AS jwks_age
          FROM oauth_clients WHERE id=$1",
     )
@@ -1039,9 +1040,16 @@ pub(super) async fn authenticate_client(
     let spiffe_td: Option<Uuid> = extra.try_get("spiffe_trust_domain_id").map_err(db_error)?;
     let spiffe_id: Option<String> = extra.try_get("spiffe_id").map_err(db_error)?;
     let spiffe = spiffe_td.zip(spiffe_id);
+    let k8s_cluster: Option<Uuid> = extra.try_get("k8s_cluster_id").map_err(db_error)?;
+    let k8s_ns: Option<String> = extra.try_get("k8s_namespace").map_err(db_error)?;
+    let k8s_sa: Option<String> = extra.try_get("k8s_service_account").map_err(db_error)?;
+    let kubernetes = match (k8s_cluster, k8s_ns, k8s_sa) {
+        (Some(c), Some(ns), Some(sa)) => Some((c, ns, sa)),
+        _ => None,
+    };
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
-        // A key-registered, federated, or SPIFFE client has no secret, so this path always rejects it.
-        if secret_jwt.is_some() || federated.is_some() || spiffe.is_some() {
+        // A key-registered, federated, SPIFFE, or Kubernetes client has no secret, so this path always rejects it.
+        if secret_jwt.is_some() || federated.is_some() || spiffe.is_some() || kubernetes.is_some() {
             return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
         }
         let secret = client_auth_secret(headers, client_id, auth.secret)?;
@@ -1079,7 +1087,12 @@ pub(super) async fn authenticate_client(
                 .open_bound(&client_assertion::secret_aad(pk), &sealed)
         })
         .transpose()?;
-    if jwks.is_none() && secret.is_none() && federated.is_none() && spiffe.is_none() {
+    if jwks.is_none()
+        && secret.is_none()
+        && federated.is_none()
+        && spiffe.is_none()
+        && kubernetes.is_none()
+    {
         return Err(invalid_client());
     }
     let keys = client_assertion::ClientKeys {
@@ -1089,6 +1102,7 @@ pub(super) async fn authenticate_client(
         secret,
         federated,
         spiffe,
+        kubernetes,
     };
     let method =
         client_assertion::verify(s, realm, pk, client_id, keys, assertion, headers).await?;

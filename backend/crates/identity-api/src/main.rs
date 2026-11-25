@@ -34,6 +34,7 @@ mod hooks;
 mod hostname;
 mod impersonation;
 mod kms;
+mod kubernetes;
 mod login_security;
 mod mfa;
 mod oauth;
@@ -509,8 +510,17 @@ struct RegisterClient {
     /// Expected SPIFFE ID (`spiffe://<trust-domain>/<path>`) for `spiffe_jwt` (`KC-SPIFFE`).
     #[serde(default)]
     spiffe_id: Option<String>,
+    /// Kubernetes cluster alias in the same realm for `kubernetes_jwt` (`KC-KUBERNETES-SERVICE-ACCOUNTS`).
+    #[serde(default)]
+    kubernetes_cluster_alias: Option<String>,
+    /// Kubernetes namespace (DNS-1123 label) for `kubernetes_jwt`.
+    #[serde(default)]
+    kubernetes_namespace: Option<String>,
+    /// Kubernetes service account name (DNS-1123 subdomain) for `kubernetes_jwt`.
+    #[serde(default)]
+    kubernetes_service_account: Option<String>,
     /// RFC 7591 / Keycloak method: `none`, `client_secret_basic`, `client_secret_post`,
-    /// `client_secret_jwt`, `private_key_jwt`, `federated_jwt`, or `spiffe_jwt`. Derived from the other fields when omitted.
+    /// `client_secret_jwt`, `private_key_jwt`, `federated_jwt`, `spiffe_jwt`, or `kubernetes_jwt`.
     #[serde(default)]
     token_endpoint_auth_method: Option<String>,
 }
@@ -544,6 +554,12 @@ struct Client {
     federated_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     spiffe_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kubernetes_cluster_alias: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kubernetes_namespace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kubernetes_service_account: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_secret: Option<String>,
 }
@@ -642,8 +658,18 @@ async fn register_client(
     };
     let has_federated = req.federated_idp_alias.is_some();
     let has_spiffe = req.spiffe_id.is_some();
+    let k8s_count = usize::from(req.kubernetes_cluster_alias.is_some())
+        + usize::from(req.kubernetes_namespace.is_some())
+        + usize::from(req.kubernetes_service_account.is_some());
+    if k8s_count != 0 && k8s_count != 3 {
+        return Err(invalid(
+            "kubernetes_cluster_alias, kubernetes_namespace and kubernetes_service_account must be provided together",
+        ));
+    }
+    let has_k8s = k8s_count == 3;
     let method = match req.token_endpoint_auth_method.as_deref() {
         None if !confidential => "none",
+        None if has_k8s => "kubernetes_jwt",
         None if has_spiffe => "spiffe_jwt",
         None if has_federated => "federated_jwt",
         None if has_keys => "private_key_jwt",
@@ -654,16 +680,18 @@ async fn register_client(
         Some("private_key_jwt") => "private_key_jwt",
         Some("federated_jwt") => "federated_jwt",
         Some("spiffe_jwt") => "spiffe_jwt",
+        Some("kubernetes_jwt") => "kubernetes_jwt",
         Some(_) => return Err(invalid("unsupported token_endpoint_auth_method")),
     };
     if (method == "none") == confidential
         || (method == "private_key_jwt") != has_keys
         || (method == "federated_jwt") != has_federated
         || (method == "spiffe_jwt") != has_spiffe
+        || (method == "kubernetes_jwt") != has_k8s
         || (req.jwks.is_some() && req.jwks_uri.is_some())
     {
         return Err(invalid(
-            "token_endpoint_auth_method does not match confidential, jwks, jwks_uri, federated and spiffe_id fields",
+            "token_endpoint_auth_method does not match confidential, jwks, jwks_uri, federated, spiffe_id and kubernetes fields",
         ));
     }
     if let Some(jwks) = &req.jwks {
@@ -685,6 +713,18 @@ async fn register_client(
             (Some(td_id), Some(normalized))
         }
         None => (None, None),
+    };
+    let (k8s_cluster_id, k8s_namespace, k8s_service_account) = match (
+        &req.kubernetes_cluster_alias,
+        &req.kubernetes_namespace,
+        &req.kubernetes_service_account,
+    ) {
+        (Some(alias), Some(ns), Some(sa)) => {
+            let (cid, clean_ns, clean_sa) =
+                kubernetes::resolve_cluster_for_client(&s, req.realm_id, alias, ns, sa).await?;
+            (Some(cid), Some(clean_ns), Some(clean_sa))
+        }
+        _ => (None, None, None),
     };
     // A remote key set is fetched (and validated) once now, so a bad URL fails registration.
     let jwks = match &req.jwks_uri {
@@ -730,8 +770,8 @@ async fn register_client(
         _ => None,
     };
     let row = sqlx::query(
-        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject,spiffe_trust_domain_id,spiffe_id)
-         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22,$23,$24
+        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject,spiffe_trust_domain_id,spiffe_id,k8s_cluster_id,k8s_namespace,k8s_service_account)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22,$23,$24,$25,$26,$27
          FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id",
     )
     .bind(id)
@@ -758,6 +798,9 @@ async fn register_client(
     .bind(&federated_subject)
     .bind(spiffe_trust_domain_id)
     .bind(&spiffe_id)
+    .bind(k8s_cluster_id)
+    .bind(&k8s_namespace)
+    .bind(&k8s_service_account)
     .fetch_optional(&s.pool)
     .await
     .map_err(|e| match &e {
@@ -775,6 +818,14 @@ async fn register_client(
             (
                 StatusCode::CONFLICT,
                 "spiffe_id is already bound to another client in this realm".into(),
+            )
+        }
+        sqlx::Error::Database(db)
+            if db.constraint() == Some("oauth_clients_k8s_unique") =>
+        {
+            (
+                StatusCode::CONFLICT,
+                "kubernetes cluster, namespace and service account are already bound to another client".into(),
             )
         }
         _ => db_error(e),
@@ -811,6 +862,9 @@ async fn register_client(
             federated_idp_alias: req.federated_idp_alias,
             federated_subject,
             spiffe_id,
+            kubernetes_cluster_alias: req.kubernetes_cluster_alias,
+            kubernetes_namespace: k8s_namespace,
+            kubernetes_service_account: k8s_service_account,
             client_secret: secret,
         }),
     ))
@@ -1438,6 +1492,14 @@ async fn main() {
         .route(
             "/v1/realms/{realm_id}/spiffe-trust-domains/{trust_domain}",
             axum::routing::patch(spiffe::update).delete(spiffe::delete),
+        )
+        .route(
+            "/v1/realms/{realm_id}/kubernetes-clusters",
+            get(kubernetes::list).post(kubernetes::create),
+        )
+        .route(
+            "/v1/realms/{realm_id}/kubernetes-clusters/{alias}",
+            axum::routing::patch(kubernetes::update).delete(kubernetes::delete),
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes",

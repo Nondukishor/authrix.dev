@@ -551,7 +551,7 @@ try:
     check("client policy needs the operator bearer", st == 401, st)
     st, pol = req("GET", policy_path, headers=admin_hdr)
     check("default policy allows every method", st == 200 and pol["require_par"] is False
-          and sorted(pol["client_auth_methods"]) == ["client_secret", "client_secret_jwt", "federated_jwt", "none", "private_key_jwt", "spiffe_jwt"], (st, pol))
+          and sorted(pol["client_auth_methods"]) == ["client_secret", "client_secret_jwt", "federated_jwt", "kubernetes_jwt", "none", "private_key_jwt", "spiffe_jwt"], (st, pol))
     base_policy = {"require_confidential": False, "client_auth_methods": ["none", "client_secret", "private_key_jwt"],
                    "require_par": False, "require_dpop": False}
     for bad, label in ((dict(base_policy, client_auth_methods=["mtls"]), "unknown method"),

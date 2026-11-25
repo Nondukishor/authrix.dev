@@ -10,13 +10,14 @@
 //! registered before a policy change stops working rather than bypassing it.
 use super::*;
 
-pub(crate) const AUTH_METHODS: [&str; 6] = [
+pub(crate) const AUTH_METHODS: [&str; 7] = [
     "none",
     "client_secret",
     "client_secret_jwt",
     "private_key_jwt",
     "federated_jwt",
     "spiffe_jwt",
+    "kubernetes_jwt",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,7 +49,7 @@ impl Policy {
             || methods.iter().any(|m| !AUTH_METHODS.contains(&m.as_str()))
         {
             return Err(invalid(
-                "client_auth_methods must be distinct values of none, client_secret, client_secret_jwt, private_key_jwt, federated_jwt, spiffe_jwt",
+                "client_auth_methods must be distinct values of none, client_secret, client_secret_jwt, private_key_jwt, federated_jwt, spiffe_jwt, kubernetes_jwt",
             ));
         }
         if self.require_confidential && methods.iter().all(|m| m == "none") {
@@ -118,6 +119,7 @@ pub(crate) struct PolicyView {
 async fn view(pool: &PgPool, realm: Uuid, policy: Policy) -> Result<PolicyView, ApiError> {
     let rows = sqlx::query(
         "SELECT client_id, CASE WHEN client_type='public' THEN 'none'
+                WHEN k8s_cluster_id IS NOT NULL THEN 'kubernetes_jwt'
                 WHEN spiffe_trust_domain_id IS NOT NULL THEN 'spiffe_jwt'
                 WHEN federated_idp_id IS NOT NULL THEN 'federated_jwt'
                 WHEN jwks IS NOT NULL THEN 'private_key_jwt'
@@ -210,6 +212,7 @@ mod tests {
         assert!(p.admits("client_secret_jwt").is_err());
         assert!(p.admits("federated_jwt").is_err());
         assert!(p.admits("spiffe_jwt").is_err());
+        assert!(p.admits("kubernetes_jwt").is_err());
         assert!(p.admits("none").is_err());
         p.client_auth_methods = vec!["none".into()];
         assert!(p.validate().is_err());

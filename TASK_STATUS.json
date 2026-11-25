@@ -1283,11 +1283,19 @@
         "KC-CLIENT-AUTH-FEDERATED"
       ],
       "title": "Kubernetes service-account token client authentication",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Clients authenticate with projected Kubernetes service-account tokens verified against the cluster issuer JWKS; namespace/account mapping; tested with a disposable kind cluster.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/summary.json",
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/runtime-results.json",
+        "evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/integration-smoke.log",
+        "scripts/kubernetes_sa_regression.py",
+        "backend/crates/identity-api/src/kubernetes.rs",
+        "backend/migrations/0098_kubernetes_client_auth.sql",
+        "docs/OAUTH-EXTENSIONS.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature KUBERNETES_SERVICE_ACCOUNTS (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature KUBERNETES_SERVICE_ACCOUNTS (EXPERIMENTAL). 2026-11-26: done. Migration 0098 adds kubernetes_clusters (canonical HTTPS issuer + inline JWKS or SSRF-guarded HTTPS jwks_uri) and binds confidential kubernetes_jwt clients to unique (realm_id, k8s_cluster_id, k8s_namespace, k8s_service_account) triplets. Verifies short-lived projected ServiceAccount JWTs (<=900s) against cluster JWKS, issuer, system:serviceaccount:<ns>:<sa> subject, structured kubernetes.io namespace/account claims, audience, and single-use jti; verified against a disposable kind Kubernetes cluster."
     },
     {
       "id": "KC-FIPS",
@@ -1310,7 +1318,7 @@
         "FLOWS-01"
       ],
       "title": "Transient users for identity brokering",
-      "status": "todo",
+      "status": "in_progress",
       "acceptance": "Per-provider option to sign in brokered users without storing them; session-only identity; no persistence after logout; audit; negatives for linking and admin access.",
       "evidence": [],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",

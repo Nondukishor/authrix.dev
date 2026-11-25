@@ -35,9 +35,11 @@ Confidential clients may authenticate with a signed JWT instead of sending a sec
 ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html), OpenID Connect Core section 9).
 Register with `POST /v1/clients` and an optional RFC 7591 / Keycloak
 `token_endpoint_auth_method` (`none`, `client_secret_basic`, `client_secret_post`,
-`client_secret_jwt`, `private_key_jwt`, `federated_jwt`, `spiffe_jwt`). When omitted it
-follows `confidential`, `jwks`, `jwks_uri`, `federated_idp_alias` / `federated_subject`,
-and `spiffe_id`. A client has exactly one method, enforced by database constraints.
+`client_secret_jwt`, `private_key_jwt`, `federated_jwt`, `spiffe_jwt`, `kubernetes_jwt`).
+When omitted it follows `confidential`, `jwks`, `jwks_uri`, `federated_idp_alias` /
+`federated_subject`, `spiffe_id`, and `kubernetes_cluster_alias` /
+`kubernetes_namespace` / `kubernetes_service_account`. A client has exactly one method,
+enforced by database constraints.
 
 ### `private_key_jwt`
 
@@ -95,6 +97,26 @@ and `enc` keys are ignored; private/symmetric material rejects the bundle). `sub
 equal `spiffe_id`, `aud` must include the realm issuer or token endpoint URL, and `exp`
 must be at most 300 seconds ahead. Per the SPIFFE JWT-SVID specification `iss` and `jti`
 are optional; when `jti` is present it is consumed once.
+
+### `kubernetes_jwt` (`KC-KUBERNETES-SERVICE-ACCOUNTS`)
+
+Configure trusted Kubernetes clusters per realm (`POST / GET`
+`/v1/realms/{realm}/kubernetes-clusters`, `PATCH / DELETE`
+`/v1/realms/{realm}/kubernetes-clusters/{alias}`) with the cluster's exact OIDC `issuer`
+and either an inline JWKS (`kubectl get --raw /openid/v1/jwks`) or an SSRF-guarded HTTPS
+`jwks_uri`. Register confidential clients with `kubernetes_cluster_alias`,
+`kubernetes_namespace` (DNS-1123 label), and `kubernetes_service_account` (DNS-1123
+subdomain), unique per realm.
+
+Workloads present projected Kubernetes service-account tokens (`kubectl create token` /
+projected volume `TokenRequest`) via `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`.
+The server verifies `RS256` / `PS256` / `ES256` signatures against the cluster JWKS,
+`iss` against the cluster issuer, `sub` against
+`system:serviceaccount:<namespace>:<service_account>`, the structured `kubernetes.io`
+namespace and serviceaccount claims when present, `aud` against the realm issuer or token
+endpoint URL, `iat`, `nbf`, `exp` up to 900 seconds ahead (accommodating Kubernetes'
+10-minute minimum `TokenRequest` duration while rejecting long-lived tokens), and
+single-use `jti`.
 
 ### Assertion rules
 

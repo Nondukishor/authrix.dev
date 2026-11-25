@@ -384,9 +384,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Clients authenticate with SPIFFE JWT-SVIDs from a configured trust domain bundle; SPIFFE ID mapping; expiry and audience checks; disposable SPIRE test.
   - 2026-11-25: done. Migration 0097, `spiffe.rs`, `client_assertion.rs`, `oauth.rs`, `client_policy.rs`, `main.rs`, `docs/OAUTH-EXTENSIONS.md`; verified against disposable `ghcr.io/spiffe/spire-server:1.11.2` (`runtime_regression.py --spiffe`, `evidence/KC-SPIFFE/`).
 
-- [ ] **KC-KUBERNETES-SERVICE-ACCOUNTS [P2]** Kubernetes service-account token client authentication
+- [x] **KC-KUBERNETES-SERVICE-ACCOUNTS [P2]** Kubernetes service-account token client authentication
   - Keycloak: `KUBERNETES_SERVICE_ACCOUNTS` (EXPERIMENTAL). Depends: KC-CLIENT-AUTH-FEDERATED
   - Done when: Clients authenticate with projected Kubernetes service-account tokens verified against the cluster issuer JWKS; namespace/account mapping; tested with a disposable kind cluster.
+  - 2026-11-26: done. Migration 0098, `kubernetes.rs`, `client_assertion.rs`, `oauth.rs`, `client_policy.rs`, `main.rs`, `docs/OAUTH-EXTENSIONS.md`; verified against a disposable `kind` Kubernetes cluster (`runtime_regression.py --kubernetes`, `evidence/KC-KUBERNETES-SERVICE-ACCOUNTS/`).
 
 - [ ] **KC-FIPS [P2]** FIPS 140-2/140-3 mode
   - Keycloak: `FIPS` (DISABLED_BY_DEFAULT). Depends: OPER-01

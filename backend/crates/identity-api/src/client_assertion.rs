@@ -22,6 +22,10 @@ const JWKS_RETRY_SECONDS: i64 = 30;
 const JWKS_STALE_SECONDS: i64 = 86_400;
 /// Assertions may not be valid for longer than this, which also bounds the replay store.
 const MAX_LIFETIME_SECONDS: i64 = 300;
+/// Kubernetes `TokenRequest` enforces a 600 s (10-minute) minimum duration; bound projected
+/// service-account tokens to 900 s (15 minutes) so standard `10m` tokens succeed while
+/// long-lived tokens are rejected.
+const MAX_K8S_LIFETIME_SECONDS: i64 = 900;
 const LEEWAY_SECONDS: u64 = 30;
 const MAX_ASSERTION_BYTES: usize = 8192;
 const MIN_RSA_BITS: usize = 2048;
@@ -110,6 +114,16 @@ struct SpiffeClaims {
     iat: Option<i64>,
     #[serde(default)]
     jti: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct KubernetesClaims {
+    sub: String,
+    exp: i64,
+    iat: i64,
+    jti: String,
+    #[serde(rename = "kubernetes.io", default)]
+    kubernetes_io: Option<Value>,
 }
 
 fn jwk_has_private_material(raw: &Value) -> bool {
@@ -362,6 +376,80 @@ pub(super) fn verify_spiffe_svid(
     Ok((claims.jti, claims.exp))
 }
 
+/// Verifies a projected Kubernetes service-account JWT (`KC-KUBERNETES-SERVICE-ACCOUNTS`)
+/// against a registered cluster's JWKS and `issuer`, binding `sub` to
+/// `system:serviceaccount:<namespace>:<service_account>` and enforcing the structured
+/// `"kubernetes.io"` `namespace` and `serviceaccount.name` claims when present.
+pub(super) fn verify_kubernetes_jwt(
+    jwks: &Value,
+    expected_issuer: &str,
+    expected_namespace: &str,
+    expected_sa: &str,
+    audiences: &[String],
+    assertion: &str,
+    now: i64,
+) -> Result<(String, i64), ApiError> {
+    if assertion.len() > MAX_ASSERTION_BYTES || jwk_has_private_material(jwks) {
+        return Err(invalid_client());
+    }
+    let header = decode_header(assertion).map_err(|_| invalid_client())?;
+    if !matches!(
+        header.alg,
+        Algorithm::RS256 | Algorithm::PS256 | Algorithm::ES256
+    ) {
+        return Err(invalid_client());
+    }
+    let set: JwkSet = serde_json::from_value(jwks.clone()).map_err(|_| invalid_client())?;
+    let mut candidates = set
+        .keys
+        .iter()
+        .filter(|k| key_matches(k, header.alg))
+        .filter(|k| {
+            header
+                .kid
+                .as_deref()
+                .is_none_or(|kid| k.common.key_id.as_deref() == Some(kid))
+        });
+    let jwk = candidates.next().ok_or_else(invalid_client)?;
+    if header.kid.is_none() && candidates.next().is_some() {
+        return Err(invalid_client());
+    }
+    let key = DecodingKey::from_jwk(jwk).map_err(|_| invalid_client())?;
+    let mut validation = Validation::new(header.alg);
+    validation.leeway = LEEWAY_SECONDS;
+    validation.validate_nbf = true;
+    validation.set_issuer(&[expected_issuer]);
+    validation.set_audience(audiences);
+    validation.set_required_spec_claims(&["exp", "iat", "iss", "sub", "aud"]);
+    let claims = decode::<KubernetesClaims>(assertion, &key, &validation)
+        .map_err(|_| invalid_client())?
+        .claims;
+    let expected_sub = kubernetes::expected_subject(expected_namespace, expected_sa);
+    if claims.sub != expected_sub
+        || claims.jti.is_empty()
+        || claims.jti.len() > 256
+        || claims.exp > now + MAX_K8S_LIFETIME_SECONDS
+        || claims.iat > now + LEEWAY_SECONDS as i64
+    {
+        return Err(invalid_client());
+    }
+    if let Some(k8s) = &claims.kubernetes_io {
+        let obj = k8s.as_object().ok_or_else(invalid_client)?;
+        if obj.get("namespace").and_then(Value::as_str) != Some(expected_namespace) {
+            return Err(invalid_client());
+        }
+        let sa_name = obj
+            .get("serviceaccount")
+            .and_then(Value::as_object)
+            .and_then(|sa| sa.get("name"))
+            .and_then(Value::as_str);
+        if sa_name != Some(expected_sa) {
+            return Err(invalid_client());
+        }
+    }
+    Ok((claims.jti, claims.exp))
+}
+
 /// Fetches and validates a client's remote JWK set through the guarded outbound client.
 pub(super) async fn fetch_jwks(uri: &str) -> Result<Value, ApiError> {
     let url = federation_net::remote_url(uri)
@@ -402,10 +490,13 @@ pub(super) struct ClientKeys {
     pub federated: Option<(Uuid, String)>,
     /// `(trust_domain_id, expected_spiffe_id)` for `spiffe_jwt` (`KC-SPIFFE`).
     pub spiffe: Option<(Uuid, String)>,
+    /// `(cluster_id, namespace, service_account)` for `kubernetes_jwt` (`KC-KUBERNETES-SERVICE-ACCOUNTS`).
+    pub kubernetes: Option<(Uuid, String, String)>,
 }
 
 /// Authenticates `client_pk` with an assertion and consumes its `jti` once (when present).
-/// Returns the method used: `private_key_jwt`, `client_secret_jwt`, `federated_jwt`, or `spiffe_jwt`.
+/// Returns the method used: `private_key_jwt`, `client_secret_jwt`, `federated_jwt`,
+/// `spiffe_jwt`, or `kubernetes_jwt`.
 pub(super) async fn verify(
     s: &AppState,
     realm: Uuid,
@@ -461,7 +552,33 @@ pub(super) async fn verify(
         }
         return Ok("spiffe_jwt");
     }
-    let (method, (jti, exp)) = if let Some((provider_id, expected_subject)) = &keys.federated {
+    let (method, (jti, exp)) = if let Some((cluster_id, ns, sa)) = &keys.kubernetes {
+        let loaded = kubernetes::load_cluster_for_auth(s, realm, *cluster_id).await?;
+        let verified = match verify_kubernetes_jwt(
+            &loaded.jwks,
+            &loaded.issuer,
+            ns,
+            sa,
+            &audiences,
+            assertion,
+            now,
+        ) {
+            Err(_) => match kubernetes::retry_cluster_refresh(s, *cluster_id, &loaded).await {
+                Some(fresh) => verify_kubernetes_jwt(
+                    &fresh,
+                    &loaded.issuer,
+                    ns,
+                    sa,
+                    &audiences,
+                    assertion,
+                    now,
+                )?,
+                None => return Err(invalid_client()),
+            },
+            Ok(ok) => ok,
+        };
+        ("kubernetes_jwt", verified)
+    } else if let Some((provider_id, expected_subject)) = &keys.federated {
         let (idp_issuer, jwks) =
             federation_oidc::provider_issuer_and_jwks(s, realm, *provider_id).await?;
         (
@@ -800,5 +917,95 @@ mod tests {
         let mut dup = jwks.clone();
         dup["keys"] = serde_json::json!([jwks["keys"][0], jwks["keys"][0]]);
         assert!(validate_jwks(&dup).is_err());
+    }
+
+    #[test]
+    fn verifies_kubernetes_service_account_jwt_and_rejects_mismatches() {
+        let (pem, jwks) = key();
+        let auds = vec!["https://id.example/realms/r".to_string()];
+        let now = sqlx::types::chrono::Utc::now().timestamp();
+        let k8s_ok = serde_json::json!({
+            "iss": "https://kubernetes.default.svc.cluster.local",
+            "sub": "system:serviceaccount:payments:billing-worker",
+            "aud": [auds[0]],
+            "iat": now,
+            "nbf": now,
+            "exp": now + 600,
+            "jti": "k8s-jti-1",
+            "kubernetes.io": {
+                "namespace": "payments",
+                "serviceaccount": {
+                    "name": "billing-worker",
+                    "uid": "11111111-2222-3333-4444-555555555555"
+                }
+            }
+        });
+        assert_eq!(
+            verify_kubernetes_jwt(
+                &jwks,
+                "https://kubernetes.default.svc.cluster.local",
+                "payments",
+                "billing-worker",
+                &auds,
+                &sign(&pem, &k8s_ok, Some("k1")),
+                now,
+            )
+            .unwrap()
+            .0,
+            "k8s-jti-1"
+        );
+        // Wrong namespace, service account, issuer, structured claim mismatch, or excessive lifetime fail.
+        assert!(
+            verify_kubernetes_jwt(
+                &jwks,
+                "https://kubernetes.default.svc.cluster.local",
+                "other-ns",
+                "billing-worker",
+                &auds,
+                &sign(&pem, &k8s_ok, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        assert!(
+            verify_kubernetes_jwt(
+                &jwks,
+                "https://kubernetes.default.svc.cluster.local",
+                "payments",
+                "other-sa",
+                &auds,
+                &sign(&pem, &k8s_ok, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        let mut tampered_k8s_claim = k8s_ok.clone();
+        tampered_k8s_claim["kubernetes.io"]["namespace"] = "kube-system".into();
+        assert!(
+            verify_kubernetes_jwt(
+                &jwks,
+                "https://kubernetes.default.svc.cluster.local",
+                "payments",
+                "billing-worker",
+                &auds,
+                &sign(&pem, &tampered_k8s_claim, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        let mut long_lived = k8s_ok;
+        long_lived["exp"] = (now + 3600).into();
+        assert!(
+            verify_kubernetes_jwt(
+                &jwks,
+                "https://kubernetes.default.svc.cluster.local",
+                "payments",
+                "billing-worker",
+                &auds,
+                &sign(&pem, &long_lived, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
     }
 }
