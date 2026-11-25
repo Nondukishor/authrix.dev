@@ -379,9 +379,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Clients authenticate with JWTs issued by a trusted external IdP (federated JWT bearer); issuer/subject mapping per client; replay and audience checks; negatives.
   - 2026-11-25: done. Migration 0096, `federated_jwt` in `client_assertion.rs`, `federation_oidc.rs`, `oauth.rs`, `client_policy.rs`, `main.rs`, `docs/OAUTH-EXTENSIONS.md`; `runtime_regression.py --federated-client-auth` passes 63/63 (`evidence/KC-CLIENT-AUTH-FEDERATED/`).
 
-- [ ] **KC-SPIFFE [P2]** SPIFFE JWT-SVID client authentication
+- [x] **KC-SPIFFE [P2]** SPIFFE JWT-SVID client authentication
   - Keycloak: `SPIFFE` (PREVIEW). Depends: KC-CLIENT-AUTH-FEDERATED
   - Done when: Clients authenticate with SPIFFE JWT-SVIDs from a configured trust domain bundle; SPIFFE ID mapping; expiry and audience checks; disposable SPIRE test.
+  - 2026-11-25: done. Migration 0097, `spiffe.rs`, `client_assertion.rs`, `oauth.rs`, `client_policy.rs`, `main.rs`, `docs/OAUTH-EXTENSIONS.md`; verified against disposable `ghcr.io/spiffe/spire-server:1.11.2` (`runtime_regression.py --spiffe`, `evidence/KC-SPIFFE/`).
 
 - [ ] **KC-KUBERNETES-SERVICE-ACCOUNTS [P2]** Kubernetes service-account token client authentication
   - Keycloak: `KUBERNETES_SERVICE_ACCOUNTS` (EXPERIMENTAL). Depends: KC-CLIENT-AUTH-FEDERATED

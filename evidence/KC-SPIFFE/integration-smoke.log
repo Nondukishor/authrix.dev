@@ -1,0 +1,44 @@
+PASS SPIRE bundle contains jwt-svid and x509-svid keys True
+PASS create tenant 201
+PASS create realm 201
+PASS discovery lists spiffe_jwt True
+PASS trust domain requires operator token 401
+PASS reject uppercase trust domain 400
+PASS reject both inline bundle and endpoint 400
+PASS reject bundle_endpoint over HTTP 400
+PASS reject bundle_endpoint on private IP literal 400
+PASS reject bundle with private key material 400
+PASS register SPIFFE trust domain from HTTPS bundle endpoint True
+PASS duplicate trust domain rejected with 409 409
+PASS list trust domains returns registered domain True
+PASS reject spiffe_id on public client 400
+PASS reject non-spiffe URI 400
+PASS reject path traversal in spiffe_id 400
+PASS reject trailing slash in spiffe_id 400
+PASS reject unregistered trust domain 400
+PASS register spiffe_jwt client True
+PASS duplicate spiffe_id in realm rejected with 409 409
+PASS register second spiffe_jwt client 201
+PASS cannot delete referenced trust domain (409) 409
+PASS real SPIRE JWT-SVID authenticates via jwt-spiffe assertion type (issuer aud) 200
+PASS real SPIRE JWT-SVID authenticates via jwt-bearer assertion type (token URL aud) 200
+PASS SPIRE JWT-SVID authenticates at introspection True
+PASS register secret client 201
+PASS secret client rejected with jwt-spiffe assertion type 401
+PASS SPIRE JWT-SVID with wrong audience rejected 401
+PASS SPIRE JWT-SVID for sibling workload rejected on spiffe-billing 401
+PASS same sibling JWT-SVID succeeds on spiffe-ledger 200
+PASS SPIRE JWT-SVID exceeding 300s max lifetime rejected 401
+PASS forged JWT-SVID with matching kid rejected 401
+PASS rotate trust domain to new bundle 200
+PASS old SPIRE key rejected after bundle rotation 401
+PASS expired JWT-SVID rejected 401
+PASS JWT-SVID with jti succeeds first time 200
+PASS JWT-SVID with replayed jti rejected 401
+PASS restore SPIRE bundle and disable trust domain 200
+PASS disabled trust domain rejects real SPIRE JWT-SVID 401
+PASS re-enable trust domain 200
+PASS re-enabled trust domain accepts real SPIRE JWT-SVID 200
+PASS client policy excluding spiffe_jwt flags SPIFFE clients True
+PASS client policy excluding spiffe_jwt blocks SPIFFE auth 401
+PASS: KC-SPIFFE 43/43 checks against disposable SPIRE server

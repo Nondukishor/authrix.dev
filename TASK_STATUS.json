@@ -1262,11 +1262,19 @@
         "KC-CLIENT-AUTH-FEDERATED"
       ],
       "title": "SPIFFE JWT-SVID client authentication",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Clients authenticate with SPIFFE JWT-SVIDs from a configured trust domain bundle; SPIFFE ID mapping; expiry and audience checks; disposable SPIRE test.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-SPIFFE/summary.json",
+        "evidence/KC-SPIFFE/runtime-results.json",
+        "evidence/KC-SPIFFE/integration-smoke.log",
+        "scripts/spiffe_regression.py",
+        "backend/crates/identity-api/src/spiffe.rs",
+        "backend/migrations/0097_spiffe_client_auth.sql",
+        "docs/OAUTH-EXTENSIONS.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature SPIFFE (PREVIEW). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature SPIFFE (PREVIEW). 2026-11-25: done. Migration 0097 adds spiffe_trust_domains (inline SPIFFE bundle or SSRF-guarded HTTPS bundle_endpoint with bounded refresh/stale limits) and binds confidential spiffe_jwt clients to unique spiffe://<trust-domain>/<path> identities. Accepts jwt-spiffe and jwt-bearer JWT-SVIDs verified against jwt-svid/sig keys while ignoring x509-svid CA entries; verified against a disposable ghcr.io/spiffe/spire-server:1.11.2 container."
     },
     {
       "id": "KC-KUBERNETES-SERVICE-ACCOUNTS",

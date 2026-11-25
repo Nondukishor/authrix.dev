@@ -35,9 +35,9 @@ Confidential clients may authenticate with a signed JWT instead of sending a sec
 ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html), OpenID Connect Core section 9).
 Register with `POST /v1/clients` and an optional RFC 7591 / Keycloak
 `token_endpoint_auth_method` (`none`, `client_secret_basic`, `client_secret_post`,
-`client_secret_jwt`, `private_key_jwt`, `federated_jwt`). When omitted it follows
-`confidential`, `jwks`, `jwks_uri`, and `federated_idp_alias` / `federated_subject`.
-A client has exactly one method, enforced by database constraints.
+`client_secret_jwt`, `private_key_jwt`, `federated_jwt`, `spiffe_jwt`). When omitted it
+follows `confidential`, `jwks`, `jwks_uri`, `federated_idp_alias` / `federated_subject`,
+and `spiffe_id`. A client has exactly one method, enforced by database constraints.
 
 ### `private_key_jwt`
 
@@ -74,9 +74,27 @@ Assertions must be signed with `RS256`, `PS256` or `ES256` by a public RSA (`>= 
 bits) or EC P-256 signing key (`use` absent or `sig`; encryption keys in the IdP JWKS are
 ignored, and any private/symmetric material rejects the set). `iss` must equal the
 provider's canonical issuer, `sub` must equal `federated_subject`, `aud` must include the
-realm issuer or token endpoint URL, `iat` is mandatory and not in the future, `exp` is at
-most 300 seconds ahead, and `jti` is single-use. Disabling the identity provider or
-disallowing `federated_jwt` in the realm client policy immediately blocks authentication.
+realm issuer or token endpoint URL, `exp` is at most 300 seconds ahead, and `jti` is single-use. Disabling the identity
+provider or disallowing `federated_jwt` in the realm client policy immediately blocks
+authentication.
+
+### `spiffe_jwt` (`KC-SPIFFE`)
+
+Configure SPIFFE trust domains per realm on the operator API (`POST / GET`
+`/v1/realms/{realm}/spiffe-trust-domains`, `PATCH / DELETE`
+`/v1/realms/{realm}/spiffe-trust-domains/{trust_domain}`) with either an inline SPIFFE
+bundle (`spire-server bundle show -format spiffe`) or an SSRF-guarded HTTPS
+`bundle_endpoint` cached and refreshed like `jwks_uri`. Register confidential clients with
+`spiffe_id` (`spiffe://<trust-domain>/<workload-path>`, unique per realm) and
+`token_endpoint_auth_method` `"spiffe_jwt"` (or omitted).
+
+Clients present `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe`
+(or `jwt-bearer`) with a short-lived SPIFFE JWT-SVID (`RS256`, `PS256`, `ES256`). Only
+`jwt-svid` and `sig` keys in the trust domain bundle are accepted (`x509-svid` CA entries
+and `enc` keys are ignored; private/symmetric material rejects the bundle). `sub` must
+equal `spiffe_id`, `aud` must include the realm issuer or token endpoint URL, and `exp`
+must be at most 300 seconds ahead. Per the SPIFFE JWT-SVID specification `iss` and `jti`
+are optional; when `jti` is present it is consumed once.
 
 ### Assertion rules
 

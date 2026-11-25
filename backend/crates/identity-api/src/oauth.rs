@@ -1024,6 +1024,7 @@ pub(super) async fn authenticate_client(
     let pk: Uuid = row.try_get("id").map_err(db_error)?;
     let extra = sqlx::query(
         "SELECT secret_jwt_encrypted, jwks_uri, federated_idp_id, federated_subject,
+            spiffe_trust_domain_id, spiffe_id,
             floor(extract(epoch FROM now()-jwks_fetched_at))::bigint AS jwks_age
          FROM oauth_clients WHERE id=$1",
     )
@@ -1035,10 +1036,12 @@ pub(super) async fn authenticate_client(
     let federated_idp: Option<Uuid> = extra.try_get("federated_idp_id").map_err(db_error)?;
     let federated_sub: Option<String> = extra.try_get("federated_subject").map_err(db_error)?;
     let federated = federated_idp.zip(federated_sub);
+    let spiffe_td: Option<Uuid> = extra.try_get("spiffe_trust_domain_id").map_err(db_error)?;
+    let spiffe_id: Option<String> = extra.try_get("spiffe_id").map_err(db_error)?;
+    let spiffe = spiffe_td.zip(spiffe_id);
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
-        // A key-registered or federated client has no secret, so this path always rejects it. A
-        // client_secret_jwt client must prove the secret with an assertion, never send it.
-        if secret_jwt.is_some() || federated.is_some() {
+        // A key-registered, federated, or SPIFFE client has no secret, so this path always rejects it.
+        if secret_jwt.is_some() || federated.is_some() || spiffe.is_some() {
             return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
         }
         let secret = client_auth_secret(headers, client_id, auth.secret)?;
@@ -1059,7 +1062,12 @@ pub(super) async fn authenticate_client(
         return Err(oauth_error("invalid_request"));
     }
     let invalid_client = || (StatusCode::UNAUTHORIZED, "invalid_client".into());
-    if auth.assertion_type != Some(client_assertion::ASSERTION_TYPE) {
+    let assertion_type_ok = match auth.assertion_type {
+        Some(client_assertion::ASSERTION_TYPE) => true,
+        Some(spiffe::ASSERTION_TYPE_SPIFFE) => spiffe.is_some(),
+        _ => false,
+    };
+    if !assertion_type_ok {
         return Err(invalid_client());
     }
     let Some(assertion) = auth.assertion else {
@@ -1071,7 +1079,7 @@ pub(super) async fn authenticate_client(
                 .open_bound(&client_assertion::secret_aad(pk), &sealed)
         })
         .transpose()?;
-    if jwks.is_none() && secret.is_none() && federated.is_none() {
+    if jwks.is_none() && secret.is_none() && federated.is_none() && spiffe.is_none() {
         return Err(invalid_client());
     }
     let keys = client_assertion::ClientKeys {
@@ -1080,6 +1088,7 @@ pub(super) async fn authenticate_client(
         jwks_age: extra.try_get("jwks_age").map_err(db_error)?,
         secret,
         federated,
+        spiffe,
     };
     let method =
         client_assertion::verify(s, realm, pk, client_id, keys, assertion, headers).await?;

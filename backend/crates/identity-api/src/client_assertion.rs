@@ -102,6 +102,16 @@ struct Claims {
     jti: String,
 }
 
+#[derive(Deserialize)]
+struct SpiffeClaims {
+    sub: String,
+    exp: i64,
+    #[serde(default)]
+    iat: Option<i64>,
+    #[serde(default)]
+    jti: Option<String>,
+}
+
 fn jwk_has_private_material(raw: &Value) -> bool {
     raw.get("keys")
         .and_then(Value::as_array)
@@ -253,6 +263,105 @@ fn verify_signed(
     verify_signed_for(keys, client_id, client_id, audiences, false, assertion, now)
 }
 
+/// Verifies a SPIFFE JWT-SVID (`KC-SPIFFE`) against a SPIFFE trust bundle. Per the SPIFFE
+/// JWT-SVID specification, `sub`, `aud`, and `exp` are mandatory while `iss` and `jti` are
+/// optional; JWT-SVID signing keys carry `use: "jwt-svid"` (or `"sig"` / omitted), while
+/// `x509-svid` and `enc` keys in the bundle are skipped.
+pub(super) fn verify_spiffe_svid(
+    bundle: &Value,
+    expected_spiffe_id: &str,
+    audiences: &[String],
+    assertion: &str,
+    now: i64,
+) -> Result<(Option<String>, i64), ApiError> {
+    if assertion.len() > MAX_ASSERTION_BYTES || jwk_has_private_material(bundle) {
+        return Err(invalid_client());
+    }
+    let header = decode_header(assertion).map_err(|_| invalid_client())?;
+    if !matches!(
+        header.alg,
+        Algorithm::RS256 | Algorithm::PS256 | Algorithm::ES256
+    ) {
+        return Err(invalid_client());
+    }
+    // Pre-filter out non-JWT keys (e.g. SPIRE's x509-svid CA entries) before JwkSet parsing.
+    let raw_keys = bundle
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid_client)?;
+    let mut parsed_keys = Vec::new();
+    for raw_key in raw_keys {
+        if matches!(
+            raw_key.get("use").and_then(Value::as_str),
+            Some("x509-svid" | "enc")
+        ) {
+            continue;
+        }
+        let jwk: Jwk = serde_json::from_value(raw_key.clone()).map_err(|_| invalid_client())?;
+        if !spiffe::is_jwt_svid_key_use(jwk.common.public_key_use.as_ref()) {
+            continue;
+        }
+        let strength_ok = match &jwk.algorithm {
+            AlgorithmParameters::RSA(rsa) => {
+                use base64::Engine;
+                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(&rsa.n)
+                    .map(|n| n.iter().skip_while(|b| **b == 0).count() * 8 >= MIN_RSA_BITS)
+                    .unwrap_or(false)
+            }
+            AlgorithmParameters::EllipticCurve(ec) => ec.curve == EllipticCurve::P256,
+            _ => false,
+        };
+        let family_ok = match (&jwk.algorithm, header.alg) {
+            (AlgorithmParameters::RSA(_), Algorithm::RS256 | Algorithm::PS256) => true,
+            (AlgorithmParameters::EllipticCurve(ec), Algorithm::ES256) => {
+                ec.curve == EllipticCurve::P256
+            }
+            _ => false,
+        };
+        let declared_ok = jwk
+            .common
+            .key_algorithm
+            .map(|k| format!("{k:?}") == format!("{:?}", header.alg))
+            .unwrap_or(true);
+        if strength_ok
+            && family_ok
+            && declared_ok
+            && header
+                .kid
+                .as_deref()
+                .is_none_or(|kid| jwk.common.key_id.as_deref() == Some(kid))
+        {
+            parsed_keys.push(jwk);
+        }
+    }
+    if parsed_keys.is_empty() || (header.kid.is_none() && parsed_keys.len() > 1) {
+        return Err(invalid_client());
+    }
+    let key = DecodingKey::from_jwk(&parsed_keys[0]).map_err(|_| invalid_client())?;
+    let mut validation = Validation::new(header.alg);
+    validation.leeway = LEEWAY_SECONDS;
+    validation.validate_nbf = true;
+    validation.set_audience(audiences);
+    validation.set_required_spec_claims(&["exp", "sub", "aud"]);
+    let claims = decode::<SpiffeClaims>(assertion, &key, &validation)
+        .map_err(|_| invalid_client())?
+        .claims;
+    if claims.sub != expected_spiffe_id
+        || claims.exp > now + MAX_LIFETIME_SECONDS
+        || claims
+            .iat
+            .is_some_and(|iat| iat > now + LEEWAY_SECONDS as i64)
+        || claims
+            .jti
+            .as_ref()
+            .is_some_and(|jti| jti.is_empty() || jti.len() > 256)
+    {
+        return Err(invalid_client());
+    }
+    Ok((claims.jti, claims.exp))
+}
+
 /// Fetches and validates a client's remote JWK set through the guarded outbound client.
 pub(super) async fn fetch_jwks(uri: &str) -> Result<Value, ApiError> {
     let url = federation_net::remote_url(uri)
@@ -291,10 +400,12 @@ pub(super) struct ClientKeys {
     pub secret: Option<Vec<u8>>,
     /// `(provider_id, expected_subject)` for `federated_jwt` (`KC-CLIENT-AUTH-FEDERATED`).
     pub federated: Option<(Uuid, String)>,
+    /// `(trust_domain_id, expected_spiffe_id)` for `spiffe_jwt` (`KC-SPIFFE`).
+    pub spiffe: Option<(Uuid, String)>,
 }
 
-/// Authenticates `client_pk` with an assertion and consumes its `jti` once. Returns the method
-/// used: `private_key_jwt`, `client_secret_jwt`, or `federated_jwt`.
+/// Authenticates `client_pk` with an assertion and consumes its `jti` once (when present).
+/// Returns the method used: `private_key_jwt`, `client_secret_jwt`, `federated_jwt`, or `spiffe_jwt`.
 pub(super) async fn verify(
     s: &AppState,
     realm: Uuid,
@@ -313,6 +424,43 @@ pub(super) async fn verify(
         format!("{back}/protocol/openid-connect/token"),
     ];
     let now = sqlx::types::chrono::Utc::now().timestamp();
+    if let Some((td_id, expected_spiffe_id)) = &keys.spiffe {
+        let loaded = spiffe::load_bundle_for_auth(s, realm, *td_id).await?;
+        let (maybe_jti, exp) = match verify_spiffe_svid(
+            &loaded.bundle,
+            expected_spiffe_id,
+            &audiences,
+            assertion,
+            now,
+        ) {
+            Err(_) => match spiffe::retry_bundle_refresh(s, *td_id, &loaded).await {
+                Some(fresh) => {
+                    verify_spiffe_svid(&fresh, expected_spiffe_id, &audiences, assertion, now)?
+                }
+                None => return Err(invalid_client()),
+            },
+            Ok(ok) => ok,
+        };
+        if let Some(jti) = maybe_jti {
+            let inserted = sqlx::query(
+                "INSERT INTO oauth_client_assertion_replays(client_pk,jti_hash,expires_at)
+                 VALUES($1,$2,to_timestamp($3) + make_interval(secs=>$4)) ON CONFLICT DO NOTHING",
+            )
+            .bind(client_pk)
+            .bind(oauth::digest(&jti))
+            .bind(exp as f64)
+            .bind(LEEWAY_SECONDS as f64)
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?
+            .rows_affected();
+            if inserted != 1 {
+                telemetry::record_oauth_error("client_auth", "assertion_replay");
+                return Err(invalid_client());
+            }
+        }
+        return Ok("spiffe_jwt");
+    }
     let (method, (jti, exp)) = if let Some((provider_id, expected_subject)) = &keys.federated {
         let (idp_issuer, jwks) =
             federation_oidc::provider_issuer_and_jwks(s, realm, *provider_id).await?;

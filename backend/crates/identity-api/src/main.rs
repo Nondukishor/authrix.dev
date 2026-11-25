@@ -55,6 +55,7 @@ mod security_policy;
 mod session_refresh;
 mod sessions;
 mod social;
+mod spiffe;
 mod streams;
 mod telemetry;
 mod themes;
@@ -505,8 +506,11 @@ struct RegisterClient {
     /// Expected `sub` claim in the IdP-issued JWT for `federated_jwt`.
     #[serde(default)]
     federated_subject: Option<String>,
+    /// Expected SPIFFE ID (`spiffe://<trust-domain>/<path>`) for `spiffe_jwt` (`KC-SPIFFE`).
+    #[serde(default)]
+    spiffe_id: Option<String>,
     /// RFC 7591 / Keycloak method: `none`, `client_secret_basic`, `client_secret_post`,
-    /// `client_secret_jwt`, `private_key_jwt`, or `federated_jwt`. Derived from the other fields when omitted.
+    /// `client_secret_jwt`, `private_key_jwt`, `federated_jwt`, or `spiffe_jwt`. Derived from the other fields when omitted.
     #[serde(default)]
     token_endpoint_auth_method: Option<String>,
 }
@@ -538,6 +542,8 @@ struct Client {
     federated_idp_alias: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     federated_subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spiffe_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_secret: Option<String>,
 }
@@ -635,8 +641,10 @@ async fn register_client(
         None => None,
     };
     let has_federated = req.federated_idp_alias.is_some();
+    let has_spiffe = req.spiffe_id.is_some();
     let method = match req.token_endpoint_auth_method.as_deref() {
         None if !confidential => "none",
+        None if has_spiffe => "spiffe_jwt",
         None if has_federated => "federated_jwt",
         None if has_keys => "private_key_jwt",
         None => "client_secret",
@@ -645,15 +653,17 @@ async fn register_client(
         Some("client_secret_jwt") => "client_secret_jwt",
         Some("private_key_jwt") => "private_key_jwt",
         Some("federated_jwt") => "federated_jwt",
+        Some("spiffe_jwt") => "spiffe_jwt",
         Some(_) => return Err(invalid("unsupported token_endpoint_auth_method")),
     };
     if (method == "none") == confidential
         || (method == "private_key_jwt") != has_keys
         || (method == "federated_jwt") != has_federated
+        || (method == "spiffe_jwt") != has_spiffe
         || (req.jwks.is_some() && req.jwks_uri.is_some())
     {
         return Err(invalid(
-            "token_endpoint_auth_method does not match confidential, jwks, jwks_uri and federated fields",
+            "token_endpoint_auth_method does not match confidential, jwks, jwks_uri, federated and spiffe_id fields",
         ));
     }
     if let Some(jwks) = &req.jwks {
@@ -667,6 +677,14 @@ async fn register_client(
             Some(federation_oidc::resolve_federated_client_idp(&s, req.realm_id, alias).await?)
         }
         None => None,
+    };
+    let (spiffe_trust_domain_id, spiffe_id) = match &req.spiffe_id {
+        Some(raw) => {
+            let (td_id, normalized) =
+                spiffe::resolve_trust_domain_for_client(&s, req.realm_id, raw).await?;
+            (Some(td_id), Some(normalized))
+        }
+        None => (None, None),
     };
     // A remote key set is fetched (and validated) once now, so a bad URL fails registration.
     let jwks = match &req.jwks_uri {
@@ -712,8 +730,8 @@ async fn register_client(
         _ => None,
     };
     let row = sqlx::query(
-        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject)
-         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22
+        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject,spiffe_trust_domain_id,spiffe_id)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22,$23,$24
          FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id",
     )
     .bind(id)
@@ -738,6 +756,8 @@ async fn register_client(
     .bind(&secret_jwt_encrypted)
     .bind(federated_idp_id)
     .bind(&federated_subject)
+    .bind(spiffe_trust_domain_id)
+    .bind(&spiffe_id)
     .fetch_optional(&s.pool)
     .await
     .map_err(|e| match &e {
@@ -747,6 +767,14 @@ async fn register_client(
             (
                 StatusCode::CONFLICT,
                 "federated identity provider and subject are already bound to another client".into(),
+            )
+        }
+        sqlx::Error::Database(db)
+            if db.constraint() == Some("oauth_clients_spiffe_unique") =>
+        {
+            (
+                StatusCode::CONFLICT,
+                "spiffe_id is already bound to another client in this realm".into(),
             )
         }
         _ => db_error(e),
@@ -782,6 +810,7 @@ async fn register_client(
             id_token_lifetime_seconds: id_ttl,
             federated_idp_alias: req.federated_idp_alias,
             federated_subject,
+            spiffe_id,
             client_secret: secret,
         }),
     ))
@@ -1401,6 +1430,14 @@ async fn main() {
         .route(
             "/v1/realms/{realm_id}/client-policies",
             get(client_policy::get).put(client_policy::put),
+        )
+        .route(
+            "/v1/realms/{realm_id}/spiffe-trust-domains",
+            get(spiffe::list).post(spiffe::create),
+        )
+        .route(
+            "/v1/realms/{realm_id}/spiffe-trust-domains/{trust_domain}",
+            axum::routing::patch(spiffe::update).delete(spiffe::delete),
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes",
