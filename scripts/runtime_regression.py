@@ -55,6 +55,7 @@ def main():
     parser.add_argument('--transient-users', action='store_true', help='Transient brokered users (OIDC + SAML) session-only checks')
     parser.add_argument('--client-types', action='store_true', help='Named client types defaults and locked settings checks')
     parser.add_argument('--oid4vci', action='store_true', help='OpenID4VCI SD-JWT VC issuance and holder key-binding checks')
+    parser.add_argument('--workflows', action='store_true', help='Configurable lifecycle workflows, scheduler, audit, and safe-failure checks')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     if args.account_console or args.login_v2 or args.quick_theme:
@@ -96,6 +97,7 @@ def main():
     if args.transient_users: OUT=ROOT/'evidence/KC-TRANSIENT-USERS'
     if args.client_types: OUT=ROOT/'evidence/KC-CLIENT-TYPES'
     if args.oid4vci: OUT=ROOT/'evidence/KC-OID4VC-VCI'
+    if args.workflows: OUT=ROOT/'evidence/KC-WORKFLOWS'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -120,7 +122,7 @@ def main():
         with socket.socket() as probe:
             probe.bind(('127.0.0.1',0));otel_port=probe.getsockname()[1]
         env.update(OTEL_EXPORTER_OTLP_ENDPOINT=f'http://127.0.0.1:{otel_port}',OTEL_TEST_PORT=str(otel_port),OTEL_SAMPLING_RATIO='1.0')
-    if args.pkjwt or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users:
+    if args.pkjwt or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users or args.workflows:
         sys.path.insert(0,str(ROOT/'scripts'))
         import fed_oidc_regression
         env.update(fed_oidc_regression.prepare())
@@ -199,7 +201,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users or args.client_types or args.oid4vci) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users or args.client_types or args.oid4vci or args.workflows) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
                     elif args.login_v2:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/login-v2-live.spec.mjs"]]
@@ -210,6 +212,7 @@ def main():
                     elif args.transient_users:scripts=["scripts/transient_users_regression.py"]
                     elif args.client_types:scripts=["scripts/client_types_regression.py"]
                     elif args.oid4vci:scripts=["scripts/oid4vci_regression.py"]
+                    elif args.workflows:scripts=["scripts/workflows_regression.py"]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
                     elif args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
                     elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]

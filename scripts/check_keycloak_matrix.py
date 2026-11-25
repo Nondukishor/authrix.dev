@@ -168,7 +168,7 @@ ROWS = [
     row(FEATURES[46], "absent", "A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag."),
     row(FEATURES[47], "absent", ABSENT),
     row(FEATURES[48], "absent", ABSENT),
-    row(FEATURES[49], "absent", "Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."),
+    row(FEATURES[49], "local", "Data-defined per-realm user lifecycle workflows (`/v1/realms/{realm}/workflows`) trigger on `user.inactive`, `user.unverified`, and `user.created` with declarative conditions (`inactive_days`, `unverified_hours`, `after_seconds`, `email_verified`, `has_role_id`, `in_organization_id`) and ordered steps (`require_action`, `revoke_sessions`, `disable_user`, SSRF-guarded HMAC-SHA256 `notify_webhook`). A `SKIP LOCKED` background scheduler evaluates due workflows with per-user stop-on-failure isolation (`workflow.step_failed`) and never targets workspace operators or runs scripts (`docs/WORKFLOWS.md`). It is not Keycloak's Workflows SPI or an authentication flow graph.", ("evidence/KC-WORKFLOWS/summary.json", "evidence/KC-WORKFLOWS/runtime-results.json")),
     row(FEATURES[50], "local", "`LOG_MDC_ENABLED` and `LOG_MDC_KEYS` add an `mdc` object to request log lines with tenantId, realmId, clientId, userId and sessionId where known; ids only, never tokens or personal data. Keycloak's realmName, org and authentication-session keys are not offered. See `docs/OBSERVABILITY.md`.", ("evidence/KC-LOG-MDC/summary.json",)),
     row(FEATURES[51], "absent", "The only tested database is PostgreSQL."),
     row(FEATURES[52], "absent", ABSENT),

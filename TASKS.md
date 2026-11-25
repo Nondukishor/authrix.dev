@@ -451,9 +451,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `ROLLING_UPDATES_V2` (PREVIEW). Depends: KC-ROLLING-UPDATES-V1
   - Done when: Patch releases roll without downtime; mixed-version cluster test.
 
-- [ ] **KC-WORKFLOWS [P2]** Configurable workflows (lifecycle automation)
+- [x] **KC-WORKFLOWS [P2]** Configurable workflows (lifecycle automation)
   - Keycloak: `WORKFLOWS` (EXPERIMENTAL). Depends: ACTIONS-01
   - Done when: Event-triggered workflows with conditions and steps (e.g. disable after inactivity, notify) defined as data; scheduler; audit; safe-failure tests.
+  - 2026-11-26: done. Migration 0102, `workflows.rs`, `main.rs`, `docs/WORKFLOWS.md`; `runtime_regression.py --workflows` passes (`evidence/KC-WORKFLOWS/`).
 
 - [x] **KC-LOG-MDC [P2]** Mapped Diagnostic Context in logs
   - Keycloak: `LOG_MDC` (PREVIEW). Depends: OBS-OTEL

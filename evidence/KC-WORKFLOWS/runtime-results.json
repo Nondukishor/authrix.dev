@@ -1,0 +1,18 @@
+[
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 1,
+    "exit_code": 0,
+    "migrations": 102
+  },
+  {
+    "command": "API startup + GET /health + SQLx migration count",
+    "iteration": 2,
+    "exit_code": 0,
+    "migrations": 102
+  },
+  {
+    "command": "python3 scripts/workflows_regression.py",
+    "exit_code": 0
+  }
+]

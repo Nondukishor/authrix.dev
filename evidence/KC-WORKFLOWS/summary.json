@@ -1,0 +1,387 @@
+{
+  "task": "KC-WORKFLOWS",
+  "keycloak_feature": "WORKFLOWS",
+  "command": "python3 scripts/runtime_regression.py --workflows",
+  "checks_total": 54,
+  "passed": true,
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create org1 in realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create org in realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create role in realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create operator role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "workflows API requires operator bearer",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject non-declarative script step type",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "reject unsupported required_action in step",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject unsafe webhook URL http://localhost:53389/plain",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject unsafe webhook URL https://127.0.0.1:53389/loopback-ip",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject unsafe webhook URL https://169.254.169.254/latest/meta-data",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject unsafe webhook URL https://user:pass@localhost:53389/creds",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject cross-realm in_organization_id condition",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject cross-realm has_role_id condition",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject user.inactive workflow missing inactive_days",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "create disable-inactive-90d workflow",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "one-time wfsec_ secret returned on creation",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "GET workflows omits plaintext webhook_secret",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "evaluate disable-inactive-90d runs 1 execution",
+      "expected": [
+        1,
+        1,
+        0
+      ],
+      "received": [
+        1,
+        1,
+        0
+      ],
+      "pass": true
+    },
+    {
+      "check": "stale-alice disabled",
+      "expected": "f",
+      "received": "f",
+      "pass": true
+    },
+    {
+      "check": "stale-alice sessions purged",
+      "expected": "0",
+      "received": "0",
+      "pass": true
+    },
+    {
+      "check": "recently signed-in active-bob remains enabled",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "workspace operator ops-owner remains enabled",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "sibling realm r2-stale remains enabled",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "webhook received exactly 1 inactive event",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "webhook HMAC-SHA256 Identity-Signature verifies",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "webhook payload carries IDs only without PII",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "second evaluation is idempotent (0 duplicate runs)",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    },
+    {
+      "check": "disable workflow 1",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "create remind-unverified-eng workflow",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "rotate workflow webhook secret",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "evaluate remind-unverified-eng matches only unverified member in org1",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "VERIFY_EMAIL assigned to unver-eng only",
+      "expected": [
+        "1",
+        "0",
+        "0"
+      ],
+      "received": [
+        "1",
+        "0",
+        "0"
+      ],
+      "pass": true
+    },
+    {
+      "check": "rotated secret signs webhook and old secret fails verification",
+      "expected": [
+        true,
+        false
+      ],
+      "received": [
+        true,
+        false
+      ],
+      "pass": true
+    },
+    {
+      "check": "create safe-failure test realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create safe-failure workflow",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "HTTP 500 webhook records failed execution cleanly",
+      "expected": [
+        0,
+        1
+      ],
+      "received": [
+        0,
+        1
+      ],
+      "pass": true
+    },
+    {
+      "check": "user stays enabled when preceding notify_webhook step fails",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "slow webhook times out cleanly",
+      "expected": [
+        0,
+        1
+      ],
+      "received": [
+        0,
+        1
+      ],
+      "pass": true
+    },
+    {
+      "check": "tampered loopback IP blocked at send time",
+      "expected": [
+        0,
+        1
+      ],
+      "received": [
+        0,
+        1
+      ],
+      "pass": true
+    },
+    {
+      "check": "user still enabled after 3 failed runs",
+      "expected": "t",
+      "received": "t",
+      "pass": true
+    },
+    {
+      "check": "failed execution cap prevents infinite retry loops",
+      "expected": [
+        0,
+        0
+      ],
+      "received": [
+        0,
+        0
+      ],
+      "pass": true
+    },
+    {
+      "check": "GET workflow executions returns 3 failed runs",
+      "expected": 3,
+      "received": 3,
+      "pass": true
+    },
+    {
+      "check": "recorded failure error_codes are http_error, timeout, insecure_url",
+      "expected": [
+        "http_error",
+        "timeout",
+        "insecure_url"
+      ],
+      "received": [
+        "http_error",
+        "timeout",
+        "insecure_url"
+      ],
+      "pass": true
+    },
+    {
+      "check": "all failed runs report steps_completed=0 and failed_step=notify_webhook",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "create scheduler test realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create auto-scheduled workflow",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "background scheduler automatically evaluates due workflow",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "background scheduler assigned UPDATE_PASSWORD required action",
+      "expected": "1",
+      "received": "1",
+      "pass": true
+    },
+    {
+      "check": "delete workflow returns 204",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "deleted workflow returns 404",
+      "expected": 404,
+      "received": 404,
+      "pass": true
+    },
+    {
+      "check": "workflow audit trail records lifecycle and failures without secrets or PII",
+      "expected": true,
+      "received": true,
+      "pass": true
+    }
+  ]
+}

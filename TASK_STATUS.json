@@ -1503,11 +1503,19 @@
         "ACTIONS-01"
       ],
       "title": "Configurable workflows (lifecycle automation)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Event-triggered workflows with conditions and steps (e.g. disable after inactivity, notify) defined as data; scheduler; audit; safe-failure tests.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-WORKFLOWS/summary.json",
+        "evidence/KC-WORKFLOWS/runtime-results.json",
+        "evidence/KC-WORKFLOWS/integration-smoke.log",
+        "scripts/workflows_regression.py",
+        "backend/crates/identity-api/src/workflows.rs",
+        "backend/migrations/0102_lifecycle_workflows.sql",
+        "docs/WORKFLOWS.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature WORKFLOWS (EXPERIMENTAL). Current gap: Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."
+      "notes": "Keycloak feature WORKFLOWS (EXPERIMENTAL). 2026-11-26: done. Migration 0102 and workflows.rs add data-defined realm_workflows and workflow_executions (triggers user.inactive, user.unverified, user.created; conditions inactive_days, unverified_hours, after_seconds, email_verified, has_role_id, in_organization_id; ordered steps require_action, revoke_sessions, disable_user, SSRF-guarded HMAC-SHA256 notify_webhook), SKIP LOCKED background scheduler, audit trail, and per-user stop-on-failure isolation."
     },
     {
       "id": "KC-LOG-MDC",

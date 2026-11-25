@@ -65,6 +65,7 @@ mod themes;
 mod transient;
 mod user_metadata;
 mod webauthn;
+mod workflows;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     Json, Router,
@@ -1709,6 +1710,7 @@ async fn main() {
     hooks::spawn_worker(state.clone());
     streams::spawn_worker(state.clone());
     backchannel_logout::spawn_worker(state.clone());
+    workflows::spawn_worker(state.clone());
     let protected = Router::new()
         .route("/v1/tenants", post(create_tenant))
         .route("/v1/identity-providers", post(federation_admin::create))
@@ -1818,6 +1820,26 @@ async fn main() {
         .route(
             "/v1/realms/{realm_id}/oid4vci/credential-offers",
             post(oid4vci::create_offer),
+        )
+        .route(
+            "/v1/realms/{realm_id}/workflows",
+            get(workflows::list).post(workflows::create),
+        )
+        .route(
+            "/v1/realms/{realm_id}/workflows/evaluate",
+            post(workflows::evaluate_realm),
+        )
+        .route(
+            "/v1/realms/{realm_id}/workflows/{workflow_id}",
+            axum::routing::put(workflows::update).delete(workflows::remove),
+        )
+        .route(
+            "/v1/realms/{realm_id}/workflows/{workflow_id}/rotate-secret",
+            post(workflows::rotate_secret),
+        )
+        .route(
+            "/v1/realms/{realm_id}/workflows/{workflow_id}/executions",
+            get(workflows::executions),
         )
         .route(
             "/v1/realms/{realm_id}/client-scopes",

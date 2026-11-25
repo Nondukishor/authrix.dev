@@ -583,9 +583,12 @@
       "keycloak": "Workflows",
       "kc_key": "WORKFLOWS",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Authentication is a fixed set of realm policy flags. There is no workflow engine and no configurable execution graph."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-WORKFLOWS/summary.json",
+        "evidence/KC-WORKFLOWS/runtime-results.json"
+      ],
+      "difference": "Data-defined per-realm user lifecycle workflows (`/v1/realms/{realm}/workflows`) trigger on `user.inactive`, `user.unverified`, and `user.created` with declarative conditions (`inactive_days`, `unverified_hours`, `after_seconds`, `email_verified`, `has_role_id`, `in_organization_id`) and ordered steps (`require_action`, `revoke_sessions`, `disable_user`, SSRF-guarded HMAC-SHA256 `notify_webhook`). A `SKIP LOCKED` background scheduler evaluates due workflows with per-user stop-on-failure isolation (`workflow.step_failed`) and never targets workspace operators or runs scripts (`docs/WORKFLOWS.md`). It is not Keycloak's Workflows SPI or an authentication flow graph."
     },
     {
       "id": "feature.LOG_MDC",
