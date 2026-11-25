@@ -499,8 +499,14 @@ struct RegisterClient {
     /// HTTPS URL of the client's public JWK set for `private_key_jwt` (instead of `jwks`).
     #[serde(default)]
     jwks_uri: Option<String>,
-    /// RFC 7591 method: `none`, `client_secret_basic`, `client_secret_post`,
-    /// `client_secret_jwt` or `private_key_jwt`. Derived from the other fields when omitted.
+    /// External OIDC provider alias in the same realm for `federated_jwt` (`KC-CLIENT-AUTH-FEDERATED`).
+    #[serde(default)]
+    federated_idp_alias: Option<String>,
+    /// Expected `sub` claim in the IdP-issued JWT for `federated_jwt`.
+    #[serde(default)]
+    federated_subject: Option<String>,
+    /// RFC 7591 / Keycloak method: `none`, `client_secret_basic`, `client_secret_post`,
+    /// `client_secret_jwt`, `private_key_jwt`, or `federated_jwt`. Derived from the other fields when omitted.
     #[serde(default)]
     token_endpoint_auth_method: Option<String>,
 }
@@ -528,6 +534,10 @@ struct Client {
     refresh_token_leeway_seconds: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     id_token_lifetime_seconds: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    federated_idp_alias: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    federated_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     client_secret: Option<String>,
 }
@@ -604,22 +614,46 @@ async fn register_client(
     )?;
     let confidential = req.confidential.unwrap_or(false);
     let has_keys = req.jwks.is_some() || req.jwks_uri.is_some();
+    if req.federated_idp_alias.is_some() != req.federated_subject.is_some() {
+        return Err(invalid(
+            "federated_idp_alias and federated_subject must be provided together",
+        ));
+    }
+    let federated_subject = match &req.federated_subject {
+        Some(sub) => {
+            let trimmed = sub.trim();
+            if trimmed.is_empty()
+                || trimmed.chars().count() > 512
+                || trimmed.chars().any(char::is_control)
+            {
+                return Err(invalid(
+                    "federated_subject must be 1 to 512 non-control characters",
+                ));
+            }
+            Some(trimmed.to_owned())
+        }
+        None => None,
+    };
+    let has_federated = req.federated_idp_alias.is_some();
     let method = match req.token_endpoint_auth_method.as_deref() {
         None if !confidential => "none",
+        None if has_federated => "federated_jwt",
         None if has_keys => "private_key_jwt",
         None => "client_secret",
         Some("none") => "none",
         Some("client_secret_basic" | "client_secret_post") => "client_secret",
         Some("client_secret_jwt") => "client_secret_jwt",
         Some("private_key_jwt") => "private_key_jwt",
+        Some("federated_jwt") => "federated_jwt",
         Some(_) => return Err(invalid("unsupported token_endpoint_auth_method")),
     };
     if (method == "none") == confidential
         || (method == "private_key_jwt") != has_keys
+        || (method == "federated_jwt") != has_federated
         || (req.jwks.is_some() && req.jwks_uri.is_some())
     {
         return Err(invalid(
-            "token_endpoint_auth_method does not match confidential, jwks and jwks_uri",
+            "token_endpoint_auth_method does not match confidential, jwks, jwks_uri and federated fields",
         ));
     }
     if let Some(jwks) = &req.jwks {
@@ -628,6 +662,12 @@ async fn register_client(
     client_policy::load(&s.pool, req.realm_id)
         .await?
         .admits(method)?;
+    let federated_idp_id = match &req.federated_idp_alias {
+        Some(alias) => {
+            Some(federation_oidc::resolve_federated_client_idp(&s, req.realm_id, alias).await?)
+        }
+        None => None,
+    };
     // A remote key set is fetched (and validated) once now, so a bad URL fails registration.
     let jwks = match &req.jwks_uri {
         Some(uri) => Some(client_assertion::fetch_jwks(uri).await?),
@@ -671,8 +711,46 @@ async fn register_client(
         ),
         _ => None,
     };
-    let row=sqlx::query("INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted) SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20 FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id")
-        .bind(id).bind(req.realm_id).bind(&req.client_id).bind(serde_json::json!(&req.redirect_uris)).bind(kind).bind(hashed).bind(req.device_authorization_enabled).bind(req.ciba_enabled).bind(serde_json::json!(&req.post_logout_redirect_uris)).bind(&backchannel_logout_uri).bind(backchannel_logout_session_required).bind(req.client_credentials_enabled).bind(access_ttl).bind(idle_ttl).bind(abs_ttl).bind(leeway_ttl).bind(id_ttl).bind(&jwks).bind(&req.jwks_uri).bind(&secret_jwt_encrypted).fetch_optional(&s.pool).await.map_err(db_error)?;
+    let row = sqlx::query(
+        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22
+         FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id",
+    )
+    .bind(id)
+    .bind(req.realm_id)
+    .bind(&req.client_id)
+    .bind(serde_json::json!(&req.redirect_uris))
+    .bind(kind)
+    .bind(hashed)
+    .bind(req.device_authorization_enabled)
+    .bind(req.ciba_enabled)
+    .bind(serde_json::json!(&req.post_logout_redirect_uris))
+    .bind(&backchannel_logout_uri)
+    .bind(backchannel_logout_session_required)
+    .bind(req.client_credentials_enabled)
+    .bind(access_ttl)
+    .bind(idle_ttl)
+    .bind(abs_ttl)
+    .bind(leeway_ttl)
+    .bind(id_ttl)
+    .bind(&jwks)
+    .bind(&req.jwks_uri)
+    .bind(&secret_jwt_encrypted)
+    .bind(federated_idp_id)
+    .bind(&federated_subject)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(db)
+            if db.constraint() == Some("oauth_clients_federated_unique") =>
+        {
+            (
+                StatusCode::CONFLICT,
+                "federated identity provider and subject are already bound to another client".into(),
+            )
+        }
+        _ => db_error(e),
+    })?;
     if row.is_none() {
         return Err((StatusCode::NOT_FOUND, "realm not found".into()));
     }
@@ -702,6 +780,8 @@ async fn register_client(
             refresh_token_absolute_seconds: abs_ttl,
             refresh_token_leeway_seconds: leeway_ttl,
             id_token_lifetime_seconds: id_ttl,
+            federated_idp_alias: req.federated_idp_alias,
+            federated_subject,
             client_secret: secret,
         }),
     ))

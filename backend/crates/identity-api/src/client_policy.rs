@@ -10,11 +10,12 @@
 //! registered before a policy change stops working rather than bypassing it.
 use super::*;
 
-pub(crate) const AUTH_METHODS: [&str; 4] = [
+pub(crate) const AUTH_METHODS: [&str; 5] = [
     "none",
     "client_secret",
     "client_secret_jwt",
     "private_key_jwt",
+    "federated_jwt",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl Policy {
             || methods.iter().any(|m| !AUTH_METHODS.contains(&m.as_str()))
         {
             return Err(invalid(
-                "client_auth_methods must be distinct values of none, client_secret, client_secret_jwt, private_key_jwt",
+                "client_auth_methods must be distinct values of none, client_secret, client_secret_jwt, private_key_jwt, federated_jwt",
             ));
         }
         if self.require_confidential && methods.iter().all(|m| m == "none") {
@@ -116,6 +117,7 @@ pub(crate) struct PolicyView {
 async fn view(pool: &PgPool, realm: Uuid, policy: Policy) -> Result<PolicyView, ApiError> {
     let rows = sqlx::query(
         "SELECT client_id, CASE WHEN client_type='public' THEN 'none'
+                WHEN federated_idp_id IS NOT NULL THEN 'federated_jwt'
                 WHEN jwks IS NOT NULL THEN 'private_key_jwt'
                 WHEN secret_jwt_encrypted IS NOT NULL THEN 'client_secret_jwt'
                 ELSE 'client_secret' END AS method
@@ -204,6 +206,7 @@ mod tests {
         assert!(p.admits("private_key_jwt").is_ok());
         assert!(p.admits("client_secret").is_err());
         assert!(p.admits("client_secret_jwt").is_err());
+        assert!(p.admits("federated_jwt").is_err());
         assert!(p.admits("none").is_err());
         p.client_auth_methods = vec!["none".into()];
         assert!(p.validate().is_err());

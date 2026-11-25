@@ -555,6 +555,105 @@ pub(crate) async fn exchanged_subject(
     }))
 }
 
+/// Validates an enabled OIDC identity provider in `realm` for `federated_jwt` client registration
+/// (`KC-CLIENT-AUTH-FEDERATED`), verifying its OIDC discovery document over the guarded client.
+pub(crate) async fn resolve_federated_client_idp(
+    s: &AppState,
+    realm: Uuid,
+    alias: &str,
+) -> Result<Uuid, ApiError> {
+    let row = sqlx::query(
+        "SELECT p.id, p.protocol, p.enabled, p.configuration
+         FROM external_identity_providers p
+         JOIN realms r ON r.id = p.realm_id
+         WHERE p.realm_id = $1 AND p.alias = $2 AND r.enabled",
+    )
+    .bind(realm)
+    .bind(alias)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| invalid("federated identity provider not found in realm"))?;
+    let protocol: String = row.try_get("protocol").map_err(db_error)?;
+    let enabled: bool = row.try_get("enabled").map_err(db_error)?;
+    if protocol != "oidc" {
+        return Err(invalid(
+            "federated client authentication requires an OIDC identity provider",
+        ));
+    }
+    if !enabled {
+        return Err(invalid("federated identity provider must be enabled"));
+    }
+    let p = provider(s, realm, alias).await?;
+    if p.oauth2().is_some() {
+        return Err(invalid(
+            "federated client authentication requires an OIDC provider with JWKS",
+        ));
+    }
+    let issuer = p.effective_issuer()?;
+    let d = discovery(&issuer).await?;
+    let resp = client()?
+        .get(remote_url(&d.jwks_uri)?)
+        .header(axum::http::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "provider jwks unavailable".into()))?;
+    let jwks: Value = bounded_json(resp, "jwks").await?;
+    if jwks
+        .get("keys")
+        .and_then(Value::as_array)
+        .is_none_or(|k| k.is_empty())
+    {
+        return Err(invalid("provider jwks contains no keys"));
+    }
+    Ok(p.id)
+}
+
+/// Resolves the canonical issuer and live JWKS of an enabled OIDC provider for `federated_jwt`
+/// client authentication. Fails closed if the provider or realm is disabled or unreachable.
+pub(crate) async fn provider_issuer_and_jwks(
+    s: &AppState,
+    realm: Uuid,
+    provider_id: Uuid,
+) -> Result<(String, Value), ApiError> {
+    let alias: String = sqlx::query_scalar(
+        "SELECT p.alias FROM external_identity_providers p
+         JOIN realms r ON r.id = p.realm_id
+         WHERE p.id = $1 AND p.realm_id = $2 AND p.protocol = 'oidc' AND p.enabled AND r.enabled",
+    )
+    .bind(provider_id)
+    .bind(realm)
+    .fetch_optional(&s.pool)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    let p = provider(s, realm, &alias)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    if p.oauth2().is_some() {
+        return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
+    }
+    let issuer = p
+        .effective_issuer()
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    let d = discovery(&issuer)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    let resp = client()?
+        .get(
+            remote_url(&d.jwks_uri)
+                .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?,
+        )
+        .header(axum::http::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    let jwks: Value = bounded_json(resp, "jwks")
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid_client".into()))?;
+    Ok((issuer, jwks))
+}
+
 /// Exchanges the code at the pinned token endpoint and reads the pinned profile endpoint.
 async fn oauth2_profile(
     s: &AppState,

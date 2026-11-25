@@ -97,10 +97,51 @@ pub(super) fn validate_jwks(jwks: &Value) -> Result<(), ApiError> {
 struct Claims {
     sub: String,
     exp: i64,
+    #[serde(default)]
+    iat: Option<i64>,
     jti: String,
 }
 
+fn jwk_has_private_material(raw: &Value) -> bool {
+    raw.get("keys")
+        .and_then(Value::as_array)
+        .is_none_or(|keys| {
+            keys.iter().any(|key| {
+                key.as_object().is_none_or(|obj| {
+                    ["d", "p", "q", "dp", "dq", "qi", "oth", "k"]
+                        .iter()
+                        .any(|f| obj.contains_key(*f))
+                })
+            })
+        })
+}
+
+fn jwk_signing_strength_ok(jwk: &Jwk) -> bool {
+    if jwk
+        .common
+        .public_key_use
+        .as_ref()
+        .is_some_and(|u| !matches!(u, jsonwebtoken::jwk::PublicKeyUse::Signature))
+    {
+        return false;
+    }
+    match &jwk.algorithm {
+        AlgorithmParameters::RSA(rsa) => {
+            use base64::Engine;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(&rsa.n)
+                .map(|n| n.iter().skip_while(|b| **b == 0).count() * 8 >= MIN_RSA_BITS)
+                .unwrap_or(false)
+        }
+        AlgorithmParameters::EllipticCurve(ec) => ec.curve == EllipticCurve::P256,
+        _ => false,
+    }
+}
+
 fn key_matches(jwk: &Jwk, alg: Algorithm) -> bool {
+    if !jwk_signing_strength_ok(jwk) {
+        return false;
+    }
     let family = match (&jwk.algorithm, alg) {
         (AlgorithmParameters::RSA(_), Algorithm::RS256 | Algorithm::PS256) => true,
         (AlgorithmParameters::EllipticCurve(ec), Algorithm::ES256) => {
@@ -128,11 +169,13 @@ pub(super) enum Keys<'a> {
     Secret(&'a [u8]),
 }
 
-/// Verifies the signature and claims of a client assertion and returns its `jti` and `exp`.
-fn verify_signed(
+/// Verifies the signature and claims of a client assertion against an expected `iss` and `sub`.
+fn verify_signed_for(
     keys: Keys<'_>,
-    client_id: &str,
+    expected_issuer: &str,
+    expected_subject: &str,
     audiences: &[String],
+    require_iat: bool,
     assertion: &str,
     now: i64,
 ) -> Result<(String, i64), ApiError> {
@@ -149,6 +192,9 @@ fn verify_signed(
                 Algorithm::RS256 | Algorithm::PS256 | Algorithm::ES256
             ) =>
         {
+            if jwk_has_private_material(jwks) {
+                return Err(invalid_client());
+            }
             let set: JwkSet = serde_json::from_value(jwks.clone()).map_err(|_| invalid_client())?;
             let mut candidates = set
                 .keys
@@ -172,20 +218,39 @@ fn verify_signed(
     let mut validation = Validation::new(header.alg);
     validation.leeway = LEEWAY_SECONDS;
     validation.validate_nbf = true;
-    validation.set_issuer(&[client_id]);
+    validation.set_issuer(&[expected_issuer]);
     validation.set_audience(audiences);
-    validation.set_required_spec_claims(&["exp", "iss", "sub", "aud"]);
+    if require_iat {
+        validation.set_required_spec_claims(&["exp", "iat", "iss", "sub", "aud"]);
+    } else {
+        validation.set_required_spec_claims(&["exp", "iss", "sub", "aud"]);
+    }
     let claims = decode::<Claims>(assertion, &key, &validation)
         .map_err(|_| invalid_client())?
         .claims;
-    if claims.sub != client_id
+    if claims.sub != expected_subject
         || claims.jti.is_empty()
         || claims.jti.len() > 256
         || claims.exp > now + MAX_LIFETIME_SECONDS
+        || (require_iat
+            && claims
+                .iat
+                .is_none_or(|iat| iat > now + LEEWAY_SECONDS as i64))
     {
         return Err(invalid_client());
     }
     Ok((claims.jti, claims.exp))
+}
+
+/// Verifies the signature and claims of a self-issued client assertion (`iss == sub == client_id`).
+fn verify_signed(
+    keys: Keys<'_>,
+    client_id: &str,
+    audiences: &[String],
+    assertion: &str,
+    now: i64,
+) -> Result<(String, i64), ApiError> {
+    verify_signed_for(keys, client_id, client_id, audiences, false, assertion, now)
 }
 
 /// Fetches and validates a client's remote JWK set through the guarded outbound client.
@@ -224,10 +289,12 @@ pub(super) struct ClientKeys {
     /// Seconds since the remote key set was fetched.
     pub jwks_age: Option<i64>,
     pub secret: Option<Vec<u8>>,
+    /// `(provider_id, expected_subject)` for `federated_jwt` (`KC-CLIENT-AUTH-FEDERATED`).
+    pub federated: Option<(Uuid, String)>,
 }
 
 /// Authenticates `client_pk` with an assertion and consumes its `jti` once. Returns the method
-/// used: `private_key_jwt` or `client_secret_jwt`.
+/// used: `private_key_jwt`, `client_secret_jwt`, or `federated_jwt`.
 pub(super) async fn verify(
     s: &AppState,
     realm: Uuid,
@@ -246,7 +313,22 @@ pub(super) async fn verify(
         format!("{back}/protocol/openid-connect/token"),
     ];
     let now = sqlx::types::chrono::Utc::now().timestamp();
-    let (method, (jti, exp)) = if let Some(secret) = &keys.secret {
+    let (method, (jti, exp)) = if let Some((provider_id, expected_subject)) = &keys.federated {
+        let (idp_issuer, jwks) =
+            federation_oidc::provider_issuer_and_jwks(s, realm, *provider_id).await?;
+        (
+            "federated_jwt",
+            verify_signed_for(
+                Keys::Jwks(&jwks),
+                &idp_issuer,
+                expected_subject,
+                &audiences,
+                true,
+                assertion,
+                now,
+            )?,
+        )
+    } else if let Some(secret) = &keys.secret {
         (
             "client_secret_jwt",
             verify_signed(Keys::Secret(secret), client_id, &audiences, assertion, now)?,
@@ -467,6 +549,89 @@ mod tests {
         );
         assert!(verify_signed(Keys::Secret(secret), "app", &auds, &token, now).is_err());
         assert!(verify_signed(Keys::Jwks(&jwks), "app", &auds, &hs_ok, now).is_err());
+
+        // Federated IdP assertions: issuer is the external IdP, sub is the mapped workload subject,
+        // iat is mandatory and bounded, and non-sig keys in the IdP JWKS are skipped safely.
+        let mut idp_jwks = jwks.clone();
+        let mut enc_key = jwks["keys"][0].clone();
+        enc_key["kid"] = "enc-1".into();
+        enc_key["use"] = "enc".into();
+        idp_jwks["keys"] = serde_json::json!([enc_key, jwks["keys"][0]]);
+        let fed_ok = serde_json::json!({
+            "iss": "https://idp.example/oidc",
+            "sub": "spiffe-or-workload-sub",
+            "aud": auds[0],
+            "iat": now,
+            "exp": now + 60,
+            "jti": "fed-j1"
+        });
+        assert_eq!(
+            verify_signed_for(
+                Keys::Jwks(&idp_jwks),
+                "https://idp.example/oidc",
+                "spiffe-or-workload-sub",
+                &auds,
+                true,
+                &sign(&pem, &fed_ok, None),
+                now,
+            )
+            .unwrap()
+            .0,
+            "fed-j1"
+        );
+        // Wrong issuer, wrong mapped subject, missing iat, or future iat fail.
+        assert!(
+            verify_signed_for(
+                Keys::Jwks(&idp_jwks),
+                "https://other-idp.example",
+                "spiffe-or-workload-sub",
+                &auds,
+                true,
+                &sign(&pem, &fed_ok, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        assert!(
+            verify_signed_for(
+                Keys::Jwks(&idp_jwks),
+                "https://idp.example/oidc",
+                "wrong-subject",
+                &auds,
+                true,
+                &sign(&pem, &fed_ok, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        let mut no_iat = fed_ok.clone();
+        no_iat.as_object_mut().unwrap().remove("iat");
+        assert!(
+            verify_signed_for(
+                Keys::Jwks(&idp_jwks),
+                "https://idp.example/oidc",
+                "spiffe-or-workload-sub",
+                &auds,
+                true,
+                &sign(&pem, &no_iat, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
+        let mut future_iat = fed_ok;
+        future_iat["iat"] = (now + 120).into();
+        assert!(
+            verify_signed_for(
+                Keys::Jwks(&idp_jwks),
+                "https://idp.example/oidc",
+                "spiffe-or-workload-sub",
+                &auds,
+                true,
+                &sign(&pem, &future_iat, Some("k1")),
+                now,
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -1,0 +1,393 @@
+{
+  "task": "KC-CLIENT-AUTH-FEDERATED",
+  "keycloak_feature": "CLIENT_AUTH_FEDERATED",
+  "command": "python3 scripts/runtime_regression.py --federated-client-auth",
+  "checks_total": 64,
+  "passed": true,
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create second realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "discovery 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "discovery lists federated_jwt on token endpoint",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "discovery lists federated_jwt on introspection endpoint",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "discovery lists federated_jwt on revocation endpoint",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "create corp-idp",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "enable corp-idp",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "create disabled-idp",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create saml-idp",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "enable saml-idp",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "create foreign-idp in other realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "enable foreign-idp",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "reject federated on public client",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject alias without subject",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject subject without alias",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject blank subject",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject oversized subject",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject federated + inline jwks",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject method mismatch",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject unknown idp",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject foreign-realm idp",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject disabled idp",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject non-OIDC SAML idp",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject empty provider jwks at registration",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "register federated_jwt client (implicit method)",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "no client_secret issued for federated_jwt client",
+      "expected": null,
+      "received": null,
+      "pass": true
+    },
+    {
+      "check": "duplicate (realm, idp, subject) rejected with 409",
+      "expected": 409,
+      "received": 409,
+      "pass": true
+    },
+    {
+      "check": "register second federated_jwt client with distinct subject",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "ES256 federated assertion succeeds at token endpoint (issuer aud)",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "RS256 federated assertion succeeds at token endpoint (token URL aud)",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "federated_jwt authenticates at introspection",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "federated_jwt authenticates at PAR",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "federated_jwt authenticates at revocation",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "revoked token is inactive",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "replay of consumed jti rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "self-issued client_id issuer rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "foreign issuer rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "wrong subject rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "sibling client's subject rejected (cross-client impersonation)",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "foreign signing key rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "encryption key kid rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "wrong audience (broker client_id) rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "expired assertion rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "excessive lifetime (>300s) rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "future iat rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "future nbf rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "missing iat rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "empty jti rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "alg=none rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "HS256 confusion rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "plain secret without assertion rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "assertion + client_secret rejected with 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "assertion + Basic header rejected with 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "poisoned IdP JWKS with private material rejected",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "disable corp-idp",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "disabled IdP blocks federated client auth",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "re-enable corp-idp",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "re-enabled IdP restores federated client auth",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "policy excluding federated_jwt reports noncompliant clients",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "policy excluding federated_jwt blocks runtime auth",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "policy allowing federated_jwt clears noncompliant clients",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "policy allowing federated_jwt permits runtime auth",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    }
+  ]
+}

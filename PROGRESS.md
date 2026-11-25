@@ -968,3 +968,11 @@
 - Negative tests: `@import`, `</style><script>`, and `javascript:` CSS blocked client-side and excluded from preview; non-PNG logo and malformed locale codes rejected; no template or script inputs offered.
 - Blockers: none.
 - Next task: KC-CLIENT-AUTH-FEDERATED.
+
+#### 2026-11-25 — KC-CLIENT-AUTH-FEDERATED
+- Changes: Migration `0096_federated_client_auth.sql` adds `federated_idp_id` and `federated_subject` to `oauth_clients` with composite same-realm FK to `external_identity_providers`, unique `(realm_id, federated_idp_id, federated_subject)`, single-credential constraints, and `federated_jwt` in `realm_client_policies`. Extended `federation_oidc.rs`, `client_assertion.rs`, `oauth.rs`, `client_policy.rs`, `oidc.rs`, and `main.rs` so confidential `federated_jwt` clients authenticate across token, PAR, device, CIBA, introspection, revocation, and exchange endpoints using RS256/PS256/ES256 JWTs verified against the IdP's SSRF-guarded OIDC discovery and JWKS (skipping `use: enc` keys, rejecting private/symmetric keys). Added `scripts/federated_client_auth_regression.py`, `runtime_regression.py --federated-client-auth`, updated `docs/OAUTH-EXTENSIONS.md`, and marked `CLIENT_AUTH_FEDERATED` `local` in `check_keycloak_matrix.py`.
+- Command and exit code: `cargo fmt --all -- --check` (0); `cargo test --workspace --locked` (0, 167 passed); `cargo clippy --workspace --all-targets --locked -- -D warnings` (0); `runtime_regression.py --federated-client-auth --port 18601` (0, 63/63); `--pkjwt` (0, 68/68); `--fed` (0); `--keycloak-gaps` (0, 11/11 tracks); `check_keycloak_matrix.py --write` (0, `local=53 absent=24`).
+- Evidence location: `evidence/KC-CLIENT-AUTH-FEDERATED/`.
+- Negative tests: replayed `jti`, self-issued/foreign `iss`, unknown/sibling-client `sub`, foreign signing key, `use=enc` key, wrong `aud` (incl. broker `client_id`), expired/>300s `exp`, missing/future `iat`, future `nbf`, empty `jti`, `alg=none`, HS256 confusion, poisoned IdP JWKS, method mixing (`client_secret`/`Basic`), disabled IdP, foreign-realm/disabled/SAML IdP registration, duplicate `(realm, idp, sub)` (409), and client policy exclusion.
+- Blockers: none.
+- Next task: KC-SPIFFE and KC-KUBERNETES-SERVICE-ACCOUNTS.

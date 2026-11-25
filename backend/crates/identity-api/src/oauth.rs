@@ -1023,7 +1023,7 @@ pub(super) async fn authenticate_client(
     let jwks: Option<Value> = row.try_get("jwks").map_err(db_error)?;
     let pk: Uuid = row.try_get("id").map_err(db_error)?;
     let extra = sqlx::query(
-        "SELECT secret_jwt_encrypted, jwks_uri,
+        "SELECT secret_jwt_encrypted, jwks_uri, federated_idp_id, federated_subject,
             floor(extract(epoch FROM now()-jwks_fetched_at))::bigint AS jwks_age
          FROM oauth_clients WHERE id=$1",
     )
@@ -1032,10 +1032,13 @@ pub(super) async fn authenticate_client(
     .await
     .map_err(db_error)?;
     let secret_jwt: Option<Vec<u8>> = extra.try_get("secret_jwt_encrypted").map_err(db_error)?;
+    let federated_idp: Option<Uuid> = extra.try_get("federated_idp_id").map_err(db_error)?;
+    let federated_sub: Option<String> = extra.try_get("federated_subject").map_err(db_error)?;
+    let federated = federated_idp.zip(federated_sub);
     if auth.assertion_type.is_none() && auth.assertion.is_none() {
-        // A key-registered client has no secret, so this path always rejects it. A
+        // A key-registered or federated client has no secret, so this path always rejects it. A
         // client_secret_jwt client must prove the secret with an assertion, never send it.
-        if secret_jwt.is_some() {
+        if secret_jwt.is_some() || federated.is_some() {
             return Err((StatusCode::UNAUTHORIZED, "invalid_client".into()));
         }
         let secret = client_auth_secret(headers, client_id, auth.secret)?;
@@ -1068,7 +1071,7 @@ pub(super) async fn authenticate_client(
                 .open_bound(&client_assertion::secret_aad(pk), &sealed)
         })
         .transpose()?;
-    if jwks.is_none() && secret.is_none() {
+    if jwks.is_none() && secret.is_none() && federated.is_none() {
         return Err(invalid_client());
     }
     let keys = client_assertion::ClientKeys {
@@ -1076,6 +1079,7 @@ pub(super) async fn authenticate_client(
         jwks_uri: extra.try_get("jwks_uri").map_err(db_error)?,
         jwks_age: extra.try_get("jwks_age").map_err(db_error)?,
         secret,
+        federated,
     };
     let method =
         client_assertion::verify(s, realm, pk, client_id, keys, assertion, headers).await?;

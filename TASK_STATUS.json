@@ -1242,11 +1242,18 @@
         "FED-OIDC"
       ],
       "title": "Client authentication with assertions issued by an identity provider",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Clients authenticate with JWTs issued by a trusted external IdP (federated JWT bearer); issuer/subject mapping per client; replay and audience checks; negatives.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-CLIENT-AUTH-FEDERATED/summary.json",
+        "evidence/KC-CLIENT-AUTH-FEDERATED/runtime-results.json",
+        "evidence/KC-CLIENT-AUTH-FEDERATED/integration-smoke.log",
+        "scripts/federated_client_auth_regression.py",
+        "backend/migrations/0096_federated_client_auth.sql",
+        "docs/OAUTH-EXTENSIONS.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature CLIENT_AUTH_FEDERATED (PREVIEW). Current gap: Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."
+      "notes": "Keycloak feature CLIENT_AUTH_FEDERATED (PREVIEW). 2026-11-25: done. Migration 0096 binds confidential federated_jwt clients to (realm_id, federated_idp_id, federated_subject) with unique mapping and single-method constraints. Verifies RS256/PS256/ES256 JWTs against the enabled OIDC provider's SSRF-guarded discovery/JWKS, enforcing exact issuer, per-client subject, realm/token audience, iat/nbf/exp (<=300s), single-use jti replay protection, provider disablement, and realm client policy."
     },
     {
       "id": "KC-SPIFFE",

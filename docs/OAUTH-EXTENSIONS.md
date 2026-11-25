@@ -33,9 +33,10 @@ Expiry is absolute, so a login taking longer than five minutes must restart PAR.
 
 Confidential clients may authenticate with a signed JWT instead of sending a secret
 ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html), OpenID Connect Core section 9).
-Register with `POST /v1/clients` and an optional RFC 7591 `token_endpoint_auth_method`
-(`none`, `client_secret_basic`, `client_secret_post`, `client_secret_jwt`,
-`private_key_jwt`). When omitted it follows `confidential`, `jwks` and `jwks_uri`.
+Register with `POST /v1/clients` and an optional RFC 7591 / Keycloak
+`token_endpoint_auth_method` (`none`, `client_secret_basic`, `client_secret_post`,
+`client_secret_jwt`, `private_key_jwt`, `federated_jwt`). When omitted it follows
+`confidential`, `jwks`, `jwks_uri`, and `federated_idp_alias` / `federated_subject`.
 A client has exactly one method, enforced by database constraints.
 
 ### `private_key_jwt`
@@ -59,20 +60,40 @@ the secret. To verify it the server keeps the secret encrypted with AES-256-GCM 
 key-encryption key, bound to the client, in addition to its Argon2 hash. Such a client
 cannot send the secret itself, and the buyer rotation endpoint does not apply to it.
 
+### `federated_jwt` (`KC-CLIENT-AUTH-FEDERATED`)
+
+Supply `federated_idp_alias` (an enabled external OIDC identity provider in the same
+realm) and `federated_subject` (the exact `sub` claim expected in assertions for this
+client, 1 to 512 characters) on a confidential client (`token_endpoint_auth_method`
+`"federated_jwt"`, or omitted). No client secret or inline JWK set is stored. Each
+`(realm, provider, subject)` tuple maps to at most one client.
+
+At registration and on every client-authenticated request, the server resolves the
+provider's OIDC discovery document and `jwks_uri` through the SSRF-guarded HTTPS client.
+Assertions must be signed with `RS256`, `PS256` or `ES256` by a public RSA (`>= 2048`
+bits) or EC P-256 signing key (`use` absent or `sig`; encryption keys in the IdP JWKS are
+ignored, and any private/symmetric material rejects the set). `iss` must equal the
+provider's canonical issuer, `sub` must equal `federated_subject`, `aud` must include the
+realm issuer or token endpoint URL, `iat` is mandatory and not in the future, `exp` is at
+most 300 seconds ahead, and `jti` is single-use. Disabling the identity provider or
+disallowing `federated_jwt` in the realm client policy immediately blocks authentication.
+
 ### Assertion rules
 
 `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`.
-`iss` and `sub` must equal the `client_id`. `aud` must be the realm issuer or its token
-endpoint URL. `exp` is required and may be at most 300 seconds ahead; a 30-second clock
-leeway applies. Without a `kid`, exactly one registered key may match. A key set never
-verifies HS256 and a secret never verifies an asymmetric algorithm. Each `jti` is stored
-hashed and accepted once. Sending a secret or an `Authorization` header with an assertion
-is `invalid_request`.
+For `private_key_jwt` and `client_secret_jwt`, `iss` and `sub` must equal `client_id`;
+for `federated_jwt`, `iss` must equal the external OIDC provider issuer and `sub` must
+equal `federated_subject`. `aud` must be the realm issuer or its token endpoint URL.
+`exp` is required and may be at most 300 seconds ahead; a 30-second clock leeway applies.
+Without a `kid`, exactly one registered signing key may match. A key set never verifies
+HS256 and a secret never verifies an asymmetric algorithm. Each `jti` is stored hashed
+and accepted once. Sending a secret or an `Authorization` header with an assertion is
+`invalid_request`.
 
 The token, PAR, device, CIBA, introspection, revocation and exchange endpoints accept
-assertions. Discovery lists both methods and their algorithms. mTLS client authentication
-and Keycloak's federated client assertions are not implemented. Evidence:
-`evidence/GAP-PKJWT/private-key-jwt.json` from `scripts/runtime_regression.py --pkjwt`.
+assertions. Discovery lists supported methods and their algorithms. mTLS client
+authentication is not implemented. Evidence: `evidence/GAP-PKJWT/private-key-jwt.json`
+and `evidence/KC-CLIENT-AUTH-FEDERATED/summary.json`.
 
 ### Client secret rotation
 

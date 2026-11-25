@@ -374,9 +374,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `DYNAMIC_SCOPES` (EXPERIMENTAL). Depends: CLIENTS-01
   - Done when: Scopes with a regex parameter (e.g. group:{id}) validated per client; parameter reaches tokens and consent; injection and wildcard negatives.
 
-- [ ] **KC-CLIENT-AUTH-FEDERATED [P2]** Client authentication with assertions issued by an identity provider
+- [x] **KC-CLIENT-AUTH-FEDERATED [P2]** Client authentication with assertions issued by an identity provider
   - Keycloak: `CLIENT_AUTH_FEDERATED` (PREVIEW). Depends: GAP-JWKS-URI-SECRET-JWT, FED-OIDC
   - Done when: Clients authenticate with JWTs issued by a trusted external IdP (federated JWT bearer); issuer/subject mapping per client; replay and audience checks; negatives.
+  - 2026-11-25: done. Migration 0096, `federated_jwt` in `client_assertion.rs`, `federation_oidc.rs`, `oauth.rs`, `client_policy.rs`, `main.rs`, `docs/OAUTH-EXTENSIONS.md`; `runtime_regression.py --federated-client-auth` passes 63/63 (`evidence/KC-CLIENT-AUTH-FEDERATED/`).
 
 - [ ] **KC-SPIFFE [P2]** SPIFFE JWT-SVID client authentication
   - Keycloak: `SPIFFE` (PREVIEW). Depends: KC-CLIENT-AUTH-FEDERATED

@@ -283,9 +283,12 @@
       "keycloak": "Authenticates client based on assertions issued by identity provider",
       "kc_key": "CLIENT_AUTH_FEDERATED",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Clients authenticate with a secret. Signed client assertions from an identity provider are not accepted."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-CLIENT-AUTH-FEDERATED/summary.json",
+        "evidence/KC-CLIENT-AUTH-FEDERATED/runtime-results.json"
+      ],
+      "difference": "Confidential clients registered with `token_endpoint_auth_method` = `federated_jwt` (`federated_idp_alias` and `federated_subject`) authenticate across token, PAR, device, CIBA, introspection, revocation and exchange endpoints using JWT assertions (`RS256`, `PS256`, `ES256`) signed by an enabled external OIDC identity provider of the same realm. Discovery and JWKS are resolved over the SSRF-guarded client; `iss` (provider issuer), `sub` (`federated_subject`), `aud`, `iat`, `exp` (<= 300 s), `nbf`, and single-use `jti` are enforced. Configured on `/v1/clients`, not the Keycloak Admin REST API. See `docs/OAUTH-EXTENSIONS.md`."
     },
     {
       "id": "feature.SPIFFE",
@@ -657,9 +660,10 @@
       "kc_type": "core",
       "status": "local",
       "evidence": [
-        "evidence/GAP-PKJWT/private-key-jwt.json"
+        "evidence/GAP-PKJWT/private-key-jwt.json",
+        "evidence/KC-CLIENT-AUTH-FEDERATED/summary.json"
       ],
-      "difference": "Clients authenticate with a secret (Basic or post), client_secret_jwt (HS256, secret kept encrypted), or private_key_jwt with an inline JWK set or a guarded HTTPS jwks_uri (RS256, PS256, ES256). Each assertion jti is single-use. X.509 mTLS and Keycloak's federated client assertions are not implemented."
+      "difference": "Clients authenticate with a secret (Basic or post), client_secret_jwt (HS256, secret kept encrypted), private_key_jwt with an inline JWK set or a guarded HTTPS jwks_uri (RS256, PS256, ES256), or federated_jwt assertions signed by an enabled OIDC identity provider in the same realm with per-client subject mapping. Each assertion jti is single-use. X.509 mTLS is not implemented."
     },
     {
       "id": "core.oidc-provider",
