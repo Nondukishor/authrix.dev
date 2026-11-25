@@ -449,16 +449,20 @@ pub(super) async fn authorize(
 #[derive(Deserialize)]
 pub(super) struct TokenRequest {
     grant_type: String,
+    #[serde(default)]
     pub client_id: String,
     pub client_secret: Option<String>,
     pub client_assertion_type: Option<String>,
     pub client_assertion: Option<String>,
-    code: Option<String>,
-    redirect_uri: Option<String>,
-    code_verifier: Option<String>,
-    refresh_token: Option<String>,
-    device_code: Option<String>,
-    auth_req_id: Option<String>,
+    pub(crate) code: Option<String>,
+    pub(crate) redirect_uri: Option<String>,
+    pub(crate) code_verifier: Option<String>,
+    pub(crate) refresh_token: Option<String>,
+    pub(crate) device_code: Option<String>,
+    pub(crate) auth_req_id: Option<String>,
+    #[serde(rename = "pre-authorized_code")]
+    pub pre_authorized_code: Option<String>,
+    pub tx_code: Option<String>,
     pub scope: Option<String>,
     pub audience: Option<String>,
     pub subject_token: Option<String>,
@@ -483,6 +487,12 @@ pub(super) struct TokenResponse {
     pub scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) id_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub c_nonce: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub c_nonce_expires_in: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authorization_details: Option<Value>,
 }
 pub(super) struct TokenGrant<'a> {
     pub realm: Uuid,
@@ -597,6 +607,9 @@ pub(super) async fn issue_with_absolute(
         issued_token_type: None,
         scope,
         id_token: None,
+        c_nonce: None,
+        c_nonce_expires_in: None,
+        authorization_details: None,
     })
 }
 pub(super) async fn token(
@@ -605,6 +618,12 @@ pub(super) async fn token(
     headers: HeaderMap,
     Form(q): Form<TokenRequest>,
 ) -> Result<Json<TokenResponse>, ApiError> {
+    if q.grant_type == oid4vci::PRE_AUTH_GRANT_TYPE {
+        return oid4vci::token_grant(&s, realm_id, &headers, &q).await;
+    }
+    if q.client_id.is_empty() {
+        return Err(oauth_error("invalid_request"));
+    }
     if q.grant_type == "urn:ietf:params:oauth:grant-type:token-exchange" {
         return exchange::token(&s, realm_id, &headers, &q).await;
     }
@@ -952,6 +971,9 @@ pub(super) async fn token(
                 issued_token_type: None,
                 scope,
                 id_token: None,
+                c_nonce: None,
+                c_nonce_expires_in: None,
+                authorization_details: None,
             }
         }
         _ => return Err(oauth_error("unsupported_grant_type")),
@@ -1056,6 +1078,28 @@ pub(super) struct ClientAuth<'a> {
     pub secret: Option<&'a str>,
     pub assertion_type: Option<&'a str>,
     pub assertion: Option<&'a str>,
+}
+
+pub(crate) async fn authenticate_client_for_oid4vci(
+    s: &AppState,
+    realm: Uuid,
+    row: &sqlx::postgres::PgRow,
+    headers: &HeaderMap,
+    q: &TokenRequest,
+) -> Result<(), ApiError> {
+    authenticate_client(
+        s,
+        realm,
+        row,
+        headers,
+        &q.client_id,
+        ClientAuth {
+            secret: q.client_secret.as_deref(),
+            assertion_type: q.client_assertion_type.as_deref(),
+            assertion: q.client_assertion.as_deref(),
+        },
+    )
+    .await
 }
 /// Authenticates a client by exactly one method: none (public), client secret (Basic or post),
 /// or `private_key_jwt`. `row` must carry `id`, `client_type`, `secret_hash` and `jwks`.

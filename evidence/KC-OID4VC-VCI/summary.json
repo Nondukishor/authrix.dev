@@ -1,0 +1,813 @@
+{
+  "task": "KC-OID4VC-VCI",
+  "keycloak_feature": "OID4VC_VCI",
+  "command": "python3 scripts/runtime_regression.py --oid4vci",
+  "checks_total": 79,
+  "passed": true,
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create organization",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create alice in realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "set alice profile",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "set alice metadata",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "add alice membership",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "assign badge-holder role to alice",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create bob in realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "config list requires operator bearer",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "reject unsupported credential format in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject reserved claim 'iss' in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject reserved claim 'sub' in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject reserved claim 'cnf' in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject reserved claim '_sd' in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject reserved claim 'vct' in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject duplicate claim_name in config",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "create employee-badge credential configuration",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create sibling contractor-pass credential configuration",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "GET realm .well-known/openid-credential-issuer",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "metadata Cache-Control no-store",
+      "expected": "no-store",
+      "received": "no-store",
+      "pass": true
+    },
+    {
+      "check": "metadata credential_issuer matches realm issuer",
+      "expected": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+      "received": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+      "pass": true
+    },
+    {
+      "check": "metadata supported configs include employee-badge and contractor-pass",
+      "expected": [
+        "contractor-pass",
+        "employee-badge"
+      ],
+      "received": [
+        "contractor-pass",
+        "employee-badge"
+      ],
+      "pass": true
+    },
+    {
+      "check": "metadata format is vc+sd-jwt",
+      "expected": "vc+sd-jwt",
+      "received": "vc+sd-jwt",
+      "pass": true
+    },
+    {
+      "check": "metadata binding methods is ['jwk']",
+      "expected": [
+        "jwk"
+      ],
+      "received": [
+        "jwk"
+      ],
+      "pass": true
+    },
+    {
+      "check": "metadata proof signing algs",
+      "expected": [
+        "ES256",
+        "RS256"
+      ],
+      "received": [
+        "ES256",
+        "RS256"
+      ],
+      "pass": true
+    },
+    {
+      "check": "GET path-inserted /.well-known/openid-credential-issuer/realms/{id}",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "both well-known paths return identical metadata",
+      "expected": {
+        "authorization_servers": [
+          "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a"
+        ],
+        "credential_configurations_supported": {
+          "contractor-pass": {
+            "claims": {
+              "username": {
+                "mandatory": false,
+                "selective_disclosure": true
+              }
+            },
+            "credential_signing_alg_values_supported": [
+              "RS256"
+            ],
+            "cryptographic_binding_methods_supported": [
+              "jwk"
+            ],
+            "format": "vc+sd-jwt",
+            "proof_types_supported": {
+              "jwt": {
+                "proof_signing_alg_values_supported": [
+                  "ES256",
+                  "RS256"
+                ]
+              }
+            },
+            "vct": "https://credentials.example.com/contractor_pass"
+          },
+          "employee-badge": {
+            "claims": {
+              "department": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "email": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "given_name": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "roles": {
+                "mandatory": true,
+                "selective_disclosure": false
+              },
+              "username": {
+                "mandatory": true,
+                "selective_disclosure": false
+              }
+            },
+            "credential_signing_alg_values_supported": [
+              "RS256"
+            ],
+            "cryptographic_binding_methods_supported": [
+              "jwk"
+            ],
+            "format": "vc+sd-jwt",
+            "proof_types_supported": {
+              "jwt": {
+                "proof_signing_alg_values_supported": [
+                  "ES256",
+                  "RS256"
+                ]
+              }
+            },
+            "vct": "https://credentials.example.com/employee_badge"
+          }
+        },
+        "credential_endpoint": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a/protocol/oid4vc/credential",
+        "credential_issuer": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+        "nonce_endpoint": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a/protocol/oid4vc/nonce"
+      },
+      "received": {
+        "authorization_servers": [
+          "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a"
+        ],
+        "credential_configurations_supported": {
+          "contractor-pass": {
+            "claims": {
+              "username": {
+                "mandatory": false,
+                "selective_disclosure": true
+              }
+            },
+            "credential_signing_alg_values_supported": [
+              "RS256"
+            ],
+            "cryptographic_binding_methods_supported": [
+              "jwk"
+            ],
+            "format": "vc+sd-jwt",
+            "proof_types_supported": {
+              "jwt": {
+                "proof_signing_alg_values_supported": [
+                  "ES256",
+                  "RS256"
+                ]
+              }
+            },
+            "vct": "https://credentials.example.com/contractor_pass"
+          },
+          "employee-badge": {
+            "claims": {
+              "department": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "email": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "given_name": {
+                "mandatory": false,
+                "selective_disclosure": true
+              },
+              "roles": {
+                "mandatory": true,
+                "selective_disclosure": false
+              },
+              "username": {
+                "mandatory": true,
+                "selective_disclosure": false
+              }
+            },
+            "credential_signing_alg_values_supported": [
+              "RS256"
+            ],
+            "cryptographic_binding_methods_supported": [
+              "jwk"
+            ],
+            "format": "vc+sd-jwt",
+            "proof_types_supported": {
+              "jwt": {
+                "proof_signing_alg_values_supported": [
+                  "ES256",
+                  "RS256"
+                ]
+              }
+            },
+            "vct": "https://credentials.example.com/employee_badge"
+          }
+        },
+        "credential_endpoint": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a/protocol/oid4vc/credential",
+        "credential_issuer": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+        "nonce_endpoint": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a/protocol/oid4vc/nonce"
+      },
+      "pass": true
+    },
+    {
+      "check": "OIDC discovery advertises pre-authorized_code grant",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "reject credential offer for user in another realm",
+      "expected": 404,
+      "received": 404,
+      "pass": true
+    },
+    {
+      "check": "create credential offer with tx_code",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "tx_code is 6 numeric digits",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "credential_offer embeds tx_code metadata without leaking secret PIN",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "missing required tx_code returns 400 invalid_request",
+      "expected": [
+        400,
+        "invalid_request"
+      ],
+      "received": [
+        400,
+        "invalid_request"
+      ],
+      "pass": true
+    },
+    {
+      "check": "wrong tx_code returns 400 invalid_grant",
+      "expected": [
+        400,
+        "invalid_grant"
+      ],
+      "received": [
+        400,
+        "invalid_grant"
+      ],
+      "pass": true
+    },
+    {
+      "check": "cross-realm token endpoint rejects pre-authorized_code",
+      "expected": [
+        400,
+        "invalid_grant"
+      ],
+      "received": [
+        400,
+        "invalid_grant"
+      ],
+      "pass": true
+    },
+    {
+      "check": "valid pre-authorized_code + tx_code issues credential token",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "token response carries c_nonce and authorization_details",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "replayed pre-authorized_code rejected",
+      "expected": [
+        400,
+        "invalid_grant"
+      ],
+      "received": [
+        400,
+        "invalid_grant"
+      ],
+      "pass": true
+    },
+    {
+      "check": "create brute-force test offer",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "offer locked after 5 wrong tx_code attempts even with right PIN",
+      "expected": [
+        400,
+        "invalid_grant"
+      ],
+      "received": [
+        400,
+        "invalid_grant"
+      ],
+      "pass": true
+    },
+    {
+      "check": "unsolicited tx_code on non-PIN offer rejected with invalid_request",
+      "expected": [
+        400,
+        "invalid_request"
+      ],
+      "received": [
+        400,
+        "invalid_request"
+      ],
+      "pass": true
+    },
+    {
+      "check": "credential endpoint without bearer returns 401 invalid_token",
+      "expected": [
+        401,
+        "invalid_token"
+      ],
+      "received": [
+        401,
+        "invalid_token"
+      ],
+      "pass": true
+    },
+    {
+      "check": "401 sets WWW-Authenticate Bearer",
+      "expected": "Bearer",
+      "received": "Bearer",
+      "pass": true
+    },
+    {
+      "check": "register normal service-account client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "obtain normal client_credentials token",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "normal OAuth access token rejected at OID4VCI credential endpoint",
+      "expected": [
+        401,
+        "invalid_token"
+      ],
+      "received": [
+        401,
+        "invalid_token"
+      ],
+      "pass": true
+    },
+    {
+      "check": "cross-realm OID4VCI access token rejected",
+      "expected": [
+        401,
+        "invalid_token"
+      ],
+      "received": [
+        401,
+        "invalid_token"
+      ],
+      "pass": true
+    },
+    {
+      "check": "unsupported format mso_mdoc rejected",
+      "expected": [
+        400,
+        "unsupported_credential_format"
+      ],
+      "received": [
+        400,
+        "unsupported_credential_format"
+      ],
+      "pass": true
+    },
+    {
+      "check": "unknown credential_configuration_id rejected",
+      "expected": [
+        400,
+        "unsupported_credential_type"
+      ],
+      "received": [
+        400,
+        "unsupported_credential_type"
+      ],
+      "pass": true
+    },
+    {
+      "check": "ungranted sibling credential_configuration_id denied",
+      "expected": [
+        400,
+        "credential_request_denied"
+      ],
+      "received": [
+        400,
+        "credential_request_denied"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with typ=JWT",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with alg=none",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof embedding private key parameter d",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with kid header alongside jwk",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with wrong aud",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with stale iat",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof signed by key not matching embedded jwk",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "reject proof with wrong c_nonce",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "issue SD-JWT VC with ES256 holder proof",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "credential response Cache-Control no-store",
+      "expected": "no-store",
+      "received": "no-store",
+      "pass": true
+    },
+    {
+      "check": "credential format is vc+sd-jwt",
+      "expected": "vc+sd-jwt",
+      "received": "vc+sd-jwt",
+      "pass": true
+    },
+    {
+      "check": "fetch realm JWKS",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "SD-JWT VC iss matches realm issuer",
+      "expected": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+      "received": "https://identity.example.com/realms/f2ea800b-e3ba-4df2-bbee-b2f4587fa81a",
+      "pass": true
+    },
+    {
+      "check": "SD-JWT VC sub matches alice id",
+      "expected": "ecc9d975-9a4c-4a29-9a71-e50cfe75b2f9",
+      "received": "ecc9d975-9a4c-4a29-9a71-e50cfe75b2f9",
+      "pass": true
+    },
+    {
+      "check": "SD-JWT VC vct matches employee_badge",
+      "expected": "https://credentials.example.com/employee_badge",
+      "received": "https://credentials.example.com/employee_badge",
+      "pass": true
+    },
+    {
+      "check": "SD-JWT VC cnf.jwk matches canonical ES256 holder JWK",
+      "expected": {
+        "crv": "P-256",
+        "kty": "EC",
+        "x": "IJb05GM5HaIhvRyXlhj_lA62rbd3MkOjjHlAKHM7ROg",
+        "y": "JwaB93iR_puDT6daOHElY6gsU0GldnWqLLI9b1YT-Vc"
+      },
+      "received": {
+        "crv": "P-256",
+        "kty": "EC",
+        "x": "IJb05GM5HaIhvRyXlhj_lA62rbd3MkOjjHlAKHM7ROg",
+        "y": "JwaB93iR_puDT6daOHElY6gsU0GldnWqLLI9b1YT-Vc"
+      },
+      "pass": true
+    },
+    {
+      "check": "SD-JWT VC _sd_alg is sha-256",
+      "expected": "sha-256",
+      "received": "sha-256",
+      "pass": true
+    },
+    {
+      "check": "selective-disclosure claims are hidden from issuer JWT payload",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "non-SD claims appear in issuer JWT payload",
+      "expected": [
+        "alice",
+        [
+          "badge-holder"
+        ]
+      ],
+      "received": [
+        "alice",
+        [
+          "badge-holder"
+        ]
+      ],
+      "pass": true
+    },
+    {
+      "check": "disclosed SD claims match user profile and app_metadata",
+      "expected": {
+        "email": "alice@example.test",
+        "given_name": "Alice",
+        "department": "Platform Security"
+      },
+      "received": {
+        "email": "alice@example.test",
+        "given_name": "Alice",
+        "department": "Platform Security"
+      },
+      "pass": true
+    },
+    {
+      "check": "replaying consumed c_nonce/proof rejected",
+      "expected": [
+        400,
+        "invalid_proof"
+      ],
+      "received": [
+        400,
+        "invalid_proof"
+      ],
+      "pass": true
+    },
+    {
+      "check": "POST /protocol/oid4vc/nonce rotates c_nonce",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "issue SD-JWT VC with RS256 holder proof via format+vct+proofs.jwt",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "RS256 SD-JWT VC cnf.jwk binds RSA-2048 holder key",
+      "expected": {
+        "e": "AQAB",
+        "kty": "RSA",
+        "n": "vgBw6vEAmimiA43nXtZzeEnTUXOoazMcl3ZaOs3BNKP2Bbvzc9Nu7ZHlQCz32tIw3g5VUu8hdAdqO1NwVywTAHjnZGY4pmOojg65YZbTskPy1-kxooD6fG_xocGE3WjrdNMfm6oNXXkudztZwC6E80a4R8SNzvth9U0PQnaEjQe7wiC5McqDyxwjDgEb-AX4b4-B5-lu4gCODsDqwcfQxKVxoGwHqRZB3rxb18h_FEiktAd0zXmjXpzHZNLvkB7nB7L5--TWkT2WyeEbMkUIFhYRCseHuKOX35Pxw35SevAAJr7t1BQdAQb4DcSa7Nynh2WfKVGhrtqCH7DQKaAKjw"
+      },
+      "received": {
+        "e": "AQAB",
+        "kty": "RSA",
+        "n": "vgBw6vEAmimiA43nXtZzeEnTUXOoazMcl3ZaOs3BNKP2Bbvzc9Nu7ZHlQCz32tIw3g5VUu8hdAdqO1NwVywTAHjnZGY4pmOojg65YZbTskPy1-kxooD6fG_xocGE3WjrdNMfm6oNXXkudztZwC6E80a4R8SNzvth9U0PQnaEjQe7wiC5McqDyxwjDgEb-AX4b4-B5-lu4gCODsDqwcfQxKVxoGwHqRZB3rxb18h_FEiktAd0zXmjXpzHZNLvkB7nB7L5--TWkT2WyeEbMkUIFhYRCseHuKOX35Pxw35SevAAJr7t1BQdAQb4DcSa7Nynh2WfKVGhrtqCH7DQKaAKjw"
+      },
+      "pass": true
+    },
+    {
+      "check": "disabled user's OID4VCI token rejected immediately",
+      "expected": [
+        401,
+        "invalid_token"
+      ],
+      "received": [
+        401,
+        "invalid_token"
+      ],
+      "pass": true
+    },
+    {
+      "check": "oid4vci audit events recorded without leaking secrets or PII",
+      "expected": true,
+      "received": true,
+      "pass": true
+    }
+  ]
+}

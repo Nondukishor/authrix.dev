@@ -419,9 +419,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Configurable hostname, backchannel-dynamic and admin hostname; issuer and endpoints derived consistently; proxy header handling with trusted proxies only; tests for each mode.
   - 2026-11-14: done. `hostname.rs`, `docs/HOSTNAME.md`; track 9 of `runtime_regression.py --keycloak-gaps` passes. Always hostname-strict; `forwarded` mode and untrusted peers covered by unit tests only.
 
-- [ ] **KC-OID4VC-VCI [P2]** OpenID for Verifiable Credential Issuance (OID4VCI)
+- [x] **KC-OID4VC-VCI [P2]** OpenID for Verifiable Credential Issuance (OID4VCI)
   - Keycloak: `OID4VC_VCI` (EXPERIMENTAL). Depends: OIDC-01
   - Done when: Credential issuer metadata, credential offer, pre-authorized code and credential endpoint for SD-JWT VC; key binding proof verified; conformance-style tests.
+  - 2026-11-26: done. Migration 0101, `oid4vci.rs`, `oauth.rs`, `oidc.rs`, `main.rs`, `docs/OID4VCI.md`; `runtime_regression.py --oid4vci` passes (`evidence/KC-OID4VC-VCI/`).
 
 - [ ] **KC-DECLARATIVE-UI [P2]** Declarative admin UI extension points
   - Keycloak: `DECLARATIVE_UI` (EXPERIMENTAL). Depends: KC-ADMIN-V2

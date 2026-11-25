@@ -259,6 +259,9 @@ pub(super) async fn token(
         scope,
         id_token: None,
         issued_token_type: Some("urn:ietf:params:oauth:token-type:access_token"),
+        c_nonce: None,
+        c_nonce_expires_in: None,
+        authorization_details: None,
     }))
 }
 
@@ -411,5 +414,8 @@ async fn external(
         scope,
         id_token: None,
         issued_token_type: Some(ACCESS_TOKEN),
+        c_nonce: None,
+        c_nonce_expires_in: None,
+        authorization_details: None,
     }))
 }

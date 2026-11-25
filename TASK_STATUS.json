@@ -1404,11 +1404,19 @@
         "OIDC-01"
       ],
       "title": "OpenID for Verifiable Credential Issuance (OID4VCI)",
-      "status": "todo",
+      "status": "done",
       "acceptance": "Credential issuer metadata, credential offer, pre-authorized code and credential endpoint for SD-JWT VC; key binding proof verified; conformance-style tests.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-OID4VC-VCI/summary.json",
+        "evidence/KC-OID4VC-VCI/runtime-results.json",
+        "evidence/KC-OID4VC-VCI/integration-smoke.log",
+        "scripts/oid4vci_regression.py",
+        "backend/crates/identity-api/src/oid4vci.rs",
+        "backend/migrations/0101_oid4vci.sql",
+        "docs/OID4VCI.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature OID4VC_VCI (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature OID4VC_VCI (EXPERIMENTAL). 2026-11-26: done. Migration 0101 and oid4vci.rs implement OpenID4VCI issuer metadata, operator credential configurations, single-use credential offers with hashed pre-authorized_code and optional out-of-band tx_code PIN (5-attempt lockout), pre-authorized_code token grant, nonce rotation endpoint, and /protocol/oid4vc/credential issuing RS256 vc+sd-jwt credentials with RFC 9901 SHA-256 selective disclosures and ES256/RS256 openid4vci-proof+jwt cnf.jwk holder key binding."
     },
     {
       "id": "KC-DECLARATIVE-UI",

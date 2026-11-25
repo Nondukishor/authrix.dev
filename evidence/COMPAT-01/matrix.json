@@ -462,9 +462,12 @@
       "keycloak": "Support for the OID4VCI protocol as part of OID4VC.",
       "kc_key": "OID4VC_VCI",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-OID4VC-VCI/summary.json",
+        "evidence/KC-OID4VC-VCI/runtime-results.json"
+      ],
+      "difference": "OpenID4VCI issuer metadata (`/.well-known/openid-credential-issuer`), operator credential configurations (`/v1/realms/{realm}/oid4vci/credential-configurations`), single-use credential offers with hashed `pre-authorized_code` and optional out-of-band `tx_code` PIN, `urn:ietf:params:oauth:grant-type:pre-authorized_code` token exchange, `/protocol/oid4vc/nonce`, and `/protocol/oid4vc/credential` issuing RS256 IETF `vc+sd-jwt` credentials with salted SHA-256 selective disclosures and ES256/RS256 `openid4vci-proof+jwt` `cnf.jwk` key binding (`docs/OID4VCI.md`). ISO mdoc, W3C JSON-LD/JWT-VC, batch/deferred issuance, status lists, and OIDF certification are not included."
     },
     {
       "id": "feature.OPENTELEMETRY",

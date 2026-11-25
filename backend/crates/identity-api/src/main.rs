@@ -39,6 +39,7 @@ mod kubernetes;
 mod login_security;
 mod mfa;
 mod oauth;
+mod oid4vci;
 mod oidc;
 mod onboarding;
 mod openapi;
@@ -1807,6 +1808,18 @@ async fn main() {
             axum::routing::patch(kubernetes::update).delete(kubernetes::delete),
         )
         .route(
+            "/v1/realms/{realm_id}/oid4vci/credential-configurations",
+            get(oid4vci::list_configs).post(oid4vci::create_config),
+        )
+        .route(
+            "/v1/realms/{realm_id}/oid4vci/credential-configurations/{config_id}",
+            axum::routing::put(oid4vci::update_config).delete(oid4vci::delete_config),
+        )
+        .route(
+            "/v1/realms/{realm_id}/oid4vci/credential-offers",
+            post(oid4vci::create_offer),
+        )
+        .route(
             "/v1/realms/{realm_id}/client-scopes",
             get(client_scopes::list_scopes).post(client_scopes::create_scope),
         )
@@ -2537,6 +2550,22 @@ async fn main() {
         .route(
             "/realms/{realm_id}/.well-known/openid-configuration",
             get(oidc::discovery),
+        )
+        .route(
+            "/realms/{realm_id}/.well-known/openid-credential-issuer",
+            get(oid4vci::issuer_metadata),
+        )
+        .route(
+            "/.well-known/openid-credential-issuer/realms/{realm_id}",
+            get(oid4vci::issuer_metadata),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/oid4vc/nonce",
+            post(oid4vci::nonce_endpoint),
+        )
+        .route(
+            "/realms/{realm_id}/protocol/oid4vc/credential",
+            post(oid4vci::credential),
         )
         .route(
             "/realms/{realm_id}/protocol/openid-connect/certs",

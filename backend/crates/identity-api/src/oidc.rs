@@ -399,7 +399,7 @@ pub(super) async fn discovery(
      "jwks_uri":format!("{back}/protocol/openid-connect/certs"),
      "userinfo_endpoint":format!("{back}/protocol/openid-connect/userinfo"),
      "response_types_supported":["code"],
-     "grant_types_supported":["authorization_code","refresh_token","client_credentials","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange"],
+     "grant_types_supported":["authorization_code","refresh_token","client_credentials","urn:ietf:params:oauth:grant-type:device_code","urn:openid:params:grant-type:ciba","urn:ietf:params:oauth:grant-type:token-exchange","urn:ietf:params:oauth:grant-type:pre-authorized_code"],
      "subject_types_supported":["public"],
      "id_token_signing_alg_values_supported":["RS256"],
      "scopes_supported":scopes,
