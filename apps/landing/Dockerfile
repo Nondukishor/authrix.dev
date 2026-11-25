@@ -1,6 +1,7 @@
 # Build from the repository root:  docker build -f apps/landing/Dockerfile .
 FROM node:22-alpine AS base
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NODE_OPTIONS="--dns-result-order=ipv4first"
 RUN corepack enable
 
 # Keep only the files this app needs so dependency layers cache well.
@@ -12,7 +13,8 @@ RUN corepack pnpm dlx turbo@2.11.10 prune @identity/landing --docker
 FROM base AS builder
 WORKDIR /repo
 COPY --from=pruner /repo/out/json/ .
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store --network-concurrency=8 --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=60000
 COPY --from=pruner /repo/out/full/ .
 ARG NEXT_PUBLIC_LANDING_URL
 ARG NEXT_PUBLIC_DASHBOARD_URL
