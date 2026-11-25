@@ -409,9 +409,10 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Sessions, login failures and work cache in an external store with documented consistency; restart and node-loss tests.
   - **Decision:** Sessions already live in PostgreSQL; decide whether an external cache is needed.
 
-- [ ] **KC-CLIENT-TYPES [P2]** Client types (templates that fix allowed client settings)
+- [x] **KC-CLIENT-TYPES [P2]** Client types (templates that fix allowed client settings)
   - Keycloak: `CLIENT_TYPES` (EXPERIMENTAL). Depends: CLIENTS-01, GAP-CLIENT-POLICIES
   - Done when: Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.
+  - 2026-11-26: done. Migration 0100, `client_types.rs`, `main.rs`, `oauth.rs`, `buyer.rs`, `realm_export.rs`, `docs/CLIENT-POLICIES.md`; `runtime_regression.py --client-types` passes 36/36 (`evidence/KC-CLIENT-TYPES/`).
 
 - [x] **KC-HOSTNAME-V2 [P1]** Hostname v2 options (frontend, backchannel and admin URLs)
   - Keycloak: `HOSTNAME_V2` (DEFAULT). Depends: BASE-04

@@ -12,6 +12,7 @@ mod ciba;
 mod client_assertion;
 mod client_policy;
 mod client_scopes;
+mod client_types;
 mod console;
 mod console_admin;
 mod device;
@@ -472,6 +473,7 @@ async fn create_realm(
 struct RegisterClient {
     realm_id: Uuid,
     client_id: String,
+    #[serde(default)]
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
@@ -481,11 +483,15 @@ struct RegisterClient {
     backchannel_logout_session_required: Option<bool>,
     confidential: Option<bool>,
     #[serde(default)]
-    device_authorization_enabled: bool,
+    standard_flow_enabled: Option<bool>,
     #[serde(default)]
-    ciba_enabled: bool,
+    third_party: Option<bool>,
     #[serde(default)]
-    client_credentials_enabled: bool,
+    device_authorization_enabled: Option<bool>,
+    #[serde(default)]
+    ciba_enabled: Option<bool>,
+    #[serde(default)]
+    client_credentials_enabled: Option<bool>,
     #[serde(default)]
     access_token_lifetime_seconds: Option<i32>,
     #[serde(default)]
@@ -496,6 +502,9 @@ struct RegisterClient {
     refresh_token_leeway_seconds: Option<i32>,
     #[serde(default)]
     id_token_lifetime_seconds: Option<i32>,
+    /// Named client type (`spa`, `service-account`, or realm-defined type; `KC-CLIENT-TYPES`).
+    #[serde(default)]
+    client_type_name: Option<String>,
     /// Public JWK set for `private_key_jwt`. Replaces the generated secret.
     #[serde(default)]
     jwks: Option<serde_json::Value>,
@@ -530,12 +539,15 @@ struct Client {
     id: Uuid,
     realm_id: Uuid,
     client_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_type_name: Option<String>,
     redirect_uris: Vec<String>,
     #[serde(default)]
     post_logout_redirect_uris: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     backchannel_logout_uri: Option<String>,
     backchannel_logout_session_required: bool,
+    standard_flow_enabled: bool,
     device_authorization_enabled: bool,
     #[serde(default)]
     ciba_enabled: bool,
@@ -574,7 +586,6 @@ async fn register_client(
         || req.post_logout_redirect_uris.iter().any(|u| {
             u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
         })
-        || (req.redirect_uris.is_empty() && !req.client_credentials_enabled)
         || req.redirect_uris.len() > 20
         || req.redirect_uris.iter().any(|u| {
             u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
@@ -586,56 +597,6 @@ async fn register_client(
     }
     let backchannel_logout_uri =
         backchannel_logout::validate_optional_uri(req.backchannel_logout_uri.as_deref())?;
-    let backchannel_logout_session_required =
-        req.backchannel_logout_session_required.unwrap_or(true);
-    if (req.ciba_enabled || req.client_credentials_enabled) && !req.confidential.unwrap_or(false) {
-        return Err(invalid(
-            "CIBA and client_credentials require a confidential client",
-        ));
-    }
-    let check_opt =
-        |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
-            if let Some(n) = v
-                && !(min..=max).contains(&n)
-            {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    format!("{name} must be between {min} and {max}"),
-                ));
-            }
-            Ok(v)
-        };
-    let access_ttl = check_opt(
-        req.access_token_lifetime_seconds,
-        60,
-        86_400,
-        "access_token_lifetime_seconds",
-    )?;
-    let idle_ttl = check_opt(
-        req.refresh_token_idle_seconds,
-        60,
-        2_592_000,
-        "refresh_token_idle_seconds",
-    )?;
-    let abs_ttl = check_opt(
-        req.refresh_token_absolute_seconds,
-        60,
-        31_536_000,
-        "refresh_token_absolute_seconds",
-    )?;
-    let leeway_ttl = req.refresh_token_leeway_seconds.unwrap_or(0);
-    if !(0..=300).contains(&leeway_ttl) {
-        return Err(invalid(
-            "refresh_token_leeway_seconds must be between 0 and 300",
-        ));
-    }
-    let id_ttl = check_opt(
-        req.id_token_lifetime_seconds,
-        60,
-        86_400,
-        "id_token_lifetime_seconds",
-    )?;
-    let confidential = req.confidential.unwrap_or(false);
     let has_keys = req.jwks.is_some() || req.jwks_uri.is_some();
     if req.federated_idp_alias.is_some() != req.federated_subject.is_some() {
         return Err(invalid(
@@ -668,22 +629,102 @@ async fn register_client(
         ));
     }
     let has_k8s = k8s_count == 3;
-    let method = match req.token_endpoint_auth_method.as_deref() {
-        None if !confidential => "none",
-        None if has_k8s => "kubernetes_jwt",
-        None if has_spiffe => "spiffe_jwt",
-        None if has_federated => "federated_jwt",
-        None if has_keys => "private_key_jwt",
-        None => "client_secret",
-        Some("none") => "none",
-        Some("client_secret_basic" | "client_secret_post") => "client_secret",
-        Some("client_secret_jwt") => "client_secret_jwt",
-        Some("private_key_jwt") => "private_key_jwt",
-        Some("federated_jwt") => "federated_jwt",
-        Some("spiffe_jwt") => "spiffe_jwt",
-        Some("kubernetes_jwt") => "kubernetes_jwt",
-        Some(_) => return Err(invalid("unsupported token_endpoint_auth_method")),
+    let derived_auth = if has_k8s {
+        Some("kubernetes_jwt")
+    } else if has_spiffe {
+        Some("spiffe_jwt")
+    } else if has_federated {
+        Some("federated_jwt")
+    } else if has_keys {
+        Some("private_key_jwt")
+    } else {
+        None
     };
+    let resolved_type = match &req.client_type_name {
+        Some(tname) => Some(client_types::resolve_type(&s.pool, req.realm_id, tname).await?),
+        None => None,
+    };
+    let type_cfg = resolved_type
+        .as_ref()
+        .map(|t| t.config.clone())
+        .unwrap_or_default();
+    let resolved = type_cfg.apply_registration(client_types::RegistrationInput {
+        confidential: req.confidential,
+        explicit_auth_method: req.token_endpoint_auth_method.as_deref(),
+        derived_auth_method: derived_auth,
+        standard_flow_enabled: req.standard_flow_enabled,
+        redirect_uris: &req.redirect_uris,
+        post_logout_redirect_uris: &req.post_logout_redirect_uris,
+        backchannel_logout_uri: backchannel_logout_uri.as_deref(),
+        backchannel_logout_session_required: req.backchannel_logout_session_required,
+        device_authorization_enabled: req.device_authorization_enabled,
+        ciba_enabled: req.ciba_enabled,
+        client_credentials_enabled: req.client_credentials_enabled,
+        third_party: req.third_party,
+        access_token_lifetime_seconds: req.access_token_lifetime_seconds,
+        refresh_token_idle_seconds: req.refresh_token_idle_seconds,
+        refresh_token_absolute_seconds: req.refresh_token_absolute_seconds,
+        refresh_token_leeway_seconds: req.refresh_token_leeway_seconds,
+        id_token_lifetime_seconds: req.id_token_lifetime_seconds,
+    })?;
+    let confidential = resolved.confidential;
+    let method = resolved.token_endpoint_auth_method.as_str();
+    let backchannel_logout_session_required = resolved.backchannel_logout_session_required;
+    if req.redirect_uris.is_empty()
+        && !resolved.client_credentials_enabled
+        && resolved.standard_flow_enabled
+    {
+        return Err(invalid(
+            "invalid client or redirect URI (HTTPS exact URIs only)",
+        ));
+    }
+    if (resolved.ciba_enabled || resolved.client_credentials_enabled) && !confidential {
+        return Err(invalid(
+            "CIBA and client_credentials require a confidential client",
+        ));
+    }
+    let check_opt =
+        |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+            if let Some(n) = v
+                && !(min..=max).contains(&n)
+            {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("{name} must be between {min} and {max}"),
+                ));
+            }
+            Ok(v)
+        };
+    let access_ttl = check_opt(
+        resolved.access_token_lifetime_seconds,
+        60,
+        86_400,
+        "access_token_lifetime_seconds",
+    )?;
+    let idle_ttl = check_opt(
+        resolved.refresh_token_idle_seconds,
+        60,
+        2_592_000,
+        "refresh_token_idle_seconds",
+    )?;
+    let abs_ttl = check_opt(
+        resolved.refresh_token_absolute_seconds,
+        60,
+        31_536_000,
+        "refresh_token_absolute_seconds",
+    )?;
+    let leeway_ttl = resolved.refresh_token_leeway_seconds;
+    if !(0..=300).contains(&leeway_ttl) {
+        return Err(invalid(
+            "refresh_token_leeway_seconds must be between 0 and 300",
+        ));
+    }
+    let id_ttl = check_opt(
+        resolved.id_token_lifetime_seconds,
+        60,
+        86_400,
+        "id_token_lifetime_seconds",
+    )?;
     if (method == "none") == confidential
         || (method == "private_key_jwt") != has_keys
         || (method == "federated_jwt") != has_federated
@@ -770,9 +811,10 @@ async fn register_client(
         ),
         _ => None,
     };
+    let type_name = resolved_type.map(|t| t.name);
     let row = sqlx::query(
-        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject,spiffe_trust_domain_id,spiffe_id,k8s_cluster_id,k8s_namespace,k8s_service_account)
-         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22,$23,$24,$25,$26,$27
+        "INSERT INTO oauth_clients(id,realm_id,client_id,redirect_uris,client_type,secret_hash,device_authorization_enabled,ciba_enabled,post_logout_redirect_uris,backchannel_logout_uri,backchannel_logout_session_required,client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,jwks,jwks_uri,jwks_fetched_at,secret_jwt_encrypted,federated_idp_id,federated_subject,spiffe_trust_domain_id,spiffe_id,k8s_cluster_id,k8s_namespace,k8s_service_account,standard_flow_enabled,third_party,client_type_name)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE now() END,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
          FROM realms r WHERE r.id=$2 AND r.enabled RETURNING id",
     )
     .bind(id)
@@ -781,12 +823,12 @@ async fn register_client(
     .bind(serde_json::json!(&req.redirect_uris))
     .bind(kind)
     .bind(hashed)
-    .bind(req.device_authorization_enabled)
-    .bind(req.ciba_enabled)
+    .bind(resolved.device_authorization_enabled)
+    .bind(resolved.ciba_enabled)
     .bind(serde_json::json!(&req.post_logout_redirect_uris))
     .bind(&backchannel_logout_uri)
     .bind(backchannel_logout_session_required)
-    .bind(req.client_credentials_enabled)
+    .bind(resolved.client_credentials_enabled)
     .bind(access_ttl)
     .bind(idle_ttl)
     .bind(abs_ttl)
@@ -802,6 +844,9 @@ async fn register_client(
     .bind(k8s_cluster_id)
     .bind(&k8s_namespace)
     .bind(&k8s_service_account)
+    .bind(resolved.standard_flow_enabled)
+    .bind(resolved.third_party)
+    .bind(&type_name)
     .fetch_optional(&s.pool)
     .await
     .map_err(|e| match &e {
@@ -848,13 +893,15 @@ async fn register_client(
             id,
             realm_id: req.realm_id,
             client_id: req.client_id,
+            client_type_name: type_name,
             redirect_uris: req.redirect_uris,
             post_logout_redirect_uris: req.post_logout_redirect_uris,
             backchannel_logout_uri,
             backchannel_logout_session_required,
-            device_authorization_enabled: req.device_authorization_enabled,
-            ciba_enabled: req.ciba_enabled,
-            client_credentials_enabled: req.client_credentials_enabled,
+            standard_flow_enabled: resolved.standard_flow_enabled,
+            device_authorization_enabled: resolved.device_authorization_enabled,
+            ciba_enabled: resolved.ciba_enabled,
+            client_credentials_enabled: resolved.client_credentials_enabled,
             access_token_lifetime_seconds: access_ttl,
             refresh_token_idle_seconds: idle_ttl,
             refresh_token_absolute_seconds: abs_ttl,
@@ -869,6 +916,251 @@ async fn register_client(
             client_secret: secret,
         }),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateClient {
+    confidential: Option<bool>,
+    token_endpoint_auth_method: Option<String>,
+    redirect_uris: Option<Vec<String>>,
+    post_logout_redirect_uris: Option<Vec<String>>,
+    backchannel_logout_uri: Option<String>,
+    backchannel_logout_session_required: Option<bool>,
+    standard_flow_enabled: Option<bool>,
+    third_party: Option<bool>,
+    device_authorization_enabled: Option<bool>,
+    ciba_enabled: Option<bool>,
+    client_credentials_enabled: Option<bool>,
+    access_token_lifetime_seconds: Option<i32>,
+    refresh_token_idle_seconds: Option<i32>,
+    refresh_token_absolute_seconds: Option<i32>,
+    refresh_token_leeway_seconds: Option<i32>,
+    id_token_lifetime_seconds: Option<i32>,
+}
+
+async fn update_client(
+    State(s): State<Shared>,
+    Path((realm_id, client_id)): Path<(Uuid, String)>,
+    Json(req): Json<UpdateClient>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = s.pool.begin().await.map_err(db_error)?;
+    let row = sqlx::query(
+        "SELECT c.id, r.tenant_id, c.client_type, c.client_type_name, c.standard_flow_enabled,
+                c.redirect_uris, c.post_logout_redirect_uris, c.backchannel_logout_uri,
+                c.backchannel_logout_session_required, c.device_authorization_enabled,
+                c.ciba_enabled, c.client_credentials_enabled, c.third_party,
+                c.access_token_lifetime_seconds, c.refresh_token_idle_seconds,
+                c.refresh_token_absolute_seconds, c.refresh_token_leeway_seconds,
+                c.id_token_lifetime_seconds,
+                CASE WHEN c.client_type='public' THEN 'none'
+                     WHEN c.k8s_cluster_id IS NOT NULL THEN 'kubernetes_jwt'
+                     WHEN c.spiffe_trust_domain_id IS NOT NULL THEN 'spiffe_jwt'
+                     WHEN c.federated_idp_id IS NOT NULL THEN 'federated_jwt'
+                     WHEN c.jwks IS NOT NULL THEN 'private_key_jwt'
+                     WHEN c.secret_jwt_encrypted IS NOT NULL THEN 'client_secret_jwt'
+                     ELSE 'client_secret' END AS method
+         FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
+         WHERE c.realm_id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND c.builtin IS NULL
+         FOR UPDATE OF c",
+    )
+    .bind(realm_id)
+    .bind(&client_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .ok_or((StatusCode::NOT_FOUND, "client not found".into()))?;
+    let id: Uuid = row.try_get("id").map_err(db_error)?;
+    let tenant_id: Uuid = row.try_get("tenant_id").map_err(db_error)?;
+    let stored_conf = row.try_get::<String, _>("client_type").map_err(db_error)? == "confidential";
+    let stored_method: String = row.try_get("method").map_err(db_error)?;
+    if req.confidential.is_some_and(|c| c != stored_conf) {
+        return Err(invalid(
+            "client confidentiality cannot be changed after registration",
+        ));
+    }
+    if let Some(m) = &req.token_endpoint_auth_method {
+        let canon = client_types::canonical_auth_method(m)?;
+        if canon != stored_method {
+            return Err(invalid(
+                "client token_endpoint_auth_method cannot be changed after registration",
+            ));
+        }
+    }
+    let redirect_uris: Vec<String> = match req.redirect_uris {
+        Some(u) => u,
+        None => serde_json::from_value(row.try_get("redirect_uris").map_err(db_error)?)
+            .map_err(|_| invalid("invalid stored redirect_uris"))?,
+    };
+    let post_logout_redirect_uris: Vec<String> = match req.post_logout_redirect_uris {
+        Some(u) => u,
+        None => serde_json::from_value(row.try_get("post_logout_redirect_uris").map_err(db_error)?)
+            .map_err(|_| invalid("invalid stored post_logout_redirect_uris"))?,
+    };
+    if redirect_uris.len() > 20
+        || redirect_uris.iter().any(|u| {
+            u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
+        })
+        || post_logout_redirect_uris.len() > 20
+        || post_logout_redirect_uris.iter().any(|u| {
+            u.len() > 2048 || !u.starts_with("https://") || u.contains('#') || u.contains('*')
+        })
+    {
+        return Err(invalid("invalid redirect URI (HTTPS exact URIs only)"));
+    }
+    let backchannel_logout_uri = match &req.backchannel_logout_uri {
+        Some(raw) => backchannel_logout::validate_optional_uri(Some(raw.as_str()))?,
+        None => row.try_get("backchannel_logout_uri").map_err(db_error)?,
+    };
+    let backchannel_logout_session_required = req.backchannel_logout_session_required.unwrap_or(
+        row.try_get("backchannel_logout_session_required")
+            .map_err(db_error)?,
+    );
+    let standard_flow_enabled = req
+        .standard_flow_enabled
+        .unwrap_or(row.try_get("standard_flow_enabled").map_err(db_error)?);
+    let third_party = req
+        .third_party
+        .unwrap_or(row.try_get("third_party").map_err(db_error)?);
+    let device_authorization_enabled = req.device_authorization_enabled.unwrap_or(
+        row.try_get("device_authorization_enabled")
+            .map_err(db_error)?,
+    );
+    let ciba_enabled = req
+        .ciba_enabled
+        .unwrap_or(row.try_get("ciba_enabled").map_err(db_error)?);
+    let client_credentials_enabled = req.client_credentials_enabled.unwrap_or(
+        row.try_get("client_credentials_enabled")
+            .map_err(db_error)?,
+    );
+    if (ciba_enabled || client_credentials_enabled) && !stored_conf {
+        return Err(invalid(
+            "CIBA and client_credentials require a confidential client",
+        ));
+    }
+    if standard_flow_enabled && redirect_uris.is_empty() && !client_credentials_enabled {
+        return Err(invalid(
+            "standard_flow_enabled requires at least one HTTPS redirect_uri",
+        ));
+    }
+    if !standard_flow_enabled
+        && (!redirect_uris.is_empty()
+            || !post_logout_redirect_uris.is_empty()
+            || backchannel_logout_uri.is_some())
+    {
+        return Err(invalid(
+            "standard_flow_enabled=false forbids redirect and logout URIs",
+        ));
+    }
+    let check_opt =
+        |v: Option<i32>, min: i32, max: i32, name: &str| -> Result<Option<i32>, ApiError> {
+            if let Some(n) = v
+                && !(min..=max).contains(&n)
+            {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("{name} must be between {min} and {max}"),
+                ));
+            }
+            Ok(v)
+        };
+    let access_ttl = check_opt(
+        req.access_token_lifetime_seconds.or(row
+            .try_get("access_token_lifetime_seconds")
+            .map_err(db_error)?),
+        60,
+        86_400,
+        "access_token_lifetime_seconds",
+    )?;
+    let idle_ttl = check_opt(
+        req.refresh_token_idle_seconds.or(row
+            .try_get("refresh_token_idle_seconds")
+            .map_err(db_error)?),
+        60,
+        2_592_000,
+        "refresh_token_idle_seconds",
+    )?;
+    let abs_ttl = check_opt(
+        req.refresh_token_absolute_seconds.or(row
+            .try_get("refresh_token_absolute_seconds")
+            .map_err(db_error)?),
+        60,
+        31_536_000,
+        "refresh_token_absolute_seconds",
+    )?;
+    let leeway_ttl = req.refresh_token_leeway_seconds.unwrap_or(
+        row.try_get("refresh_token_leeway_seconds")
+            .map_err(db_error)?,
+    );
+    if !(0..=300).contains(&leeway_ttl) {
+        return Err(invalid(
+            "refresh_token_leeway_seconds must be between 0 and 300",
+        ));
+    }
+    let id_ttl = check_opt(
+        req.id_token_lifetime_seconds
+            .or(row.try_get("id_token_lifetime_seconds").map_err(db_error)?),
+        60,
+        86_400,
+        "id_token_lifetime_seconds",
+    )?;
+    if let Some(tname) = row
+        .try_get::<Option<String>, _>("client_type_name")
+        .map_err(db_error)?
+    {
+        let resolved_type = client_types::resolve_type(&s.pool, realm_id, &tname).await?;
+        resolved_type
+            .config
+            .check_snapshot(&client_types::ClientSnapshot {
+                confidential: stored_conf,
+                token_endpoint_auth_method: &stored_method,
+                standard_flow_enabled,
+                redirect_uris: &redirect_uris,
+                post_logout_redirect_uris: &post_logout_redirect_uris,
+                backchannel_logout_uri: backchannel_logout_uri.as_deref(),
+                backchannel_logout_session_required,
+                device_authorization_enabled,
+                ciba_enabled,
+                client_credentials_enabled,
+                third_party,
+                access_token_lifetime_seconds: access_ttl,
+                refresh_token_idle_seconds: idle_ttl,
+                refresh_token_absolute_seconds: abs_ttl,
+                refresh_token_leeway_seconds: leeway_ttl,
+                id_token_lifetime_seconds: id_ttl,
+            })?;
+    }
+    sqlx::query(
+        "UPDATE oauth_clients
+         SET redirect_uris=$2, post_logout_redirect_uris=$3, backchannel_logout_uri=$4,
+             backchannel_logout_session_required=$5, standard_flow_enabled=$6, third_party=$7,
+             device_authorization_enabled=$8, ciba_enabled=$9, client_credentials_enabled=$10,
+             access_token_lifetime_seconds=$11, refresh_token_idle_seconds=$12,
+             refresh_token_absolute_seconds=$13, refresh_token_leeway_seconds=$14,
+             id_token_lifetime_seconds=$15, updated_at=now()
+         WHERE id=$1",
+    )
+    .bind(id)
+    .bind(serde_json::json!(redirect_uris))
+    .bind(serde_json::json!(post_logout_redirect_uris))
+    .bind(&backchannel_logout_uri)
+    .bind(backchannel_logout_session_required)
+    .bind(standard_flow_enabled)
+    .bind(third_party)
+    .bind(device_authorization_enabled)
+    .bind(ciba_enabled)
+    .bind(client_credentials_enabled)
+    .bind(access_ttl)
+    .bind(idle_ttl)
+    .bind(abs_ttl)
+    .bind(leeway_ttl)
+    .bind(id_ttl)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    audit(&s.pool, tenant_id, "client.updated", id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]
 struct ClientJwks {
@@ -1479,12 +1771,24 @@ async fn main() {
         )
         .route("/v1/clients", post(register_client))
         .route(
+            "/v1/realms/{realm_id}/clients/{client_id}",
+            axum::routing::patch(update_client),
+        )
+        .route(
             "/v1/realms/{realm_id}/clients/{client_id}/jwks",
             axum::routing::put(replace_client_jwks),
         )
         .route(
             "/v1/realms/{realm_id}/client-policies",
             get(client_policy::get).put(client_policy::put),
+        )
+        .route(
+            "/v1/realms/{realm_id}/client-types",
+            get(client_types::list).post(client_types::create),
+        )
+        .route(
+            "/v1/realms/{realm_id}/client-types/{name}",
+            axum::routing::put(client_types::update).delete(client_types::delete),
         )
         .route(
             "/v1/realms/{realm_id}/spiffe-trust-domains",

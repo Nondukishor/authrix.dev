@@ -1,0 +1,225 @@
+{
+  "task": "KC-CLIENT-TYPES",
+  "keycloak_feature": "CLIENT_TYPES",
+  "command": "python3 scripts/runtime_regression.py --client-types",
+  "checks_total": 36,
+  "passed": true,
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create second realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "client-types requires operator bearer",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "list built-in spa and service-account client types",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "cannot redefine built-in spa type (409)",
+      "expected": 409,
+      "received": 409,
+      "pass": true
+    },
+    {
+      "check": "cannot modify built-in service-account type (403)",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "cannot delete built-in spa type (403)",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "register spa client applies defaults (public, no secret, standard_flow=true)",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "spa rejects locked confidential=true override",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "spa rejects locked client_credentials_enabled=true override",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "spa rejects missing redirect_uris",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "PATCH on spa client rejects locked device_authorization_enabled=true",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "PATCH on spa client allows unlocked access_token_lifetime_seconds update",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "register service-account client without boilerplate fills confidential + client_credentials + no redirects",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "service-account rejects redirect_uris because standard_flow_enabled is locked false",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "service-account rejects locked client_credentials_enabled=false",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "PATCH on service-account rejects enabling standard_flow_enabled",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "service-account client authenticates with client_credentials",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "PAR rejects service-account client with unauthorized_client",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "reject custom client type locking field without default",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "reject contradictory custom client type (public + private_key_jwt)",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "create custom high-assurance-b2b client type",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "custom client type is isolated to its realm",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "high-assurance-b2b rejects client without jwks (locked to private_key_jwt)",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "high-assurance-b2b rejects overriding locked access_token_lifetime_seconds=900",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "high-assurance-b2b fills locked 300s access TTL and unlocked 600s ID TTL defaults",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "high-assurance-b2b allows overriding unlocked id_token_lifetime_seconds=1200",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "PATCH on b2b-partner-1 rejects changing locked access_token_lifetime_seconds",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "PATCH on b2b-partner-1 allows changing unlocked id_token_lifetime_seconds",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "PUT tightening locked setting violated by existing bound client returns 409",
+      "expected": 409,
+      "received": 409,
+      "pass": true
+    },
+    {
+      "check": "cannot delete assigned custom client type (409)",
+      "expected": 409,
+      "received": 409,
+      "pass": true
+    },
+    {
+      "check": "create disposable custom client type",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "delete unassigned custom client type (204)",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "realm export includes client_type_name on exported clients",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "realm import rejects forged client violating locked spa type",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    }
+  ]
+}

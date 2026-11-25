@@ -425,9 +425,12 @@
       "keycloak": "Client Types",
       "kc_key": "CLIENT_TYPES",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-CLIENT-TYPES/summary.json",
+        "evidence/KC-CLIENT-TYPES/runtime-results.json"
+      ],
+      "difference": "Named client types include built-in `spa` and `service-account` types plus per-realm custom types (`/v1/realms/{realm}/client-types`), defining defaults and locked settings enforced at operator registration, client PATCH, workspace buyer application CRUD, and realm import (`docs/CLIENT-POLICIES.md`). Tightening a custom type that existing bound clients violate is rejected with 409. This is not Keycloak's Client Types SPI or JSON format."
     },
     {
       "id": "feature.HOSTNAME_V2",

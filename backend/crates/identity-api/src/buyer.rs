@@ -271,6 +271,8 @@ pub(crate) struct Application {
     refresh_token_leeway_seconds: i32,
     id_token_lifetime_seconds: Option<i32>,
     client_credentials_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_type_name: Option<String>,
 }
 
 const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id) AS name, \
@@ -282,7 +284,7 @@ const APPLICATION_COLUMNS: &str = "oc.id, COALESCE(oc.display_name, oc.client_id
     oc.backchannel_logout_uri, oc.backchannel_logout_session_required, \
     oc.access_token_lifetime_seconds, oc.refresh_token_idle_seconds, \
     oc.refresh_token_absolute_seconds, oc.refresh_token_leeway_seconds, \
-    oc.id_token_lifetime_seconds, oc.client_credentials_enabled, \
+    oc.id_token_lifetime_seconds, oc.client_credentials_enabled, oc.client_type_name, \
     COALESCE((SELECT jsonb_agg(jsonb_build_object('scope_id',a.scope_id,'kind',a.kind) \
       ORDER BY a.scope_id) FROM client_scope_assignments a WHERE a.client_pk=oc.id \
       AND a.realm_id=oc.realm_id AND a.tenant_id=r.tenant_id),'[]'::jsonb) AS scope_assignments";
@@ -328,6 +330,7 @@ fn application_row(r: sqlx::postgres::PgRow) -> Result<Application, ApiError> {
             .map_err(db_error)?,
         id_token_lifetime_seconds: r.try_get("id_token_lifetime_seconds").map_err(db_error)?,
         client_credentials_enabled: r.try_get("client_credentials_enabled").map_err(db_error)?,
+        client_type_name: r.try_get("client_type_name").map_err(db_error)?,
     })
 }
 
@@ -389,6 +392,8 @@ pub(crate) struct CreateApplication {
     backchannel_logout_uri: Option<String>,
     #[serde(default)]
     backchannel_logout_session_required: Option<bool>,
+    #[serde(default)]
+    client_type_name: Option<String>,
 }
 #[derive(Serialize)]
 pub(crate) struct CreatedApplication {
@@ -605,15 +610,45 @@ pub(crate) async fn create_application(
         &req.post_logout_redirect_uris,
         req.backchannel_logout_uri.as_deref(),
     )?;
-    let backchannel_logout_session_required =
-        req.backchannel_logout_session_required.unwrap_or(true);
-    crate::client_policy::load(&s.pool, realm)
-        .await?
-        .admits(if kind.confidential() {
+    let resolved_type = match &req.client_type_name {
+        Some(tname) => Some(crate::client_types::resolve_type(&s.pool, realm, tname).await?),
+        None => None,
+    };
+    let type_cfg = resolved_type
+        .as_ref()
+        .map(|t| t.config.clone())
+        .unwrap_or_default();
+    let resolved = type_cfg.apply_registration(crate::client_types::RegistrationInput {
+        confidential: Some(kind.confidential()),
+        explicit_auth_method: Some(if kind.confidential() {
             "client_secret"
         } else {
             "none"
-        })?;
+        }),
+        derived_auth_method: None,
+        standard_flow_enabled: Some(kind.interactive()),
+        redirect_uris: &req.redirect_uris,
+        post_logout_redirect_uris: &req.post_logout_redirect_uris,
+        backchannel_logout_uri: backchannel_logout_uri.as_deref(),
+        backchannel_logout_session_required: req.backchannel_logout_session_required,
+        device_authorization_enabled: None,
+        ciba_enabled: None,
+        client_credentials_enabled: if kind == ApplicationType::MachineToMachine {
+            Some(true)
+        } else {
+            None
+        },
+        third_party: Some(req.third_party),
+        access_token_lifetime_seconds: None,
+        refresh_token_idle_seconds: None,
+        refresh_token_absolute_seconds: None,
+        refresh_token_leeway_seconds: None,
+        id_token_lifetime_seconds: None,
+    })?;
+    let backchannel_logout_session_required = resolved.backchannel_logout_session_required;
+    crate::client_policy::load(&s.pool, realm)
+        .await?
+        .admits(&resolved.token_endpoint_auth_method)?;
     let (secret, hash) = if kind.confidential() {
         let (secret, hash) = tokio::task::spawn_blocking(application_secret)
             .await
@@ -660,8 +695,12 @@ pub(crate) async fn create_application(
     let result = sqlx::query(
         "INSERT INTO oauth_clients(id,realm_id,client_id,display_name,application_type,third_party,
             redirect_uris,client_type,secret_hash,post_logout_redirect_uris,
-            backchannel_logout_uri,backchannel_logout_session_required)
-         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM realms r
+            backchannel_logout_uri,backchannel_logout_session_required,
+            standard_flow_enabled,device_authorization_enabled,ciba_enabled,
+            client_credentials_enabled,access_token_lifetime_seconds,refresh_token_idle_seconds,
+            refresh_token_absolute_seconds,refresh_token_leeway_seconds,id_token_lifetime_seconds,
+            client_type_name)
+         SELECT $1,r.id,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23 FROM realms r
          WHERE r.id=$2 AND r.tenant_id=$13 AND r.enabled",
     )
     .bind(id)
@@ -669,9 +708,9 @@ pub(crate) async fn create_application(
     .bind(&client_id)
     .bind(&name)
     .bind(kind.as_str())
-    .bind(req.third_party)
+    .bind(resolved.third_party)
     .bind(serde_json::json!(&req.redirect_uris))
-    .bind(if kind.confidential() {
+    .bind(if resolved.confidential {
         "confidential"
     } else {
         "public"
@@ -681,6 +720,16 @@ pub(crate) async fn create_application(
     .bind(&backchannel_logout_uri)
     .bind(backchannel_logout_session_required)
     .bind(c.tenant)
+    .bind(resolved.standard_flow_enabled)
+    .bind(resolved.device_authorization_enabled)
+    .bind(resolved.ciba_enabled)
+    .bind(resolved.client_credentials_enabled)
+    .bind(resolved.access_token_lifetime_seconds)
+    .bind(resolved.refresh_token_idle_seconds)
+    .bind(resolved.refresh_token_absolute_seconds)
+    .bind(resolved.refresh_token_leeway_seconds)
+    .bind(resolved.id_token_lifetime_seconds)
+    .bind(resolved_type.as_ref().map(|t| t.name.as_str()))
     .execute(&mut *tx)
     .await
     .map_err(application_write_error)?;
@@ -1272,7 +1321,9 @@ pub(crate) async fn edit_application(
                 c.backchannel_logout_session_required,
                 c.access_token_lifetime_seconds, c.refresh_token_idle_seconds,
                 c.refresh_token_absolute_seconds, c.refresh_token_leeway_seconds,
-                c.id_token_lifetime_seconds, c.client_credentials_enabled
+                c.id_token_lifetime_seconds, c.client_credentials_enabled,
+                c.device_authorization_enabled, c.ciba_enabled, c.standard_flow_enabled,
+                c.client_type_name
          FROM oauth_clients c JOIN realms r ON r.id=c.realm_id
          WHERE c.id=$1 AND c.realm_id=$2 AND r.tenant_id=$3 AND r.enabled AND c.enabled
            AND c.buyer_deleted_at IS NULL AND c.builtin IS NULL AND c.buyer_revision=$4
@@ -1391,6 +1442,37 @@ pub(crate) async fn edit_application(
         86_400,
         "id_token_lifetime_seconds",
     )?;
+    if let Some(tname) = current
+        .try_get::<Option<String>, _>("client_type_name")
+        .map_err(db_error)?
+    {
+        let resolved_type = crate::client_types::resolve_type(&s.pool, realm, &tname).await?;
+        let snap = crate::client_types::ClientSnapshot {
+            confidential: client_type_str == "confidential",
+            token_endpoint_auth_method: if client_type_str == "confidential" {
+                "client_secret"
+            } else {
+                "none"
+            },
+            standard_flow_enabled: current.try_get("standard_flow_enabled").map_err(db_error)?,
+            redirect_uris: &redirect_uris,
+            post_logout_redirect_uris: &post_logout_redirect_uris,
+            backchannel_logout_uri: backchannel_logout_uri.as_deref(),
+            backchannel_logout_session_required,
+            device_authorization_enabled: current
+                .try_get("device_authorization_enabled")
+                .map_err(db_error)?,
+            ciba_enabled: current.try_get("ciba_enabled").map_err(db_error)?,
+            client_credentials_enabled,
+            third_party,
+            access_token_lifetime_seconds,
+            refresh_token_idle_seconds,
+            refresh_token_absolute_seconds,
+            refresh_token_leeway_seconds,
+            id_token_lifetime_seconds,
+        };
+        resolved_type.config.check_snapshot(&snap)?;
+    }
     let revision: i32 = sqlx::query_scalar(
         "UPDATE oauth_clients SET display_name=COALESCE($2,display_name), third_party=$3,
             redirect_uris=$4, post_logout_redirect_uris=$5,

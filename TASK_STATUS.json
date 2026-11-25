@@ -1366,11 +1366,19 @@
         "GAP-CLIENT-POLICIES"
       ],
       "title": "Client types (templates that fix allowed client settings)",
-      "status": "in_progress",
+      "status": "done",
       "acceptance": "Named client types (e.g. SPA, service account) define defaults and locked settings applied at registration and update; violations rejected.",
-      "evidence": [],
+      "evidence": [
+        "evidence/KC-CLIENT-TYPES/summary.json",
+        "evidence/KC-CLIENT-TYPES/runtime-results.json",
+        "evidence/KC-CLIENT-TYPES/integration-smoke.log",
+        "scripts/client_types_regression.py",
+        "backend/crates/identity-api/src/client_types.rs",
+        "backend/migrations/0100_client_types.sql",
+        "docs/CLIENT-POLICIES.md"
+      ],
       "source": "docs/KEYCLOAK-COMPATIBILITY.md",
-      "notes": "Keycloak feature CLIENT_TYPES (EXPERIMENTAL). Current gap: Not implemented. No local substitute is claimed for this Keycloak feature."
+      "notes": "Keycloak feature CLIENT_TYPES (EXPERIMENTAL). 2026-11-26: done. Migration 0100 adds realm_client_types plus oauth_clients.client_type_name and standard_flow_enabled. Built-in spa and service-account types and custom per-realm types define defaults and locked rules enforced on POST/PATCH /v1/realms/{realm}/clients, buyer application CRUD, realm import, and OAuth PAR/authorize."
     },
     {
       "id": "KC-HOSTNAME-V2",

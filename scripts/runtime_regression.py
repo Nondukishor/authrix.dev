@@ -53,6 +53,7 @@ def main():
     parser.add_argument('--spiffe', action='store_true', help='SPIFFE JWT-SVID client authentication with disposable SPIRE server')
     parser.add_argument('--kubernetes', action='store_true', help='Kubernetes service-account JWT client authentication with disposable kind cluster')
     parser.add_argument('--transient-users', action='store_true', help='Transient brokered users (OIDC + SAML) session-only checks')
+    parser.add_argument('--client-types', action='store_true', help='Named client types defaults and locked settings checks')
     args=parser.parse_args()
     test_origin=f'http://localhost:{args.port}'
     if args.account_console or args.login_v2 or args.quick_theme:
@@ -92,6 +93,7 @@ def main():
     if args.spiffe: OUT=ROOT/'evidence/KC-SPIFFE'
     if args.kubernetes: OUT=ROOT/'evidence/KC-KUBERNETES-SERVICE-ACCOUNTS'
     if args.transient_users: OUT=ROOT/'evidence/KC-TRANSIENT-USERS'
+    if args.client_types: OUT=ROOT/'evidence/KC-CLIENT-TYPES'
     OUT.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     for line in (ROOT/'.env').read_text().splitlines():
@@ -195,7 +197,7 @@ def main():
                         keys=json.load(response)['keys']
                     assert sorted(k['alg'] for k in keys)==['EdDSA','RS256'], 'legacy verification key must overlap new RSA key'
                     results.append(dict(command='legacy Ed25519 to RS256 upgrade: JWKS overlap',exit_code=0))
-                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users) and iteration == 1:
+                if (args.smoke or args.oauth or args.oidc or args.tokens or args.mfa or args.security or args.authz or args.fed or args.ldap or args.saml or args.flows or args.console or args.kerberos or args.clients or args.dynamic_scopes or args.external_exchange or args.scim or args.ext or args.session or args.recovery_codes or args.email_mfa or args.forms or args.keycloak_gaps or args.pkjwt or args.telemetry or args.account_console or args.login_v2 or args.quick_theme or args.federated_client_auth or args.spiffe or args.kubernetes or args.transient_users or args.client_types) and iteration == 1:
 
                     if args.account_console:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/account-console-live.spec.mjs"]]
                     elif args.login_v2:scripts=[["pnpm","--dir","apps/dashboard","exec","playwright","test","e2e/login-v2-live.spec.mjs"]]
@@ -204,6 +206,7 @@ def main():
                     elif args.spiffe:scripts=["scripts/spiffe_regression.py"]
                     elif args.kubernetes:scripts=["scripts/kubernetes_sa_regression.py"]
                     elif args.transient_users:scripts=["scripts/transient_users_regression.py"]
+                    elif args.client_types:scripts=["scripts/client_types_regression.py"]
                     elif args.telemetry:scripts=["scripts/telemetry_regression.py"]
                     elif args.pkjwt:scripts=["scripts/private_key_jwt_regression.py"]
                     elif args.keycloak_gaps:scripts=["scripts/keycloak_gaps_regression.py"]

@@ -40,3 +40,12 @@ Existing clients are not changed when a policy tightens. They fail at runtime, a
 Policy conditions other than "any client", multiple profiles, PKCE and redirect-URI
 executors (PKCE S256 and exact HTTPS redirect URIs are already always required), FAPI
 profiles, and a dashboard editor.
+
+## Named client types (`KC-CLIENT-TYPES`)
+
+Per-realm client types (`/v1/realms/{realm}/client-types` and `/v1/realms/{realm}/client-types/{name}`) define reusable templates of default and locked settings applied when registering clients (`POST /v1/clients`, buyer `POST /realms/{realm}/buyer-api/applications`, realm import) and enforced on updates (`PATCH /v1/realms/{realm}/clients/{client_id}`, buyer `PATCH /realms/{realm}/buyer-api/applications/{id}`).
+
+- **Built-in read-only types:**
+  - `spa`: locks `confidential = false`, `token_endpoint_auth_method = "none"`, `standard_flow_enabled = true`, `client_credentials_enabled = false`, `device_authorization_enabled = false`, `ciba_enabled = false`.
+  - `service-account`: locks `confidential = true`, `standard_flow_enabled = false` (no browser redirect/logout URIs, `/protocol/openid-connect/auth` and PAR rejected), `client_credentials_enabled = true`, `device_authorization_enabled = false`, `ciba_enabled = false`, `third_party = false`.
+- **Custom realm types:** Operators declare `{ "default": <value>, "locked": true | false }` rules on `confidential`, `token_endpoint_auth_method`, `standard_flow_enabled`, `client_credentials_enabled`, `device_authorization_enabled`, `ciba_enabled`, `third_party`, `backchannel_logout_session_required`, and token lifetime fields. Unlocked rules supply defaults when omitted; locked rules reject conflicting values at registration and update, and updating a custom type rejects changes that existing bound clients violate (409).

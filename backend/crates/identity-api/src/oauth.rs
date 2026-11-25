@@ -254,8 +254,14 @@ pub(super) async fn pushed_authorization(
     let assertion_type = p.remove("client_assertion_type");
     let assertion = p.remove("client_assertion");
     let q = decode_authorize(&p)?;
-    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,c.redirect_uris FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
+    let row = sqlx::query("SELECT c.id,c.client_type,c.secret_hash,c.jwks,c.redirect_uris,c.standard_flow_enabled FROM oauth_clients c JOIN realms r ON r.id=c.realm_id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled")
         .bind(realm).bind(&q.client_id).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    if !row
+        .try_get::<bool, _>("standard_flow_enabled")
+        .map_err(db_error)?
+    {
+        return Err(oauth_error("unauthorized_client"));
+    }
     authenticate_client(
         &s,
         realm,
@@ -378,8 +384,14 @@ pub(super) async fn authorize(
             return Err(oauth_error("login_required"));
         }
     }
-    let row=sqlx::query("SELECT c.id,c.redirect_uris FROM oauth_clients c JOIN realms r ON c.realm_id=r.id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND r.tenant_id=$3")
+    let row=sqlx::query("SELECT c.id,c.redirect_uris,c.standard_flow_enabled FROM oauth_clients c JOIN realms r ON c.realm_id=r.id WHERE r.id=$1 AND c.client_id=$2 AND c.enabled AND r.enabled AND r.tenant_id=$3")
       .bind(realm_id).bind(&q.client_id).bind(tenant).fetch_optional(&s.pool).await.map_err(db_error)?.ok_or(oauth_error("invalid_client"))?;
+    if !row
+        .try_get::<bool, _>("standard_flow_enabled")
+        .map_err(db_error)?
+    {
+        return Err(oauth_error("unauthorized_client"));
+    }
     telemetry::mdc_put(telemetry::MdcKey::Client, &q.client_id);
     let uris: Value = row.try_get("redirect_uris").map_err(db_error)?;
     if !redirect_allowed(&uris, &q.redirect_uri, &browser_origin()) {

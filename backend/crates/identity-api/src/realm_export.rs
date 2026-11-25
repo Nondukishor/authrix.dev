@@ -34,6 +34,10 @@ pub(crate) struct ExportedClient {
     client_id: String,
     display_name: Option<String>,
     client_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    client_type_name: Option<String>,
+    #[serde(default = "default_true")]
+    standard_flow_enabled: bool,
     #[serde(default)]
     third_party: bool,
     #[serde(default)]
@@ -167,7 +171,8 @@ async fn export_realm_bundle(
     }
 
     let client_rows = sqlx::query(
-        "SELECT client_id, display_name, client_type, third_party, redirect_uris,
+        "SELECT client_id, display_name, client_type, client_type_name, standard_flow_enabled,
+                third_party, redirect_uris,
                 post_logout_redirect_uris, backchannel_logout_uri,
                 backchannel_logout_session_required, device_authorization_enabled,
                 ciba_enabled, client_credentials_enabled,
@@ -189,6 +194,8 @@ async fn export_realm_bundle(
                 client_id: c.try_get("client_id").map_err(db_error)?,
                 display_name: c.try_get("display_name").map_err(db_error)?,
                 client_type: c.try_get("client_type").map_err(db_error)?,
+                client_type_name: c.try_get("client_type_name").map_err(db_error)?,
+                standard_flow_enabled: c.try_get("standard_flow_enabled").map_err(db_error)?,
                 third_party: c.try_get("third_party").map_err(db_error)?,
                 redirect_uris: serde_json::from_value(
                     c.try_get("redirect_uris").map_err(db_error)?,
@@ -417,6 +424,33 @@ async fn import_realm_bundle(
         }
         let bcl_uri =
             backchannel_logout::validate_optional_uri(client.backchannel_logout_uri.as_deref())?;
+        if let Some(tname) = &client.client_type_name {
+            let resolved_type = crate::client_types::resolve_type(pool, realm, tname).await?;
+            resolved_type
+                .config
+                .check_snapshot(&crate::client_types::ClientSnapshot {
+                    confidential: client.client_type == "confidential",
+                    token_endpoint_auth_method: if client.client_type == "confidential" {
+                        "client_secret"
+                    } else {
+                        "none"
+                    },
+                    standard_flow_enabled: client.standard_flow_enabled,
+                    redirect_uris: &client.redirect_uris,
+                    post_logout_redirect_uris: &client.post_logout_redirect_uris,
+                    backchannel_logout_uri: bcl_uri.as_deref(),
+                    backchannel_logout_session_required: client.backchannel_logout_session_required,
+                    device_authorization_enabled: client.device_authorization_enabled,
+                    ciba_enabled: client.ciba_enabled,
+                    client_credentials_enabled: client.client_credentials_enabled,
+                    third_party: client.third_party,
+                    access_token_lifetime_seconds: client.access_token_lifetime_seconds,
+                    refresh_token_idle_seconds: client.refresh_token_idle_seconds,
+                    refresh_token_absolute_seconds: client.refresh_token_absolute_seconds,
+                    refresh_token_leeway_seconds: client.refresh_token_leeway_seconds,
+                    id_token_lifetime_seconds: client.id_token_lifetime_seconds,
+                })?;
+        }
         policy.admits(if client.client_type == "confidential" {
             "client_secret"
         } else {
@@ -455,8 +489,9 @@ async fn import_realm_bundle(
                     post_logout_redirect_uris, backchannel_logout_uri, backchannel_logout_session_required,
                     client_type, secret_hash, third_party, device_authorization_enabled, ciba_enabled,
                     client_credentials_enabled, access_token_lifetime_seconds, refresh_token_idle_seconds,
-                    refresh_token_absolute_seconds, refresh_token_leeway_seconds, id_token_lifetime_seconds)
-                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
+                    refresh_token_absolute_seconds, refresh_token_leeway_seconds, id_token_lifetime_seconds,
+                    client_type_name, standard_flow_enabled)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
             )
             .bind(Uuid::new_v4())
             .bind(realm)
@@ -477,6 +512,8 @@ async fn import_realm_bundle(
             .bind(client.refresh_token_absolute_seconds)
             .bind(client.refresh_token_leeway_seconds)
             .bind(client.id_token_lifetime_seconds)
+            .bind(&client.client_type_name)
+            .bind(client.standard_flow_enabled)
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
