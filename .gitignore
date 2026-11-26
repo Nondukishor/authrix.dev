@@ -49,3 +49,6 @@ Thumbs.db
 
 # Optional vendored dependencies
 vendor/
+
+# Taste-skill local dealer history and chrome check profiles
+.taste-skill/

@@ -19,25 +19,32 @@ export function PageHeader({
     <Stack
       direction={{ xs: "column", sm: "row" }}
       spacing={2}
-      sx={{ alignItems: { sm: "flex-end" }, justifyContent: "space-between", mb: 3 }}
+      sx={{
+        alignItems: { sm: "flex-end" },
+        justifyContent: "space-between",
+        mb: 3,
+        pb: 2.5,
+        borderBottom: 1,
+        borderColor: "divider",
+      }}
     >
       <Box sx={{ minWidth: 0 }}>
         {eyebrow ? (
-          <Typography variant="overline" color="secondary.dark">
+          <Typography variant="overline" color="primary.main" sx={{ display: "block" }}>
             {eyebrow}
           </Typography>
         ) : null}
-        <Typography component={headingLevel} variant="h2" sx={{ mt: eyebrow ? 0.5 : 0 }}>
+        <Typography component={headingLevel} variant="h2" sx={{ mt: eyebrow ? 0.4 : 0 }}>
           {title}
         </Typography>
         {description ? (
-          <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 760 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 720 }}>
             {description}
           </Typography>
         ) : null}
       </Box>
       {actions ? (
-        <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+        <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: "wrap" }}>
           {actions}
         </Stack>
       ) : null}

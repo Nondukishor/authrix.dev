@@ -1,70 +1,48 @@
 import { useText } from "@identity/i18n/text";
-import { identityColors } from "@identity/ui/tokens";
-import Link from "next/link";
-import {
-  AccountTreeRounded,
-  ArrowForwardRounded,
-  AppsRounded,
-  CheckCircleRounded,
-  CodeRounded,
-  GroupsRounded,
-  SecurityRounded,
-  ShieldRounded,
-  TuneRounded,
-  VpnKeyRounded,
-} from "@mui/icons-material";
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Container,
-  Divider,
-  Paper,
-  Stack,
-  Typography,
-} from "@mui/material";
-import { BrandMark } from "@identity/ui/components/brand-mark";
 import { LanguageSwitcher } from "@identity/ui/components/language-switcher";
+import { SiteFooter } from "@identity/ui/components/site-footer";
+import { SiteHeader } from "@identity/ui/components/site-header";
+import { identityColors } from "@identity/ui/tokens";
 import { dashboardUrl } from "@identity/ui/utils/urls";
+import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
+import AppsRounded from "@mui/icons-material/AppsRounded";
+import GroupsRounded from "@mui/icons-material/GroupsRounded";
+import ShieldRounded from "@mui/icons-material/ShieldRounded";
+import { Box, Button, Chip, Container, Stack, Typography } from "@mui/material";
+import Link from "next/link";
 import { useLocale } from "next-intl";
+import { HeroProductWindow, ProofMetricsRow, ProtocolMarquee } from "./components/landing-moments";
 
 const capabilities = [
   {
-    icon: <AppsRounded />,
-    eyebrow: "APPLICATIONS",
-    title: "Connect your product to identity",
+    icon: <AppsRounded fontSize="small" />,
+    eyebrow: "APPLICATIONS & OAUTH",
+    title: "OAuth 2.0, OIDC, and workload auth",
     description:
-      "Register OAuth applications, manage callback URLs and scopes, and rotate confidential client credentials from one place.",
-    points: ["OAuth 2.0 + OpenID Connect", "Authorization Code + PKCE", "Scoped application access"],
-    href: "/pricing",
-    action: "Explore application management",
+      "Register public SPAs and confidential services with PKCE S256, PAR, DPoP, private_key_jwt, SPIFFE JWT-SVIDs, Kubernetes ServiceAccounts, and secret rotation.",
+    points: ["Authorization Code + PKCE S256", "DPoP, PAR, CIBA & Device Grant", "Client policies & client types"],
+    href: "/docs",
+    action: "Read protocol docs",
   },
   {
-    icon: <GroupsRounded />,
-    eyebrow: "ORGANIZATIONS & ACCESS",
-    title: "Give every customer the right access",
+    icon: <GroupsRounded fontSize="small" />,
+    eyebrow: "N-LEVEL ORGANIZATIONS",
+    title: "Unlimited-depth org hierarchies",
     description:
-      "Organize customer users into teams and organizations. Assign roles and manage permissions through the workspace console.",
-    points: [
-      "Nested organization hierarchy",
-      "Role and membership management",
-      "Tenant-scoped administration",
-    ],
+      "Model enterprise customers as nested organization trees with local or subtree role scope, composite roles, outranking rules, and fine-grained admin permissions.",
+    points: ["Arbitrary depth org trees", "Local & subtree role inheritance", "Fine-grained admin policies"],
     href: "/pricing",
-    action: "Explore access management",
+    action: "View workspace plans",
   },
   {
-    icon: <ShieldRounded />,
-    eyebrow: "AUTHENTICATION & SECURITY",
-    title: "Shape the sign-in experience",
+    icon: <ShieldRounded fontSize="small" />,
+    eyebrow: "SECURITY & FEDERATION",
+    title: "Passkeys, SAML 2.0, SCIM, and audit",
     description:
-      "Configure sign-in policy, MFA, passkeys, session controls, branding, and audit visibility for your identity environment.",
-    points: ["Password and passkey sign-in", "MFA and session controls", "Audited administrative activity"],
-    href: "/pricing",
-    action: "Explore security controls",
+      "Enforce WebAuthn passkeys, TOTP step-up, SAML SP/IdP with xmlsec1 verification, OIDC brokering without email auto-link, SCIM 2.0, and append-only audit logs.",
+    points: ["Passkeys + conditional UI + TOTP", "SAML 2.0 & OIDC brokering", "Tamper-resistant audit trail"],
+    href: "/docs",
+    action: "Inspect security model",
   },
 ];
 
@@ -72,1158 +50,557 @@ const setupSteps = [
   {
     number: "01",
     title: "Create a workspace",
-    detail: "Register with your email, choose a plan, and verify your address.",
+    detail: "Sign up with your work email, pick a plan, and initialize your isolated tenant realm.",
   },
   {
     number: "02",
-    title: "Configure an application",
-    detail: "Set redirect URLs, choose scopes, and get your OAuth client details.",
+    title: "Register an application",
+    detail: "Choose SPA, Web App, or M2M client type with exact redirect URIs and scoped permissions.",
   },
   {
     number: "03",
-    title: "Connect with OIDC",
-    detail: "Use an OIDC library with Authorization Code + PKCE in your application.",
+    title: "Connect via OIDC or SAML",
+    detail: "Point any standard OIDC or SAML 2.0 library at your realm discovery URL and JWKS.",
   },
   {
     number: "04",
-    title: "Manage access",
-    detail: "Add organizations, invite users, assign roles, and review activity.",
+    title: "Delegate organization access",
+    detail: "Build nested customer org trees, invite members, assign roles, and stream audit events.",
   },
 ];
 
 const environments = [
-  {
-    name: "Development",
-    short: "DEV",
-    detail: "Build and test changes",
-    color: identityColors.primaryLight,
-    text: identityColors.primaryDark,
-  },
-  {
-    name: "Stage",
-    short: "STG",
-    detail: "Validate before release",
-    color: identityColors.primaryLight,
-    text: identityColors.primaryDark,
-  },
-  {
-    name: "UAT",
-    short: "UAT",
-    detail: "Review with your team",
-    color: identityColors.primaryLight,
-    text: identityColors.warning,
-  },
-  {
-    name: "Production",
-    short: "PROD",
-    detail: "Serve your live application",
-    color: identityColors.successLight,
-    text: identityColors.success,
-  },
+  { short: "DEV", name: "Development", detail: "Build and test OAuth flows locally" },
+  { short: "STG", name: "Stage", detail: "Validate themes, SAML, and SCIM sync" },
+  { short: "UAT", name: "UAT", detail: "Review policies and org trees with QA" },
+  { short: "PROD", name: "Production", detail: "Serve stateless HA traffic on PostgreSQL" },
 ];
 
-function SectionHeading({
-  eyebrow,
-  title,
-  description,
-  light = false,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-  light?: boolean;
-}) {
-  const tx = useText();
-
-  return (
-    <Box sx={{ maxWidth: 760 }}>
-      <Typography variant="overline" sx={{ color: light ? identityColors.mint : "secondary.dark" }}>
-        {eyebrow}
-      </Typography>
-      <Typography
-        component="h2"
-        variant="h2"
-        sx={{ mt: 1.25, color: light ? "common.white" : "text.primary" }}
-      >
-        {tx(title)}
-      </Typography>
-      {description ? (
-        <Typography
-          variant="body1"
-          sx={{ mt: 2, color: light ? identityColors.onDarkMuted : "text.secondary", maxWidth: 680 }}
-        >
-          {tx(description)}
-        </Typography>
-      ) : null}
-    </Box>
-  );
-}
-
-function WorkspacePreview() {
-  const tx = useText();
-
-  return (
-    <Paper
-      aria-label={tx("Illustrative Identity workspace dashboard preview with sample data")}
-      role="img"
-      sx={{
-        position: "relative",
-        overflow: "hidden",
-        border: "1px solid rgba(255,255,255,.2)",
-        borderRadius: 4,
-        bgcolor: identityColors.paper,
-        boxShadow: identityColors.shadowHero,
-      }}
-    >
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 1,
-          px: 2.25,
-          py: 1.6,
-          borderBottom: `1px solid ${identityColors.border}`,
-          bgcolor: identityColors.surface,
-        }}
-      >
-        <Stack direction="row" spacing={0.65} aria-hidden="true">
-          {["#E9A39B", "#E8C981", "#85C69D"].map((color) => (
-            <Box key={color} sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: color }} />
-          ))}
-        </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 1, fontFamily: "monospace" }}>
-          {tx("console.identity.example")}
-        </Typography>
-        <Chip
-          label={tx("SAMPLE DATA")}
-          size="small"
-          variant="outlined"
-          sx={{ ml: "auto", fontSize: ".61rem", letterSpacing: ".06em" }}
-        />
-      </Box>
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", sm: "140px minmax(0,1fr)" },
-          minHeight: 355,
-        }}
-      >
-        <Box
-          sx={{
-            display: { xs: "none", sm: "block" },
-            p: 1.5,
-            bgcolor: identityColors.surface,
-            borderRight: `1px solid ${identityColors.border}`,
-          }}
-        >
-          <Typography variant="overline" sx={{ px: 1, color: "text.secondary", fontSize: ".62rem" }}>
-            {tx("WORKSPACE")}
-          </Typography>
-          {[
-            ["Overview", true],
-            ["Applications", false],
-            ["Organizations", false],
-            ["Users & roles", false],
-            ["Security", false],
-          ].map(([label, selected]) => (
-            <Typography
-              key={String(label)}
-              variant="caption"
-              sx={{
-                display: "block",
-                mt: 0.7,
-                px: 1,
-                py: 0.8,
-                borderRadius: 1.25,
-                color: selected ? "primary.dark" : "text.secondary",
-                bgcolor: selected ? identityColors.primaryLight : "transparent",
-                fontWeight: selected ? 700 : 500,
-              }}
-            >
-              {tx(label)}
-            </Typography>
-          ))}
-        </Box>
-        <Box sx={{ minWidth: 0, p: { xs: 2, sm: 2.5 } }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 2 }}>
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {tx("PROJECT WORKSPACE / ACME")}
-              </Typography>
-              <Typography variant="h5" sx={{ mt: 0.35, fontWeight: 750 }}>
-                {tx("Identity overview")}
-              </Typography>
-            </Box>
-            <Chip label={tx("Development")} size="small" color="primary" variant="outlined" />
-          </Box>
-          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 1, mt: 2.25 }}>
-            {[
-              ["Applications", "03"],
-              ["Organizations", "08"],
-              ["Roles", "12"],
-            ].map(([label, value]) => (
-              <Paper
-                key={label}
-                variant="outlined"
-                sx={{ minWidth: 0, borderRadius: 2, p: { xs: 1, sm: 1.25 } }}
-              >
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: "block", minHeight: 32, lineHeight: 1.35 }}
-                >
-                  {tx(label)}
-                </Typography>
-                <Typography
-                  variant="h5"
-                  sx={{ mt: 0.5, fontWeight: 750, fontVariantNumeric: "tabular-nums" }}
-                >
-                  {value}
-                </Typography>
-              </Paper>
-            ))}
-          </Box>
-          <Paper variant="outlined" sx={{ mt: 1.5, p: 1.5, borderRadius: 2 }}>
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-              <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                {tx("Recent sign-in activity")}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {tx("Illustrative")}
-              </Typography>
-            </Box>
-            <Stack spacing={1.15} sx={{ mt: 1.5 }}>
-              {[
-                ["checkout-web", "User signed in", "Development"],
-                ["support-portal", "MFA challenge passed", "Stage"],
-              ].map(([app, event, environment]) => (
-                <Box
-                  key={app}
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "minmax(0,1fr) auto",
-                    alignItems: "center",
-                    gap: 1,
-                    pb: 1,
-                    borderBottom: `1px solid ${identityColors.border}`,
-                    "&:last-child": { pb: 0, borderBottom: 0 },
-                  }}
-                >
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
-                      {app}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {event}
-                    </Typography>
-                  </Box>
-                  <Chip label={tx(environment)} size="small" variant="outlined" sx={{ fontSize: ".65rem" }} />
-                </Box>
-              ))}
-            </Stack>
-          </Paper>
-        </Box>
-      </Box>
-    </Paper>
-  );
-}
-
-export default function HomePage() {
+export default function LandingPage() {
   const tx = useText();
   const locale = useLocale();
 
   return (
-    <Box
-      component="main"
-      sx={{
-        minHeight: "100dvh",
-        bgcolor: identityColors.background,
-        overflow: "hidden",
-        "& h2": { fontWeight: 500 },
-        "& h3": { fontWeight: 600 },
-        "& .MuiContainer-maxWidthXl": { maxWidth: 1280 },
-      }}
-    >
-      <Box component="header" sx={{ bgcolor: identityColors.forest, color: "white" }}>
-        <Container maxWidth="xl">
-          <Box
-            sx={{
-              display: "flex",
-              minHeight: { xs: 68, md: 80 },
-              alignItems: "center",
-              gap: { xs: 1, sm: 2, md: 4 },
-            }}
-          >
-            <Link
-              aria-label={tx("Identity home")}
-              href="/"
-              style={{ display: "inline-flex", borderRadius: 4, textDecoration: "none" }}
-            >
-              <BrandMark inverse />
-            </Link>
-            <Box
-              component="nav"
-              aria-label={tx("Main navigation")}
-              sx={{ display: { xs: "none", md: "flex" }, alignItems: "center", gap: 1 }}
-            >
-              <Button href="#developers" color="inherit">
-                {tx("Build")}
-              </Button>
-              <Button href="#platform" color="inherit">
-                {tx("Product")}
-              </Button>
-              <Button href="#environments" color="inherit">
-                {tx("Environments")}
-              </Button>
-              <Button href="/docs" color="inherit">
-                {tx("Documentation")}
-              </Button>
-              <Button href="/pricing" color="inherit">
-                {tx("Pricing")}
-              </Button>
-            </Box>
-            <Box sx={{ ml: "auto" }}>
-              <LanguageSwitcher locale={locale} inline dark />
-            </Box>
+    <Box sx={{ minHeight: "100vh", display: "flex", flexDirection: "column", bgcolor: "background.default" }}>
+      <SiteHeader
+        dark
+        brandLabel="Authrix"
+        nav={[
+          { label: tx("Capabilities"), href: "#capabilities" },
+          { label: tx("Architecture"), href: "#architecture" },
+          { label: tx("Pricing"), href: "/pricing" },
+          { label: tx("Docs"), href: "/docs" },
+        ]}
+        languageControl={<LanguageSwitcher locale={locale} />}
+        actions={
+          <>
             <Button
+              component="a"
               href={dashboardUrl("/login")}
               color="inherit"
-              sx={{ display: { xs: "none", sm: "inline-flex" } }}
+              sx={{
+                color: identityColors.onDarkMuted,
+                "&:hover": { color: identityColors.onDark, bgcolor: identityColors.onDarkHover },
+              }}
             >
-              {tx("Log in")}
+              {tx("Sign in")}
             </Button>
             <Button
-              href="/pricing"
+              component="a"
+              href={dashboardUrl("/signup/owner")}
               variant="contained"
-              sx={{
-                bgcolor: "white",
-                color: identityColors.forest,
-                minWidth: { xs: 84, sm: 112 },
-                "&:hover": { bgcolor: identityColors.primaryLight },
-              }}
+              color="primary"
+              sx={{ px: 2 }}
             >
-              {tx("Sign up")}
+              {tx("Start workspace")}
             </Button>
-            <Box
-              component="details"
-              sx={{
-                display: { md: "none" },
-                position: "relative",
-                "& summary": {
-                  cursor: "pointer",
-                  minHeight: 44,
-                  display: "flex",
-                  alignItems: "center",
-                  px: 1,
-                  listStyle: "none",
-                },
-                "& summary::-webkit-details-marker": { display: "none" },
-              }}
-            >
-              <Box component="summary" aria-label={tx("Open navigation")}>
-                {tx("Menu ≡")}
-              </Box>
-              <Box
-                component="nav"
-                aria-label={tx("Mobile navigation")}
-                sx={{
-                  position: "absolute",
-                  right: 0,
-                  top: "100%",
-                  width: 230,
-                  zIndex: 5,
-                  bgcolor: identityColors.forest,
-                  border: `1px solid ${identityColors.borderOnDark}`,
-                  p: 1.5,
-                  display: "grid",
-                  boxShadow: identityColors.shadowFloating,
-                }}
-              >
-                <Button color="inherit" href={dashboardUrl("/login")}>
-                  {tx("Log in")}
-                </Button>
-                <Button color="inherit" href="#platform">
-                  {tx("Product")}
-                </Button>
-                <Button color="inherit" href="#environments">
-                  {tx("Environments")}
-                </Button>
-                <Button color="inherit" href="#developers">
-                  {tx("Build")}
-                </Button>
-                <Button color="inherit" href="/docs">
-                  {tx("Documentation")}
-                </Button>
-              </Box>
-            </Box>
-          </Box>
-        </Container>
-      </Box>
+          </>
+        }
+      />
 
-      <Box
-        component="section"
-        aria-labelledby="hero-title"
-        sx={{
-          position: "relative",
-          color: "white",
-          bgcolor: identityColors.forest,
-          backgroundImage: identityColors.heroGradient,
-        }}
-      >
-        <Container maxWidth="xl" sx={{ textAlign: "center", pt: { xs: 7, md: 8 }, pb: { xs: 8, md: 11 } }}>
-          <Button
-            href="#platform"
-            variant="outlined"
-            color="inherit"
-            endIcon={<ArrowForwardRounded />}
-            sx={{
-              borderColor: identityColors.onDarkBorder,
-              color: "white",
-              px: 2,
-              py: 1,
-              fontFamily: "monospace",
-              fontSize: { xs: ".7rem", sm: ".85rem" },
-              letterSpacing: ".09em",
-              bgcolor: identityColors.onDarkTint,
-            }}
-          >
-            {tx("Explore the Identity platform")}
-          </Button>
-          <Typography
-            id="hero-title"
-            component="h1"
-            sx={{
-              mt: { xs: 4, md: 4.5 },
-              mx: "auto",
-              maxWidth: 1000,
-              color: "white",
-              fontSize: { xs: "2.75rem", sm: "3.8rem", md: "4.6rem" },
-              fontWeight: 400,
-              letterSpacing: "-.055em",
-              lineHeight: 1.1,
-            }}
-          >
-            {tx("Every sign-in. Every user.")}
-            <br />
-            {tx("One identity platform.")}
-          </Typography>
-          <Typography
-            sx={{
-              mt: { xs: 3, md: 4 },
-              mx: "auto",
-              maxWidth: 680,
-              color: identityColors.onDark,
-              fontSize: { xs: "1rem", md: "1.2rem" },
-              lineHeight: 1.6,
-            }}
-          >
-            {tx(
-              "Bring authentication, organizations, roles, and permissions together. Give your customers a smooth sign-in experience and your team the tools to manage access.",
-            )}
-          </Typography>
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={2}
-            sx={{ mt: 3.5, justifyContent: "center", maxWidth: { xs: 320, sm: "none" }, mx: "auto" }}
-          >
-            <Button
-              href="/pricing"
-              variant="contained"
-              size="large"
-              sx={{
-                bgcolor: "white",
-                color: identityColors.forest,
-                minHeight: 52,
-                px: 3.5,
-                "&:hover": { bgcolor: identityColors.primaryLight },
-              }}
-            >
-              {tx("Start building ")}
-              <ArrowForwardRounded sx={{ ml: 1, fontSize: 20 }} />
-            </Button>
-            <Button
-              href="#developers"
-              variant="outlined"
-              color="inherit"
-              size="large"
-              sx={{
-                minHeight: 52,
-                px: 3.5,
-                borderColor: identityColors.heroBorder,
-                "&:hover": { borderColor: "white", bgcolor: identityColors.onDarkHover },
-              }}
-            >
-              {tx("Explore the integration")}
-            </Button>
-          </Stack>
-          <Stack
-            direction="row"
-            useFlexGap
-            spacing={{ xs: 2, sm: 4 }}
-            sx={{
-              mt: { xs: 7, md: 10 },
-              justifyContent: "center",
-              flexWrap: "wrap",
-              color: identityColors.onDark,
-            }}
-          >
-            {["OAuth 2.0", "OpenID Connect", "PKCE", "Role-based access"].map((label) => (
-              <Typography key={label} sx={{ fontSize: { xs: ".8rem", sm: ".95rem" }, fontWeight: 500 }}>
-                {tx(label)}
-              </Typography>
-            ))}
-          </Stack>
-        </Container>
-      </Box>
-
-      <Box
-        component="section"
-        aria-label={tx("Workspace console preview")}
-        sx={{ bgcolor: identityColors.surface, py: { xs: 7, md: 10 } }}
-      >
-        <Container maxWidth="lg">
-          <Box sx={{ textAlign: "center", maxWidth: 720, mx: "auto", mb: 5 }}>
-            <Typography variant="overline" sx={{ color: identityColors.secondaryDark }}>
-              {tx("YOUR IDENTITY CONTROL CENTER")}
-            </Typography>
-            <Typography component="h2" variant="h2" sx={{ mt: 1.5, fontWeight: 500 }}>
-              {tx("Built for your product.")}
-              <br />
-              {tx("Managed from your workspace.")}
-            </Typography>
-          </Box>
-          <Box sx={{ maxWidth: 940, mx: "auto" }}>
-            <WorkspacePreview />
-          </Box>
-        </Container>
-      </Box>
-
-      <Box
-        component="section"
-        aria-label={tx("Identity capabilities")}
-        sx={{ bgcolor: identityColors.paper, borderBottom: 1, borderColor: "divider" }}
-      >
-        <Container maxWidth="xl">
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4,minmax(0,1fr))" },
-              gap: { xs: 2, md: 0 },
-              py: { xs: 3, md: 3.5 },
-            }}
-          >
-            {[
-              [<AppsRounded key="apps" />, "Applications", "OAuth clients and APIs"],
-              [<AccountTreeRounded key="orgs" />, "Organizations", "Customer hierarchy"],
-              [<VpnKeyRounded key="roles" />, "Roles & access", "Scoped permissions"],
-              [<TuneRounded key="env" />, "Environments", "Dev through production"],
-            ].map(([icon, title, detail], index) => (
-              <Box
-                key={String(title)}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1.5,
-                  pl: { md: index === 0 ? 0 : 3 },
-                  borderLeft: { md: index === 0 ? 0 : `1px solid ${identityColors.border}` },
-                }}
-              >
-                <Box
-                  sx={{
-                    display: "grid",
-                    placeItems: "center",
-                    width: 40,
-                    height: 40,
-                    flexShrink: 0,
-                    borderRadius: 2,
-                    bgcolor: identityColors.primaryLight,
-                    color: "primary.main",
-                  }}
-                  aria-hidden="true"
-                >
-                  {icon}
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {tx(title)}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {tx(detail)}
-                  </Typography>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        </Container>
-      </Box>
-
-      <Container component="section" maxWidth="xl" id="platform" sx={{ py: { xs: 8, md: 11 } }}>
-        <SectionHeading
-          eyebrow={tx("ONE IDENTITY PLATFORM")}
-          title={tx("The pieces of identity, working together.")}
-          description={tx(
-            "Give your developers a clear integration path while your team manages the people, policies, and access behind every sign-in.",
-          )}
-        />
+      <Box component="main" sx={{ flex: 1 }}>
+        {/* Screen 1: Centred Hero over live product window */}
         <Box
+          component="section"
           sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "repeat(3,minmax(0,1fr))" },
-            gap: 2,
-            mt: 4.5,
+            background: identityColors.heroGradient,
+            color: identityColors.onDark,
+            pt: { xs: 7, md: 10 },
+            pb: 0,
+            borderBottom: `1px solid ${identityColors.borderOnDark}`,
+            overflow: "hidden",
           }}
         >
-          {capabilities.map((item) => (
-            <Card
-              key={item.eyebrow}
-              sx={{
-                height: "100%",
-                borderRadius: 3,
-                bgcolor: identityColors.paper,
-                transition: "transform 180ms ease, box-shadow 180ms ease",
-                "&:hover": { transform: "translateY(-3px)", boxShadow: identityColors.shadowRaised },
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none",
-                  "&:hover": { transform: "none" },
-                },
-              }}
+          <Container maxWidth="lg">
+            <Stack
+              className="ts-enter"
+              spacing={2.5}
+              sx={{ alignItems: "center", textAlign: "center", maxWidth: 820, mx: "auto" }}
             >
-              <CardContent sx={{ p: { xs: 2.75, md: 3.25 }, "&:last-child": { pb: { xs: 2.75, md: 3.25 } } }}>
-                <Box
+              <Chip
+                label={tx("Rust Identity Engine · OAuth 2.0 · OIDC · SAML 2.0 · SCIM 2.0")}
+                size="small"
+                sx={{
+                  bgcolor: "rgba(90,185,252,0.12)",
+                  color: identityColors.secondary,
+                  border: `1px solid ${identityColors.heroBorder}`,
+                  fontFamily: "var(--font-mono), monospace",
+                  fontSize: "0.75rem",
+                  height: 30,
+                  px: 0.75,
+                }}
+              />
+              <Typography component="h1" variant="h1" sx={{ color: identityColors.onDark, maxWidth: "16ch" }}>
+                {tx("Identity and access for multi-tenant software")}
+              </Typography>
+              <Typography
+                variant="body1"
+                sx={{
+                  color: identityColors.onDarkMuted,
+                  fontSize: { xs: "1.02rem", md: "1.15rem" },
+                  maxWidth: "54ch",
+                }}
+              >
+                {tx(
+                  "PostgreSQL-backed OIDC, SAML 2.0, passkeys, and unlimited-depth customer organizations in one stateless Rust binary.",
+                )}
+              </Typography>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1.5}
+                sx={{ pt: 1, width: { xs: "100%", sm: "auto" } }}
+              >
+                <Button
+                  component="a"
+                  href={dashboardUrl("/signup/owner")}
+                  variant="contained"
+                  size="large"
+                  endIcon={<ArrowForwardRounded />}
+                  sx={{ px: 3, minHeight: 46 }}
+                >
+                  {tx("Start a workspace")}
+                </Button>
+                <Button
+                  component={Link}
+                  href="/docs"
+                  variant="outlined"
+                  size="large"
                   sx={{
-                    display: "grid",
-                    placeItems: "center",
-                    width: 48,
-                    height: 48,
-                    borderRadius: 2,
-                    bgcolor: "primary.light",
-                    color: "primary.dark",
+                    px: 3,
+                    minHeight: 46,
+                    color: identityColors.onDark,
+                    borderColor: identityColors.onDarkBorder,
+                    "&:hover": {
+                      borderColor: identityColors.secondary,
+                      bgcolor: identityColors.onDarkHover,
+                    },
                   }}
-                  aria-hidden="true"
                 >
-                  {item.icon}
-                </Box>
-                <Typography
-                  variant="overline"
-                  sx={{ display: "block", mt: 2.5, color: "secondary.dark", fontSize: ".66rem" }}
-                >
-                  {tx(item.eyebrow)}
-                </Typography>
-                <Typography component="h3" variant="h3" sx={{ mt: 1, minHeight: { md: 58 } }}>
-                  {tx(item.title)}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                  {tx(item.description)}
-                </Typography>
-                <Stack spacing={1.1} sx={{ mt: 2.5 }}>
-                  {item.points.map((point) => (
-                    <Box key={point} sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
-                      <CheckCircleRounded
-                        fontSize="small"
-                        sx={{ mt: 0.1, color: "success.main" }}
-                        aria-hidden="true"
+                  {tx("Read the docs")}
+                </Button>
+              </Stack>
+            </Stack>
+
+            <Box className="ts-enter-delay" sx={{ mt: { xs: 5, md: 6 } }}>
+              <HeroProductWindow />
+            </Box>
+          </Container>
+        </Box>
+
+        {/* Screen 2: Dealt Moment 1 (Protocol Marquee) + 3-Lane Architecture Diagram */}
+        <Box
+          id="architecture"
+          component="section"
+          sx={{ py: { xs: 8, md: 11 }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider" }}
+        >
+          <Container maxWidth="lg">
+            <ProtocolMarquee />
+
+            <Box sx={{ mt: 7 }}>
+              <Typography variant="overline" color="primary.main">
+                {tx("ARCHITECTURE")}
+              </Typography>
+              <Typography component="h2" variant="h2" sx={{ mt: 0.75, maxWidth: 680 }}>
+                {tx("One engine from sign-in to audit")}
+              </Typography>
+              <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 660 }}>
+                {tx(
+                  "Every browser session, OAuth client, federated IdP, and SCIM sync passes through one deny-by-default Rust boundary backed by PostgreSQL.",
+                )}
+              </Typography>
+
+              {/* 3-lane architecture diagram */}
+              <Box
+                sx={{
+                  mt: 4,
+                  p: { xs: 2.5, md: 4 },
+                  borderRadius: 3,
+                  border: `1px solid ${identityColors.border}`,
+                  bgcolor: identityColors.background,
+                  display: "grid",
+                  gap: 3,
+                  gridTemplateColumns: { xs: "1fr", md: "1fr 1.15fr 1fr" },
+                  alignItems: "center",
+                }}
+              >
+                <Stack spacing={1.5}>
+                  <Typography variant="overline" color="text.secondary">
+                    {tx("1 · Inputs")}
+                  </Typography>
+                  {["Browser & Passkeys", "OAuth / M2M / SPIFFE", "SAML & OIDC Brokers"].map((src) => (
+                    <Box
+                      key={src}
+                      sx={{
+                        p: 1.75,
+                        borderRadius: 2,
+                        border: `1px solid ${identityColors.border}`,
+                        bgcolor: identityColors.paper,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <Typography variant="body2" sx={{ fontWeight: 550 }}>
+                        {src}
+                      </Typography>
+                      <Box
+                        className="ts-pulse-dot"
+                        sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: identityColors.primary }}
                       />
-                      <Typography variant="body2">{tx(point)}</Typography>
                     </Box>
                   ))}
                 </Stack>
-                <Button href={item.href} endIcon={<ArrowForwardRounded />} sx={{ mt: 2.25, px: 0 }}>
-                  {tx(item.action)}
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </Box>
-      </Container>
 
-      <Box
-        component="section"
-        sx={{ bgcolor: identityColors.paper, borderTop: 1, borderBottom: 1, borderColor: "divider" }}
-      >
-        <Container maxWidth="xl" sx={{ py: { xs: 8, md: 10 } }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", lg: ".84fr 1.16fr" },
-              alignItems: "start",
-              gap: { xs: 4, lg: 8 },
-            }}
-          >
-            <SectionHeading
-              eyebrow={tx("FROM SIGN-UP TO FIRST TOKEN")}
-              title={tx("A practical path from workspace to working sign-in.")}
-              description={tx(
-                "Start with a workspace, connect one application, and expand your user and organization model as your product grows.",
-              )}
-            />
-            <Box
-              component="ol"
-              sx={{
-                listStyle: "none",
-                m: 0,
-                p: 0,
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" },
-                gap: 1.5,
-              }}
-            >
-              {setupSteps.map((step) => (
-                <Paper
-                  component="li"
-                  variant="outlined"
-                  key={step.number}
-                  sx={{ borderRadius: 2.5, p: 2.5, bgcolor: identityColors.surface }}
-                >
-                  <Typography variant="overline" color="secondary.dark">
-                    {step.number} {tx("/ 04")}
-                  </Typography>
-                  <Typography variant="subtitle1" sx={{ mt: 0.7 }}>
-                    {tx(step.title)}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                    {tx(step.detail)}
-                  </Typography>
-                </Paper>
-              ))}
-            </Box>
-          </Box>
-        </Container>
-      </Box>
-
-      <Box
-        component="section"
-        id="environments"
-        sx={{ color: "common.white", background: identityColors.environmentGradient }}
-      >
-        <Container maxWidth="xl" sx={{ py: { xs: 8, md: 10 } }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", lg: "minmax(0,.78fr) minmax(0,1.22fr)" },
-              alignItems: "center",
-              gap: { xs: 4, lg: 8 },
-            }}
-          >
-            <SectionHeading
-              eyebrow={tx("DEVELOPMENT THROUGH PRODUCTION")}
-              title={tx("Give each environment its own configuration.")}
-              description={tx(
-                "Group Development, Stage, UAT, and Production under one project workspace. Keep application and sign-in settings clear as you move toward release.",
-              )}
-              light
-            />
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4,minmax(0,1fr))" },
-                gap: 1.25,
-              }}
-            >
-              {environments.map((environment, index) => (
-                <Paper
-                  key={environment.name}
+                <Box
                   sx={{
-                    minWidth: 0,
-                    minHeight: 170,
-                    p: { xs: 1.5, sm: 2 },
+                    p: 3,
                     borderRadius: 2.5,
-                    color: "text.primary",
-                    bgcolor: identityColors.paper,
-                    position: "relative",
+                    bgcolor: identityColors.forest,
+                    color: identityColors.onDark,
+                    border: `1px solid ${identityColors.borderOnDark}`,
                   }}
                 >
-                  <Chip
-                    label={tx(environment.short)}
-                    size="small"
-                    sx={{
-                      bgcolor: environment.color,
-                      color: environment.text,
-                      fontWeight: 800,
-                      letterSpacing: ".05em",
-                    }}
-                  />
-                  <Typography variant="subtitle1" sx={{ mt: 2, fontSize: { xs: ".94rem", sm: "1rem" } }}>
-                    {tx(environment.name)}
+                  <Typography variant="overline" sx={{ color: identityColors.secondary }}>
+                    {tx("2 · Authrix Rust Core")}
                   </Typography>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: "block", mt: 0.5, lineHeight: 1.5 }}
-                  >
-                    {tx(environment.detail)}
+                  <Typography variant="h4" sx={{ mt: 1, color: identityColors.onDark }}>
+                    {tx("Policy, Crypto & Org Graph")}
                   </Typography>
-                  {index < environments.length - 1 ? (
-                    <ArrowForwardRounded
-                      sx={{
-                        display: { xs: "none", sm: "block" },
-                        position: "absolute",
-                        right: -18,
-                        top: "50%",
-                        zIndex: 1,
-                        color: identityColors.mint,
-                        bgcolor: identityColors.forestLight,
-                        borderRadius: "50%",
-                      }}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </Paper>
-              ))}
-            </Box>
-          </Box>
-          <Alert
-            severity="info"
-            variant="outlined"
-            sx={{
-              mt: 4,
-              borderColor: "rgba(255,255,255,.22)",
-              bgcolor: "rgba(255,255,255,.06)",
-              color: identityColors.onDark,
-              "& .MuiAlert-icon": { color: identityColors.mint },
-            }}
-          >
-            {tx(
-              "Each environment has separate application and sign-in configuration. Users, organizations, roles, and memberships are shared across a tenant.",
-            )}
-          </Alert>
-        </Container>
-      </Box>
+                  <Stack spacing={1} sx={{ mt: 2 }}>
+                    {[
+                      "PKCE S256 · DPoP · PAR · RS256 JWKS",
+                      "N-Level Org RBAC & Fine-Grained Authz",
+                      "Sandboxed WASM Action Runner",
+                      "PostgreSQL 17 Stateless Persistence",
+                    ].map((line) => (
+                      <Typography
+                        key={line}
+                        sx={{
+                          fontFamily: "var(--font-mono), monospace",
+                          fontSize: "0.78rem",
+                          color: identityColors.onDarkMuted,
+                        }}
+                      >
+                        • {line}
+                      </Typography>
+                    ))}
+                  </Stack>
+                </Box>
 
-      <Container component="section" maxWidth="xl" id="developers" sx={{ py: { xs: 8, md: 11 } }}>
+                <Stack spacing={1.5}>
+                  <Typography variant="overline" color="text.secondary">
+                    {tx("3 · Outputs")}
+                  </Typography>
+                  {["Signed ID & Access Tokens", "SCIM 2.0 & Webhook Streams", "Append-Only Audit Trail"].map(
+                    (out) => (
+                      <Box
+                        key={out}
+                        sx={{
+                          p: 1.75,
+                          borderRadius: 2,
+                          border: `1px solid ${identityColors.border}`,
+                          bgcolor: identityColors.paper,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1.25,
+                        }}
+                      >
+                        <Box
+                          sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: identityColors.success }}
+                        />
+                        <Typography variant="body2" sx={{ fontWeight: 550 }}>
+                          {out}
+                        </Typography>
+                      </Box>
+                    ),
+                  )}
+                </Stack>
+              </Box>
+            </Box>
+          </Container>
+        </Box>
+
+        {/* Screen 3: Core Capabilities (surface-pairs) */}
         <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", lg: "minmax(0,.9fr) minmax(460px,1.1fr)" },
-            alignItems: "center",
-            gap: { xs: 4, lg: 8 },
-          }}
+          id="capabilities"
+          component="section"
+          sx={{ py: { xs: 8, md: 11 }, bgcolor: "background.default", borderBottom: 1, borderColor: "divider" }}
         >
-          <Box sx={{ maxWidth: 620 }}>
+          <Container maxWidth="lg">
+            <Typography variant="overline" color="primary.main">
+              {tx("CAPABILITIES")}
+            </Typography>
+            <Typography component="h2" variant="h2" sx={{ mt: 0.75, maxWidth: 640 }}>
+              {tx("Built for real enterprise identity boundaries")}
+            </Typography>
             <Box
               sx={{
+                mt: 4,
                 display: "grid",
-                placeItems: "center",
-                width: 48,
-                height: 48,
-                borderRadius: 2,
-                bgcolor: "secondary.light",
-                color: "secondary.dark",
+                gap: 3,
+                gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" },
               }}
-              aria-hidden="true"
             >
-              <CodeRounded />
-            </Box>
-            <Typography variant="overline" sx={{ display: "block", mt: 2.5, color: "secondary.dark" }}>
-              {tx("FOR DEVELOPERS")}
-            </Typography>
-            <Typography component="h2" variant="h2" sx={{ mt: 1.25 }}>
-              {tx("Start with standards your stack already understands.")}
-            </Typography>
-            <Typography variant="body1" color="text.secondary" sx={{ mt: 2 }}>
-              {tx(
-                "Use your preferred OpenID Connect library. Discover the workspace endpoints, configure the application callback, then sign in with Authorization Code + PKCE.",
-              )}
-            </Typography>
-            <Stack spacing={1.2} sx={{ mt: 2.5 }}>
-              {[
-                "No custom token format required for the standard OIDC flow",
-                "Use PKCE for public browser and mobile applications",
-                "Keep confidential client secrets on your server",
-              ].map((point) => (
-                <Box key={point} sx={{ display: "flex", gap: 1.1, alignItems: "flex-start" }}>
-                  <CheckCircleRounded
-                    fontSize="small"
-                    sx={{ mt: 0.1, color: "success.main" }}
+              {capabilities.map((cap) => (
+                <Box
+                  key={cap.eyebrow}
+                  className="ts-card-lift"
+                  sx={{
+                    p: 3.5,
+                    borderRadius: 2.5,
+                    border: `1px solid ${identityColors.border}`,
+                    bgcolor: identityColors.paper,
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  <Box
                     aria-hidden="true"
-                  />
-                  <Typography variant="body2">{tx(point)}</Typography>
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 2,
+                      bgcolor: identityColors.primaryLight,
+                      color: identityColors.primary,
+                      display: "grid",
+                      placeItems: "center",
+                      mb: 2,
+                    }}
+                  >
+                    {cap.icon}
+                  </Box>
+                  <Typography variant="overline" color="text.secondary">
+                    {tx(cap.eyebrow)}
+                  </Typography>
+                  <Typography component="h3" variant="h3" sx={{ mt: 0.75 }}>
+                    {tx(cap.title)}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1.25 }}>
+                    {tx(cap.description)}
+                  </Typography>
+                  <Stack spacing={0.75} sx={{ mt: 2.5, mb: 3 }}>
+                    {cap.points.map((pt) => (
+                      <Typography
+                        key={pt}
+                        variant="body2"
+                        sx={{
+                          fontFamily: "var(--font-mono), monospace",
+                          fontSize: "0.78rem",
+                          color: identityColors.ink,
+                        }}
+                      >
+                        — {tx(pt)}
+                      </Typography>
+                    ))}
+                  </Stack>
+                  <Box sx={{ mt: "auto" }}>
+                    <Button
+                      component={Link}
+                      href={cap.href}
+                      variant="text"
+                      endIcon={<ArrowForwardRounded fontSize="small" />}
+                      sx={{ px: 0, "&:hover": { bgcolor: "transparent" } }}
+                    >
+                      {tx(cap.action)}
+                    </Button>
+                  </Box>
                 </Box>
               ))}
-            </Stack>
-            <Button
-              href={dashboardUrl("/swagger-ui/")}
-              endIcon={<ArrowForwardRounded />}
-              sx={{ mt: 2.5, px: 0 }}
-            >
-              {tx("Read the API documentation")}
-            </Button>
-          </Box>
-          <Paper
-            sx={{
-              overflow: "hidden",
-              borderRadius: 3,
-              bgcolor: identityColors.forest,
-              color: identityColors.onDark,
-              boxShadow: identityColors.shadowRaised,
-            }}
-          >
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                px: 2.5,
-                py: 1.75,
-                borderBottom: "1px solid rgba(255,255,255,.12)",
-              }}
-            >
-              <Stack direction="row" spacing={0.7} aria-hidden="true">
-                {["#F2A69D", "#E9CD81", "#86C99D"].map((color) => (
-                  <Box key={color} sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: color }} />
-                ))}
-              </Stack>
-              <Typography
-                variant="caption"
-                sx={{ color: identityColors.onDarkMuted, fontFamily: "monospace" }}
-              >
-                {tx("openid-connect.ts")}
-              </Typography>
-              <Chip
-                label={tx("OIDC")}
-                size="small"
-                sx={{ color: identityColors.mint, bgcolor: "rgba(255,255,255,.1)" }}
-              />
             </Box>
-            <Box
-              component="pre"
-              sx={{
-                m: 0,
-                p: { xs: 2.5, sm: 3.5 },
-                overflowX: "auto",
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                fontSize: { xs: ".75rem", sm: ".88rem" },
-                lineHeight: 1.9,
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-              }}
-            >
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                const
-              </Box>
-              {" issuer = "}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                {'"https://identity.example/realms/YOUR_WORKSPACE"'}
-              </Box>
-              {";\n\n"}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                const
-              </Box>
-              {" response = "}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                await
-              </Box>
-              {" fetch(\n  "}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                {"`${issuer}/.well-known/openid-configuration`"}
-              </Box>
-              {"\n);\n\n"}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                const
-              </Box>
-              {" provider = "}
-              <Box component="span" sx={{ color: identityColors.mint }}>
-                await
-              </Box>
-              {" response.json();\n\n"}
-              <Box component="span" sx={{ color: identityColors.success }}>
-                {"// Use your OIDC SDK with Authorization Code + PKCE"}
-              </Box>
-            </Box>
-            <Divider sx={{ borderColor: "rgba(255,255,255,.12)" }} />
-            <Box sx={{ display: "flex", gap: 1, alignItems: "center", px: 2.5, py: 1.7 }}>
-              <CheckCircleRounded
-                fontSize="small"
-                sx={{ color: identityColors.success }}
-                aria-hidden="true"
-              />
-              <Typography variant="caption" sx={{ color: identityColors.onDarkMuted }}>
-                {tx("Discovery metadata is served by your workspace issuer.")}
-              </Typography>
-            </Box>
-          </Paper>
+          </Container>
         </Box>
-      </Container>
 
-      <Box
-        component="section"
-        sx={{ bgcolor: identityColors.surface, borderTop: 1, borderBottom: 1, borderColor: "divider" }}
-      >
-        <Container maxWidth="xl" sx={{ py: { xs: 8, md: 10 } }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", lg: ".78fr 1.22fr" },
-              gap: { xs: 4, lg: 8 },
-            }}
-          >
-            <SectionHeading
-              eyebrow={tx("BUILT FOR IDENTITY OPERATIONS")}
-              title={tx("One place to see who has access—and why.")}
-              description={tx(
-                "Bring sign-in configuration and day-to-day access administration together, with controls scoped to your tenant.",
-              )}
-            />
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" },
-                gap: 1.5,
-              }}
-            >
-              {[
-                [
-                  <SecurityRounded key="security" />,
-                  "Protect sign-in",
-                  "Configure MFA, passkeys, sessions, and account lockout policies.",
-                ],
-                [
-                  <AccountTreeRounded key="hierarchy" />,
-                  "Organize access",
-                  "Create customer organizations and structure membership and roles.",
-                ],
-                [
-                  <VpnKeyRounded key="keys" />,
-                  "Manage applications",
-                  "Control callback URLs, scopes, client credentials, and application status.",
-                ],
-                [
-                  <GroupsRounded key="audit" />,
-                  "Review activity",
-                  "See sign-in context and administrative events inside your tenant.",
-                ],
-              ].map(([icon, title, body]) => (
-                <Paper
-                  key={String(title)}
-                  variant="outlined"
-                  sx={{ p: 2.25, borderRadius: 2.5, bgcolor: "rgba(255,255,255,.82)" }}
-                >
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
-                    <Box
+        {/* Screen 4: Proof Metrics + 4-Step Integration + Environments */}
+        <Box
+          component="section"
+          sx={{ py: { xs: 8, md: 11 }, bgcolor: "background.paper", borderBottom: 1, borderColor: "divider" }}
+        >
+          <Container maxWidth="lg">
+            <ProofMetricsRow />
+
+            <Box sx={{ mt: 8 }}>
+              <Typography variant="overline" color="primary.main">
+                {tx("INTEGRATION")}
+              </Typography>
+              <Typography component="h2" variant="h2" sx={{ mt: 0.75 }}>
+                {tx("Four steps from zero to production realms")}
+              </Typography>
+              <Box
+                sx={{
+                  mt: 4,
+                  display: "grid",
+                  gap: 2.5,
+                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
+                }}
+              >
+                {setupSteps.map((step) => (
+                  <Box
+                    key={step.number}
+                    sx={{
+                      p: 3,
+                      borderRadius: 2.5,
+                      border: `1px solid ${identityColors.border}`,
+                      bgcolor: identityColors.background,
+                    }}
+                  >
+                    <Typography
                       sx={{
-                        display: "grid",
-                        placeItems: "center",
-                        width: 38,
-                        height: 38,
-                        borderRadius: 1.75,
-                        bgcolor: identityColors.primaryLight,
-                        color: "primary.dark",
+                        fontFamily: "var(--font-mono), monospace",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        color: identityColors.primary,
                       }}
-                      aria-hidden="true"
                     >
-                      {icon}
-                    </Box>
-                    <Typography variant="subtitle1">{tx(title)}</Typography>
+                      {step.number}
+                    </Typography>
+                    <Typography component="h3" variant="h4" sx={{ mt: 1 }}>
+                      {tx(step.title)}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                      {tx(step.detail)}
+                    </Typography>
                   </Box>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                    {body}
-                  </Typography>
-                </Paper>
-              ))}
+                ))}
+              </Box>
             </Box>
-          </Box>
-        </Container>
-      </Box>
 
-      <Container maxWidth="xl" sx={{ py: { xs: 7, md: 9 } }}>
-        <Paper
+            <Box sx={{ mt: 6 }}>
+              <Box
+                sx={{
+                  p: 3,
+                  borderRadius: 2.5,
+                  border: `1px solid ${identityColors.border}`,
+                  bgcolor: identityColors.background,
+                  display: "grid",
+                  gap: 2,
+                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
+                }}
+              >
+                {environments.map((env) => (
+                  <Box key={env.short}>
+                    <Chip
+                      size="small"
+                      label={env.short}
+                      sx={{
+                        bgcolor: identityColors.primaryLight,
+                        color: identityColors.primaryDark,
+                        fontFamily: "var(--font-mono), monospace",
+                        fontSize: "0.72rem",
+                      }}
+                    />
+                    <Typography variant="subtitle1" sx={{ mt: 1 }}>
+                      {tx(env.name)}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {tx(env.detail)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Container>
+        </Box>
+
+        {/* Screen 5: Closing Band (close-word) */}
+        <Box
+          component="section"
           sx={{
-            px: { xs: 3, md: 7 },
-            py: { xs: 5, md: 6 },
-            color: "common.white",
             background: identityColors.ctaGradient,
-            borderRadius: 4,
+            color: identityColors.onDark,
+            py: { xs: 9, md: 12 },
           }}
         >
-          <Box
-            sx={{
-              display: "flex",
-              flexDirection: { xs: "column", md: "row" },
-              alignItems: { md: "center" },
-              justifyContent: "space-between",
-              gap: 4,
-            }}
-          >
-            <Box sx={{ maxWidth: 690 }}>
-              <Typography variant="overline" sx={{ color: identityColors.mint }}>
-                {tx("START BUILDING")}
-              </Typography>
-              <Typography component="h2" variant="h2" sx={{ mt: 1.25, color: "white" }}>
-                {tx("Make identity part of your product—not another project to build.")}
-              </Typography>
-              <Typography variant="body1" sx={{ mt: 1.75, color: identityColors.onDarkMuted }}>
-                {tx("Create a verified workspace, explore the platform, and connect your first application.")}
-              </Typography>
-            </Box>
+          <Container maxWidth="lg">
             <Stack
-              direction={{ xs: "column", sm: "row", md: "column" }}
-              spacing={1.25}
-              sx={{ flexShrink: 0, width: { xs: "100%", sm: "auto", md: 240 } }}
+              spacing={2.5}
+              sx={{ alignItems: "center", textAlign: "center", maxWidth: 720, mx: "auto" }}
             >
-              <Button
-                href="/pricing"
-                variant="contained"
-                color="secondary"
-                size="large"
-                endIcon={<ArrowForwardRounded />}
-              >
-                {tx("Create a workspace")}
-              </Button>
-              <Button
-                href={dashboardUrl("/login")}
-                variant="outlined"
-                color="inherit"
-                size="large"
-                sx={{ borderColor: identityColors.onDarkBorder }}
-              >
-                {tx("Sign in")}
-              </Button>
-            </Stack>
-          </Box>
-        </Paper>
-      </Container>
-
-      <Box component="footer" sx={{ bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
-        <Container maxWidth="xl">
-          <Box
-            sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.2fr 1fr 1fr" }, gap: 3, py: 4 }}
-          >
-            <Box>
-              <BrandMark />
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, maxWidth: 360 }}>
+              <Typography component="h2" variant="h2" sx={{ color: identityColors.onDark }}>
+                {tx("Ship enterprise identity without building an auth team")}
+              </Typography>
+              <Typography sx={{ color: identityColors.onDarkMuted, maxWidth: "52ch" }}>
                 {tx(
-                  "Authentication and access management for applications, organizations, and customer-facing products.",
+                  "Create a tenant workspace, register your first OAuth application, and verify your OIDC and organization flows in minutes.",
                 )}
               </Typography>
-            </Box>
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                {tx("Explore")}
-              </Typography>
-              <Stack direction="row" useFlexGap spacing={1.5} sx={{ mt: 1, flexWrap: "wrap" }}>
-                <Link href="#platform">{tx("Platform")}</Link>
-                <Link href="#environments">{tx("Environments")}</Link>
-                <Link href="#developers">{tx("Developers")}</Link>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ pt: 1 }}>
+                <Button
+                  component="a"
+                  href={dashboardUrl("/signup/owner")}
+                  variant="contained"
+                  size="large"
+                  endIcon={<ArrowForwardRounded />}
+                  sx={{ px: 3.5, minHeight: 46 }}
+                >
+                  {tx("Create a workspace")}
+                </Button>
+                <Button
+                  component={Link}
+                  href="/pricing"
+                  variant="outlined"
+                  size="large"
+                  sx={{
+                    px: 3,
+                    minHeight: 46,
+                    color: identityColors.onDark,
+                    borderColor: identityColors.onDarkBorder,
+                    "&:hover": {
+                      borderColor: identityColors.secondary,
+                      bgcolor: identityColors.onDarkHover,
+                    },
+                  }}
+                >
+                  {tx("Compare plans")}
+                </Button>
               </Stack>
-            </Box>
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                {tx("Get started")}
-              </Typography>
-              <Stack direction="row" useFlexGap spacing={1.5} sx={{ mt: 1, flexWrap: "wrap" }}>
-                <Link href="/pricing">{tx("Create a workspace")}</Link>
-                <Link href={dashboardUrl("/login")}>{tx("Sign in")}</Link>
-                <Link href={dashboardUrl("/swagger-ui/")}>{tx("API documentation")}</Link>
-              </Stack>
-            </Box>
-          </Box>
-          <Divider />
-          <Typography variant="caption" color="text.secondary" sx={{ display: "block", py: 2 }}>
-            {tx(
-              "Email verification is required for new workspace owners. Checkout and plan-based entitlements are not active yet.",
-            )}
-          </Typography>
-        </Container>
+            </Stack>
+          </Container>
+        </Box>
       </Box>
+
+      <SiteFooter
+        note={tx(
+          "Authrix — Rust identity server with OAuth 2.0, OpenID Connect, SAML 2.0, SCIM 2.0, passkeys, and unlimited-depth organizations.",
+        )}
+        groups={[
+          {
+            title: tx("Product"),
+            links: [
+              { label: tx("Capabilities"), href: "#capabilities" },
+              { label: tx("Architecture"), href: "#architecture" },
+              { label: tx("Pricing"), href: "/pricing" },
+            ],
+          },
+          {
+            title: tx("Developers"),
+            links: [
+              { label: tx("Documentation"), href: "/docs" },
+              { label: tx("Console sign in"), href: dashboardUrl("/login") },
+              { label: tx("Create workspace"), href: dashboardUrl("/signup/owner") },
+            ],
+          },
+        ]}
+      />
     </Box>
   );
 }

@@ -2,7 +2,6 @@ import { getText } from "@identity/i18n/server";
 import { LanguageSwitcher } from "@identity/ui/components/language-switcher";
 import { SiteFooter } from "@identity/ui/components/site-footer";
 import { SiteHeader } from "@identity/ui/components/site-header";
-import { identityColors } from "@identity/ui/tokens";
 import { dashboardUrl } from "@identity/ui/utils/urls";
 import { Button } from "@mui/material";
 import { getLocale } from "next-intl/server";
@@ -14,10 +13,11 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
   return (
     <>
       <SiteHeader
-        homeLabel={tx("Identity home")}
-        brandLabel={tx("Identity")}
+        homeLabel={tx("Authrix home")}
+        brandLabel="Authrix"
         nav={[
-          { label: tx("Product"), href: "/#platform" },
+          { label: tx("Capabilities"), href: "/#capabilities" },
+          { label: tx("Architecture"), href: "/#architecture" },
           { label: tx("Pricing"), href: "/pricing" },
           { label: tx("Documentation"), href: "/docs" },
         ]}
@@ -25,22 +25,15 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
         actions={
           <>
             <Button href={dashboardUrl("/login")} color="inherit">
-              {tx("Log in")}
+              {tx("Sign in")}
             </Button>
             <Button
-              href="/pricing"
+              href={dashboardUrl("/signup/owner")}
               variant="contained"
-              color="secondary"
-              sx={{
-                minHeight: 44,
-                px: 2.5,
-                fontWeight: 700,
-                color: identityColors.ink,
-                bgcolor: identityColors.secondary,
-                "&:hover": { bgcolor: identityColors.mint },
-              }}
+              color="primary"
+              sx={{ minHeight: 40, px: 2.25 }}
             >
-              {tx("Sign up")}
+              {tx("Start workspace")}
             </Button>
           </>
         }
@@ -48,15 +41,15 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
       {children}
       <SiteFooter
         note={tx(
-          "Authentication and access management for applications, organizations, and customer-facing products.",
+          "Authrix — Rust identity server with OAuth 2.0, OpenID Connect, SAML 2.0, SCIM 2.0, passkeys, and unlimited-depth organizations.",
         )}
         groups={[
           {
             title: tx("Product"),
             links: [
-              { label: tx("Platform"), href: "/#platform" },
+              { label: tx("Capabilities"), href: "/#capabilities" },
+              { label: tx("Architecture"), href: "/#architecture" },
               { label: tx("Pricing"), href: "/pricing" },
-              { label: tx("Environments"), href: "/#environments" },
             ],
           },
           {
@@ -70,7 +63,7 @@ export async function SiteChrome({ children }: { children: ReactNode }) {
           {
             title: tx("Get started"),
             links: [
-              { label: tx("Create a workspace"), href: "/pricing" },
+              { label: tx("Create a workspace"), href: dashboardUrl("/signup/owner") },
               { label: tx("Sign in"), href: dashboardUrl("/login") },
             ],
           },

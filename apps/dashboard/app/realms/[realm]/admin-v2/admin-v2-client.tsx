@@ -310,34 +310,51 @@ export function AdminV2Client({ realm }: { realm: string }) {
   };
 
   return (
-    <Box component="main" sx={{ maxWidth: 1180, mx: "auto", p: 3 }}>
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        spacing={2}
-        sx={{ alignItems: { md: "center" }, justifyContent: "space-between", mb: 3 }}
+    <Box component="main" sx={{ maxWidth: 1180, mx: "auto", p: { xs: 2, md: 3.5 } }}>
+      <Box
+        sx={{
+          p: { xs: 2.5, md: 3 },
+          mb: 3,
+          borderRadius: 2.5,
+          bgcolor: "#0A0D14",
+          color: "#E9EDF3",
+          border: "1px solid #242E42",
+        }}
       >
-        <Box>
-          <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
-            Admin Console v2
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Realm: <code>{realm}</code> · Public <code>/admin/realms/{realm}</code> REST API only
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <TextField
-            size="small"
-            label="Admin Bearer Token"
-            type="password"
-            value={tokenDraft}
-            onChange={(e) => setTokenDraft(e.target.value)}
-            sx={{ minWidth: 240 }}
-          />
-          <Button variant="outlined" onClick={applyToken}>
-            Apply token
-          </Button>
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          spacing={2}
+          sx={{ alignItems: { md: "center" }, justifyContent: "space-between" }}
+        >
+          <Box>
+            <Typography
+              variant="overline"
+              sx={{ color: "#5AB9FC", display: "block", mb: 0.5 }}
+            >
+              AUTHRIX ADMIN REST API
+            </Typography>
+            <Typography variant="h4" component="h1" sx={{ fontWeight: 650, color: "#E9EDF3" }}>
+              Admin Console v2
+            </Typography>
+            <Typography variant="body2" sx={{ color: "#9BA8BF", mt: 0.5 }}>
+              Realm: <code>{realm}</code> · Public <code>/admin/realms/{realm}</code> REST API only
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <TextField
+              size="small"
+              label="Admin Bearer Token"
+              type="password"
+              value={tokenDraft}
+              onChange={(e) => setTokenDraft(e.target.value)}
+              sx={{ minWidth: 240, bgcolor: "#FFFFFF", borderRadius: 1.5 }}
+            />
+            <Button variant="contained" color="primary" onClick={applyToken}>
+              Apply token
+            </Button>
+          </Stack>
         </Stack>
-      </Stack>
+      </Box>
 
       {status && (
         <Alert severity={status.kind} onClose={() => setStatus(null)} sx={{ mb: 2 }}>
