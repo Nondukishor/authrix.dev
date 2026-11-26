@@ -116,9 +116,11 @@ fn validate(p: &Package) -> Result<Valid, ApiError> {
     color(&p.properties.primary_color)?;
     color(&p.properties.background_color)?;
     if let Some(layout) = &p.properties.layout
-        && !matches!(layout.as_str(), "keycloak.v2" | "split")
+        && !matches!(layout.as_str(), "keycloak.v1" | "keycloak.v2" | "split")
     {
-        return Err(invalid("theme layout must be keycloak.v2 or split"));
+        return Err(invalid(
+            "theme layout must be keycloak.v1, keycloak.v2 or split",
+        ));
     }
     let css = p.css.trim().to_owned();
     if css.len() > MAX_CSS {
@@ -490,6 +492,7 @@ pub(crate) async fn layout_of(
     .map_err(db_error)?
     .flatten();
     Ok(match layout.as_deref() {
+        Some("keycloak.v1") => "keycloak.v1",
         Some("split") => "split",
         _ => "keycloak.v2",
     })

@@ -23,7 +23,7 @@ function isNextPage(pathname: string, method: string): boolean {
     return true;
   }
   // Protocol screens: the identity API still owns their checks and serves their data.
-  return /^\/realms\/[0-9a-f-]{36}\/(?:console\/(?:account|admin)|device|ciba|protocol\/openid-connect\/logout)$/i.test(
+  return /^\/realms\/[0-9a-f-]{36}\/(?:admin-v2|console\/(?:account|admin)|device|ciba|protocol\/openid-connect\/logout)$/i.test(
     pathname,
   );
 }

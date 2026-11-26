@@ -5,6 +5,8 @@ use crate::*;
 pub(super) struct Permission {
     source_client: Uuid,
     target_client: Uuid,
+    #[serde(default)]
+    allow_impersonation: bool,
 }
 pub(super) async fn allow(
     Path(realm): Path<Uuid>,
@@ -18,7 +20,19 @@ pub(super) async fn allow(
             "exchange requires two distinct confidential clients in this realm",
         ));
     }
-    sqlx::query("INSERT INTO oauth_exchange_permissions(realm_id,source_client,target_client) VALUES($1,$2,$3)").bind(realm).bind(q.source_client).bind(q.target_client).execute(&s.pool).await.map_err(db_error)?;
+    sqlx::query(
+        "INSERT INTO oauth_exchange_permissions(realm_id,source_client,target_client,allow_impersonation)
+         VALUES($1,$2,$3,$4)
+         ON CONFLICT (realm_id,source_client,target_client)
+         DO UPDATE SET allow_impersonation=EXCLUDED.allow_impersonation",
+    )
+    .bind(realm)
+    .bind(q.source_client)
+    .bind(q.target_client)
+    .bind(q.allow_impersonation)
+    .execute(&s.pool)
+    .await
+    .map_err(db_error)?;
     Ok(StatusCode::CREATED)
 }
 pub(super) async fn disallow(
@@ -125,7 +139,6 @@ pub(super) async fn token(
             .is_some_and(|v| v != "urn:ietf:params:oauth:token-type:access_token")
         || q.actor_token.is_some()
         || q.actor_token_type.is_some()
-        || q.requested_subject.is_some()
         || q.resource.is_some()
     {
         return Err(error("invalid_request"));
@@ -150,7 +163,7 @@ pub(super) async fn token(
     let source: Uuid = client.try_get("id").map_err(db_error)?;
     let tenant: Uuid = client.try_get("tenant_id").map_err(db_error)?;
     let audience = q.audience.as_deref().ok_or(error("invalid_target"))?;
-    let (target,target_third_party):(Uuid,bool)=sqlx::query_as("SELECT c.id,c.third_party FROM oauth_clients c JOIN oauth_exchange_permissions p ON p.realm_id=c.realm_id AND p.target_client=c.id WHERE c.realm_id=$1 AND c.client_id=$2 AND p.source_client=$3 AND c.enabled AND c.client_type='confidential'")
+    let (target,target_third_party,allow_impersonation):(Uuid,bool,bool)=sqlx::query_as("SELECT c.id,c.third_party,p.allow_impersonation FROM oauth_clients c JOIN oauth_exchange_permissions p ON p.realm_id=c.realm_id AND p.target_client=c.id WHERE c.realm_id=$1 AND c.client_id=$2 AND p.source_client=$3 AND c.enabled AND c.client_type='confidential'")
         .bind(realm).bind(audience).bind(source).fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(error("invalid_target"))?;
     let subject = q
         .subject_token
@@ -177,11 +190,77 @@ pub(super) async fn token(
     if used {
         return Err(error("invalid_grant"));
     }
-    let user: Uuid = row.try_get("user_id").map_err(db_error)?;
+    let actor_user: Uuid = row.try_get("user_id").map_err(db_error)?;
     let acr: String = row.try_get("acr").map_err(db_error)?;
-    if flows::gate(&s.pool, realm, tenant, user, &acr).await? != flows::Gate::Open {
+    if flows::gate(&s.pool, realm, tenant, actor_user, &acr).await? != flows::Gate::Open {
         return Err(error("invalid_grant"));
     }
+    let (user, impersonated_by): (Uuid, Option<Uuid>) = if let Some(req_sub) =
+        q.requested_subject.as_deref().map(str::trim)
+    {
+        if req_sub.is_empty() || !allow_impersonation {
+            return Err(error("access_denied"));
+        }
+        let can_imp: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                   SELECT 1
+                   FROM role_assignments ra
+                   JOIN roles r ON r.id=ra.role_id AND r.tenant_id=ra.tenant_id AND r.realm_id=$2
+                   JOIN role_permissions rp ON rp.role_id=r.id AND rp.tenant_id=r.tenant_id
+                   WHERE ra.tenant_id=$1 AND ra.user_id=$3
+                     AND rp.permission='admin:users:impersonate'
+                 )",
+        )
+        .bind(tenant)
+        .bind(realm)
+        .bind(actor_user)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if !can_imp {
+            return Err(error("access_denied"));
+        }
+        let target_uid: Option<Uuid> = if let Ok(parsed) = Uuid::parse_str(req_sub) {
+            sqlx::query_scalar(
+                "SELECT id FROM users WHERE tenant_id=$1 AND realm_id=$2 AND id=$3 AND enabled",
+            )
+            .bind(tenant)
+            .bind(realm)
+            .bind(parsed)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
+        } else {
+            sqlx::query_scalar(
+                    "SELECT id FROM users WHERE tenant_id=$1 AND realm_id=$2 AND lower(username)=lower($3) AND enabled",
+                )
+                .bind(tenant)
+                .bind(realm)
+                .bind(req_sub)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?
+        };
+        let target_uid = target_uid.ok_or(error("invalid_target"))?;
+        let target_is_op: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                   SELECT 1 FROM role_assignments ra
+                   JOIN roles r ON r.id=ra.role_id AND r.tenant_id=ra.tenant_id
+                   WHERE ra.tenant_id=$1 AND ra.user_id=$2 AND r.workspace_operator
+                 )",
+        )
+        .bind(tenant)
+        .bind(target_uid)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if target_is_op {
+            return Err(error("access_denied"));
+        }
+        (target_uid, Some(actor_user))
+    } else {
+        (actor_user, None)
+    };
     let original: String = row.try_get("scope").map_err(db_error)?;
     let requested = q.scope.as_deref().unwrap_or(&original);
     if !oauth::scope_ok(requested)
@@ -227,7 +306,7 @@ pub(super) async fn token(
         "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
         "scope": scope,
     });
-    let hook_claims = hooks::decide(
+    let mut hook_claims = hooks::decide(
         s,
         tenant,
         realm,
@@ -237,17 +316,45 @@ pub(super) async fn token(
     )
     .await?
     .ok_or(error("invalid_grant"))?;
+    if let Some(actor) = impersonated_by {
+        hook_claims.insert(
+            "act".into(),
+            serde_json::json!({ "sub": actor.to_string() }),
+        );
+    }
     let access = oauth::opaque();
-    let session: Vec<u8> = row.try_get("session_hash").map_err(db_error)?;
+    let session: Vec<u8> = if impersonated_by.is_some() {
+        let imp_sess = oauth::digest(&oauth::opaque());
+        sqlx::query(
+            "INSERT INTO user_sessions(token_hash,tenant_id,realm_id,user_id,expires_at,amr,acr)
+             VALUES($1,$2,$3,$4,LEAST($5,now()+make_interval(secs=>$6)),'[\"impersonation\"]'::jsonb,'urn:identity:loa:1')",
+        )
+        .bind(&imp_sess)
+        .bind(tenant)
+        .bind(realm)
+        .bind(user)
+        .bind(expires)
+        .bind(lifetime as f64)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        imp_sess
+    } else {
+        row.try_get("session_hash").map_err(db_error)?
+    };
     sqlx::query("INSERT INTO oauth_tokens(token_hash,family_id,realm_id,client_pk,tenant_id,user_id,kind,scope,expires_at,session_hash,dpop_jkt,parent_token_hash,hook_claims) VALUES($1,$2,$3,$4,$5,$6,'access',$7,LEAST($8,now()+make_interval(secs=>$12)),$9,$10,$11,$13)")
         .bind(oauth::digest(&access)).bind(Uuid::new_v4()).bind(realm).bind(target).bind(tenant).bind(user).bind(&scope).bind(expires).bind(session).bind(proof.as_deref()).bind(parent).bind(lifetime as f64).bind(serde_json::Value::Object(hook_claims)).execute(&mut *tx).await.map_err(db_error)?;
     crate::audit_user(
         &mut tx,
         tenant,
+        impersonated_by.unwrap_or(user),
+        if impersonated_by.is_some() {
+            "token.exchange_impersonated"
+        } else {
+            "token.issued"
+        },
         user,
-        "token.issued",
-        user,
-        serde_json::json!({ "realm_id": realm, "client_pk": target, "scope": scope.clone() }),
+        serde_json::json!({ "realm_id": realm, "client_pk": target, "scope": scope.clone(), "impersonated_by": impersonated_by }),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;

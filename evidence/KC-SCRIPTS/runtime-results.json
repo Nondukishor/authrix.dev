@@ -1,0 +1,8 @@
+{
+  "task_id": "KC-SCRIPTS",
+  "all_passed": true,
+  "runner_exit_code": 0,
+  "api_actions_exit_code": 0,
+  "runner_stdout": "\nrunning 8 tests\ntest tests::non_linux_hosts_refuse_to_run_unconfined ... ok\ntest tests::the_probe_module_runs ... ok\ntest tests::traps_and_missing_exports_fail ... ok\ntest tests::returns_the_modules_answer ... ok\ntest tests::memory_is_capped ... ok\ntest tests::modules_with_any_import_are_refused ... ok\ntest tests::infinite_loops_run_out_of_fuel ... ok\ntest tests::answers_are_bounded_and_must_be_json ... ok\n\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n",
+  "api_actions_stdout": "\nrunning 5 tests\ntest required_actions::tests::allowlist ... ok\ntest actions::tests::runner_errors_map_to_a_fixed_set ... ok\ntest actions::tests::names_timeouts_and_notes_are_bounded ... ok\ntest actions::tests::without_a_runtime_nothing_executes ... ok\ntest actions::tests::modules_must_follow_the_contract ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s\n\n"
+}

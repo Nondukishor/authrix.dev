@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "task_id": "KC-DECLARATIVE-UI",
+    "passed": 17,
+    "total": 17,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "unauthenticated GET ui-schemas 401",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "script tag in schema title rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "duplicate field names rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "empty select options rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "create valid declarative ui schema",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "unknown value field rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "javascript URL value rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "invalid select value rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "update valid values 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "password masked on response",
+      "expected": "********",
+      "received": "********",
+      "pass": true
+    },
+    {
+      "check": "syncMode saved",
+      "expected": "FORCE",
+      "received": "FORCE",
+      "pass": true
+    },
+    {
+      "check": "list ui-schemas 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "listed count 1",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "password masked on list",
+      "expected": "********",
+      "received": "********",
+      "pass": true
+    },
+    {
+      "check": "delete ui-schema 204",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    }
+  ]
+}

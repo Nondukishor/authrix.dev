@@ -1,0 +1,94 @@
+{
+  "summary": {
+    "task_id": "KC-ROLLING-UPDATES-V1+V2",
+    "passed": 14,
+    "total": 14,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "check": "rolling-update check exit 0 on compatible DB",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    },
+    {
+      "check": "rolling-update compatible=true",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "rolling-update pending_count=0",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    },
+    {
+      "check": "node-1 create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "node-1 create realm",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "node-1 create user",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "node-1 serves session 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "node-2 serves session 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "session visible on both nodes",
+      "expected": 1,
+      "received": 1,
+      "pass": true
+    },
+    {
+      "check": "zero dropped requests on node-2 during node-1 drain",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    },
+    {
+      "check": "restarted node-1 serves existing session 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "incompatible future schema exits 2",
+      "expected": 2,
+      "received": 2,
+      "pass": true
+    },
+    {
+      "check": "incompatible future schema compatible=false",
+      "expected": false,
+      "received": false,
+      "pass": true
+    },
+    {
+      "check": "failed migration row exits 2",
+      "expected": 2,
+      "received": 2,
+      "pass": true
+    }
+  ]
+}

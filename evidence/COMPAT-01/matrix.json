@@ -55,9 +55,12 @@
       "keycloak": "Fine-Grained Admin Permissions",
       "kc_key": "ADMIN_FINE_GRAINED_AUTHZ",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Fine-grained admin permissions v1 is not implemented. The local admin checks are a different organization-scoped model."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ADMIN-FINE-GRAINED-AUTHZ/summary.json",
+        "evidence/KC-ADMIN-FINE-GRAINED-AUTHZ/runtime-results.json"
+      ],
+      "difference": "Per-resource fine-grained admin permission policies (`realm_admin_resource_policies`, `/admin/realms/{realm_id}/admin-permissions` and `/admin-permissions/evaluate`) grant or explicitly deny `view`/`manage` scopes on individual users, groups, roles, clients, and identity providers for realm users or roles. Explicit deny overrides broad realm-admin roles; deny by default; grantees cannot manage policies themselves. Not Keycloak's authorization-services resource-server schema."
     },
     {
       "id": "feature.ADMIN_FINE_GRAINED_AUTHZ_V2",
@@ -77,9 +80,12 @@
       "keycloak": "Admin API",
       "kc_key": "ADMIN_API",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The operator /v1 routes are not the Keycloak Admin REST API, and tenant consoles reject that bearer."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ADMIN-API/summary.json",
+        "evidence/KC-ADMIN-API/runtime-results.json"
+      ],
+      "difference": "Keycloak-shaped `/admin/realms/{realm_id}/...` REST endpoints cover realms, users (CRUD, reset-password, sessions, logout), groups, roles, clients, identity-provider instances, and redacted events (`docs/KC-ADMIN-API.md`). Accepts realm-bound OAuth user bearer tokens or browser sessions with organization-scoped `admin:*` permissions (zero global-admin bypass) plus operator automation bearer. Full Keycloak Admin REST parity is not claimed."
     },
     {
       "id": "feature.ADMIN_V2",
@@ -87,9 +93,11 @@
       "keycloak": "New Admin Console",
       "kc_key": "ADMIN_V2",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The admin console is this server's own shell. It is not the Keycloak admin console."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ADMIN-V2/playwright-results.json"
+      ],
+      "difference": "Realm Admin Console v2 (`/realms/{realm}/admin-v2`) manages realm settings, users, groups, roles, clients, fine-grained admin permissions, declarative provider UI schemas, and audit events exclusively through `/admin/realms/{realm}/...` REST endpoints with zero private `/v1` or `/buyer` calls, verified with Playwright and axe-core. MUI layout, not PatternFly."
     },
     {
       "id": "feature.LOGIN_V2",
@@ -110,9 +118,12 @@
       "keycloak": "Legacy Login Theme",
       "kc_key": "LOGIN_V1",
       "kc_type": "DEPRECATED",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Login pages are this server's own templates. Neither the new nor the legacy Keycloak login theme is shipped."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-LOGIN-V1/summary.json",
+        "evidence/KC-LOGIN-V1/runtime-results.json"
+      ],
+      "difference": "Legacy login layout option `keycloak.v1` is selectable on installed login themes (`0107_login_v1_layout.sql`, `themes.rs`, `AuthShell`) alongside `keycloak.v2` and `split`, and returned via `/browser/theme-context`. Deprecated; uses this server's React shell rather than Keycloak FreeMarker templates."
     },
     {
       "id": "feature.QUICK_THEME",
@@ -133,9 +144,12 @@
       "keycloak": "Docker Registry protocol",
       "kc_key": "DOCKER",
       "kc_type": "DISABLED_BY_DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-DOCKER/summary.json",
+        "evidence/KC-DOCKER/runtime-results.json"
+      ],
+      "difference": "Docker Registry v2 token authentication endpoint (`/realms/{realm_id}/protocol/docker-v2/auth`) disabled by default until an operator enables a service via `/v1/realms/{realm_id}/docker-registries` (migration `0105_docker_registry_v2.sql`). Authenticates via Basic or Bearer, validates `account`, parses `repository:<name>:<actions>` scopes against per-registry repository allowlists and `docker:push` RBAC, and issues RS256 JWTs signed by the realm JWKS with `access` claims. Tested locally against realm JWKS; live `registry:2` container test is not included."
     },
     {
       "id": "feature.IMPERSONATION",
@@ -155,9 +169,12 @@
       "keycloak": "Write custom authenticators using JavaScript",
       "kc_key": "SCRIPTS",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Protocol mappers are the two built-in kinds. JavaScript authenticators and script mappers are rejected."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-SCRIPTS/summary.json",
+        "evidence/KC-SCRIPTS/runtime-results.json"
+      ],
+      "difference": "Custom blocking authenticators and claim mappers run as reviewed WebAssembly modules (`draft -> in_review -> approved -> published` two-person approval in `actions.rs`) inside the isolated `identity-action-runner` binary with zero host/WASI imports, fixed 16 MiB memory cap, 20M instruction fuel cap, 8 KiB JSON output cap, reserved-claim refusal, and fail-closed confinement on non-Linux hosts. Arbitrary JavaScript scripts are intentionally rejected."
     },
     {
       "id": "feature.TOKEN_EXCHANGE",
@@ -165,9 +182,12 @@
       "keycloak": "Token Exchange Service",
       "kc_key": "TOKEN_EXCHANGE",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "The preview token-exchange grant is not implemented. The local exchange is a separate constrained profile."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-TOKEN-EXCHANGE/summary.json",
+        "evidence/KC-TOKEN-EXCHANGE/runtime-results.json"
+      ],
+      "difference": "Legacy Token Exchange v1 profiles extend `/realms/{realm}/protocol/openid-connect/token` behind explicit per-client permissions (`oauth_exchange_permissions`, migration `0106_token_exchange_v1.sql`): internal-to-internal exchange with explicit `audience`, opt-in impersonation (`requested_subject`) requiring both `allow_impersonation = true` and `admin:users:impersonate` (mints an impersonated session with `amr: [\"impersonation\"]`, injects `act` claim, audits `token.exchange_impersonated`, and blocks targeting `workspace_operator`), plus external-to-internal OIDC JWT exchange. Every variant is deny-by-default."
     },
     {
       "id": "feature.TOKEN_EXCHANGE_STANDARD_V2",
@@ -417,7 +437,7 @@
       "kc_type": "EXPERIMENTAL",
       "status": "absent",
       "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "difference": "Sessions, tokens, and login-throttle state already persist in PostgreSQL across stateless API replicas; owner decided an external Infinispan/Redis cache is not needed (`docs/ARCHITECTURE-DECISIONS.md`)."
     },
     {
       "id": "feature.CLIENT_TYPES",
@@ -487,9 +507,13 @@
       "keycloak": "declarative ui spi",
       "kc_key": "DECLARATIVE_UI",
       "kc_type": "EXPERIMENTAL",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-DECLARATIVE-UI/summary.json",
+        "evidence/KC-DECLARATIVE-UI/runtime-results.json",
+        "evidence/KC-ADMIN-V2/playwright-results.json"
+      ],
+      "difference": "Data-declared provider UI schemas (`/admin/realms/{realm}/ui-schemas` and `.../values`, migration `0104_declarative_ui_schemas.sql`) validate field definitions (`text`, `password`, `url`, `number`, `boolean`, `select`, `multiline`), reject unsafe markup/duplicate fields/invalid values, mask passwords on read, and render dynamically inside Admin Console v2 without custom provider code. Not Keycloak's Java ProviderConfigProperty SPI."
     },
     {
       "id": "feature.ORGANIZATION",
@@ -521,9 +545,11 @@
       "keycloak": "Passkeys conditional UI authenticator",
       "kc_key": "PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR",
       "kc_type": "DEPRECATED",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Passkeys are an explicit ceremony. The deprecated conditional-UI authenticator is not implemented."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR/playwright-results.json"
+      ],
+      "difference": "Login form exposes `autocomplete=\"username webauthn\"` and `passkey-browser.js` invokes `PublicKeyCredential.isConditionalMediationAvailable()` + `navigator.credentials.get({ mediation: \"conditional\" })` with graceful fallback to explicit passkey sign-in when unavailable, verified in Playwright."
     },
     {
       "id": "feature.USER_EVENT_METRICS",
@@ -553,9 +579,12 @@
       "keycloak": "Logout all sessions logs out only regular sessions",
       "kc_key": "LOGOUT_ALL_SESSIONS_V1",
       "kc_type": "DEPRECATED",
-      "status": "absent",
-      "evidence": [],
-      "difference": "A signed-in user can revoke every one of their sessions. That local API is not this deprecated Keycloak logout flag."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-LOGOUT-ALL-SESSIONS-V1/summary.json",
+        "evidence/KC-LOGOUT-ALL-SESSIONS-V1/runtime-results.json"
+      ],
+      "difference": "`POST /v1/sessions/revoke-all?keep_offline=true` implements the legacy opt-in behavior of revoking regular user sessions and non-offline tokens while preserving active `offline_access` refresh tokens; default `keep_offline=false` revokes all sessions and offline tokens."
     },
     {
       "id": "feature.ROLLING_UPDATES_V1",
@@ -563,9 +592,12 @@
       "keycloak": "Rolling Updates",
       "kc_key": "ROLLING_UPDATES_V1",
       "kc_type": "DEFAULT",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ROLLING-UPDATES-V1/summary.json",
+        "evidence/KC-ROLLING-UPDATES-V1/runtime-results.json"
+      ],
+      "difference": "`identity-api --check-rolling-update` inspects `_sqlx_migrations` against embedded migrations, detects failed migrations, incompatible downgrades, and destructive pending DDL without `-- rolling-safe`, and exits 0 (compatible) or 2 (incompatible); verified alongside concurrent two-node rolling drain on shared PostgreSQL 17 with zero dropped requests."
     },
     {
       "id": "feature.ROLLING_UPDATES_V2",
@@ -573,9 +605,12 @@
       "keycloak": "Rolling Updates for patch releases",
       "kc_key": "ROLLING_UPDATES_V2",
       "kc_type": "PREVIEW",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-ROLLING-UPDATES-V2/summary.json",
+        "evidence/KC-ROLLING-UPDATES-V2/runtime-results.json"
+      ],
+      "difference": "Patch-release rolling update compatibility verified with `identity-api --check-rolling-update` and two concurrent API nodes sharing PostgreSQL 17 across node drain and restart with zero dropped session requests."
     },
     {
       "id": "feature.WORKFLOWS",
@@ -610,7 +645,7 @@
       "kc_type": "EXPERIMENTAL",
       "status": "absent",
       "evidence": [],
-      "difference": "The only tested database is PostgreSQL."
+      "difference": "Owner decided PostgreSQL-only support (`docs/ARCHITECTURE-DECISIONS.md`); TiDB is intentionally not supported."
     },
     {
       "id": "feature.INSTAGRAM_BROKER",
@@ -618,9 +653,12 @@
       "keycloak": "Instagram Identity Broker",
       "kc_key": "INSTAGRAM_BROKER",
       "kc_type": "DEPRECATED",
-      "status": "absent",
-      "evidence": [],
-      "difference": "Not implemented. No local substitute is claimed for this Keycloak feature."
+      "status": "local",
+      "evidence": [
+        "evidence/KC-INSTAGRAM-BROKER/summary.json",
+        "evidence/KC-INSTAGRAM-BROKER/runtime-results.json"
+      ],
+      "difference": "Deprecated legacy `instagram` OAuth 2.0 social preset (`social.rs`, migration `0108_instagram_social_preset.sql`) pins Instagram OAuth endpoints (`https://api.instagram.com/oauth/authorize`, `https://api.instagram.com/oauth/access_token`, `https://graph.instagram.com/me?fields=id,username`), uses numeric user ID only, never auto-links by email, and requires explicit per-application enablement."
     },
     {
       "id": "core.realms",

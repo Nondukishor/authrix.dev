@@ -49,18 +49,58 @@ pub(super) async fn revoke(
         .map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(Deserialize)]
+pub(super) struct LogoutAllQuery {
+    #[serde(default)]
+    keep_offline: bool,
+}
 pub(super) async fn logout_all(
     State(s): State<Shared>,
     headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<LogoutAllQuery>,
 ) -> Result<StatusCode, ApiError> {
     let (tenant, user, session) = session_identity(&s, &headers).await?;
     crate::impersonation::reject_impersonated(&s, &session).await?;
-    sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
+    if q.keep_offline {
+        // KC-LOGOUT-ALL-SESSIONS-V1: legacy opt-in mode revokes regular sessions and
+        // non-offline tokens while preserving active offline_access refresh tokens.
+        let mut tx = s.pool.begin().await.map_err(db_error)?;
+        sqlx::query(
+            "UPDATE oauth_tokens SET revoked_at=now()
+             WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL
+               AND NOT (kind='refresh' AND (' ' || scope || ' ') LIKE '% offline_access %')",
+        )
         .bind(tenant)
         .bind(user)
-        .execute(&s.pool)
+        .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+        sqlx::query(
+            "DELETE FROM user_sessions s
+             WHERE s.tenant_id=$1 AND s.user_id=$2
+               AND NOT EXISTS(
+                 SELECT 1 FROM oauth_tokens t
+                 WHERE t.session_hash=s.token_hash
+                   AND t.kind='refresh'
+                   AND t.revoked_at IS NULL
+                   AND t.expires_at>now()
+                   AND (' ' || t.scope || ' ') LIKE '% offline_access %'
+               )",
+        )
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+    } else {
+        sqlx::query("DELETE FROM user_sessions WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant)
+            .bind(user)
+            .execute(&s.pool)
+            .await
+            .map_err(db_error)?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]

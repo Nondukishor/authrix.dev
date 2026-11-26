@@ -16,7 +16,7 @@ export type LoginPageType =
   | "update-profile"
   | "terms";
 
-export type LoginThemeLayout = "keycloak.v2" | "split";
+export type LoginThemeLayout = "keycloak.v1" | "keycloak.v2" | "split";
 
 export type AuthShellProps = {
   eyebrow: ReactNode;

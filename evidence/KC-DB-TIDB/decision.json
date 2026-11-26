@@ -1,0 +1,8 @@
+{
+  "task_id": "KC-DB-TIDB",
+  "date": "2026-11-26",
+  "decision": "postgresql_only",
+  "owner_confirmed": true,
+  "document": "docs/ARCHITECTURE-DECISIONS.md",
+  "summary": "Owner explicitly accepted PostgreSQL-only support; TiDB is out of scope."
+}

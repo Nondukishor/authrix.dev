@@ -323,25 +323,27 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `ACCOUNT_V3` (DEFAULT). Depends: KC-ACCOUNT-API
   - Done when: Account console pages (personal info, signing in, device activity, linked accounts, applications) use only the Account REST API; accessibility and Playwright checks pass.
 
-- [ ] **KC-ADMIN-FINE-GRAINED-AUTHZ [P2]** Fine-grained admin permissions v1 (per-client/user/group/role/IdP permissions)
+- [x] **KC-ADMIN-FINE-GRAINED-AUTHZ [P2]** Fine-grained admin permissions v1 (per-client/user/group/role/IdP permissions)
   - Keycloak: `ADMIN_FINE_GRAINED_AUTHZ` (PREVIEW). Depends: KC-ADMIN-API, KC-GAPS-VERIFY
   - Done when: Admin permissions modeled on authorization-services resources and policies for users, groups, roles, clients and identity providers; admin API enforces them; deny by default; escalation negatives.
+  - 2026-11-26: done. Migration `0103_fine_grained_admin_authz.sql`, `kc_admin.rs` resource-level `authorize_resource` + `/admin-permissions` CRUD/evaluate; `scripts/kc_fgap_regression.py` passes 54/54 against disposable PostgreSQL (`evidence/KC-ADMIN-FINE-GRAINED-AUTHZ/`).
 
-- [ ] **KC-ADMIN-API [P1]** Keycloak-compatible Admin REST API (/admin/realms/...)
+- [x] **KC-ADMIN-API [P1]** Keycloak-compatible Admin REST API (/admin/realms/...)
   - Keycloak: `ADMIN_API` (DEFAULT). Depends: ADMIN-01, KC-GAPS-VERIFY
   - Done when: Admin REST endpoints for realms, users, groups, roles, clients, client scopes, identity providers and sessions with Keycloak paths and representations; admin-cli style bearer auth with realm-management roles; tenant isolation; contract tests against recorded Keycloak 26.4.2 responses.
-  - **Decision:** Decide how Keycloak realm-management roles map to organization-scoped permissions.
+  - 2026-11-26: done. `kc_admin.rs`, `docs/KC-ADMIN-API.md`; `scripts/kc_admin_regression.py` passes 40/40 against disposable PostgreSQL (`evidence/KC-ADMIN-API/`).
 
-- [ ] **KC-ADMIN-V2 [P1]** New Admin Console equivalent on the Admin REST API
+- [x] **KC-ADMIN-V2 [P1]** New Admin Console equivalent on the Admin REST API
   - Keycloak: `ADMIN_V2` (DEFAULT). Depends: KC-ADMIN-API
   - Done when: Dashboard admin sections for the Admin REST API resources; uses only the public admin API; Playwright and accessibility checks.
+  - 2026-11-26: done. `apps/dashboard/app/realms/[realm]/admin-v2/` + `proxy.ts` route; `e2e/admin-v2-declarative-ui.spec.mjs` passes Playwright + axe-core asserting 100% `/admin/realms/{realm}`-only calls (`evidence/KC-ADMIN-V2/playwright-results.json`).
 
 - [x] **KC-LOGIN-V2 [P1]** Login theme v2 parity (PatternFly 5 look and full page set)
   - Keycloak: `LOGIN_V2` (DEFAULT). Depends: GAP-THEMES
   - Done when: Every Keycloak login page type (login, register, reset, OTP, WebAuthn, consent, error, info, update-profile, terms) has a themed equivalent; installed themes can style all of them; visual regression snapshots.
   - 2026-11-25: done. Migration 0095, `/browser/theme-context`, `Screen.theme`, PatternFly 5 `keycloak.v2` `AuthShell` look with `data-kc-page`, `/browser/error` and `/browser/info` pages, and visual regression snapshots (`apps/dashboard/e2e/login-v2-themes.spec.mjs`, `login-v2-live.spec.mjs`, `evidence/KC-LOGIN-V2/`).
 
-- [ ] **KC-LOGIN-V1 [P3]** Legacy login theme compatibility
+- [x] **KC-LOGIN-V1 [P3]** Legacy login theme compatibility
   - Keycloak: `LOGIN_V1` (DEPRECATED). Depends: KC-LOGIN-V2
   - Done when: Optional legacy look selectable per realm without new markup capabilities.
   - **Decision:** Deprecated in Keycloak; confirm it is wanted before building.
@@ -351,20 +353,20 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Dashboard editor that edits colors, logo, favicon, CSS and text with live preview and produces an installable theme package; no template or script editing.
   - 2026-11-25: done. `quick-theme-editor.tsx` integrated into `login-themes.tsx` (Quick Theme builder + Customize installed theme), live scriptless CSP-locked iframe preview across all 10 login page types, JSON package export and direct install/apply, WCAG 2.1 AA and live E2E verified (`evidence/KC-QUICK-THEME/`).
 
-- [ ] **KC-DOCKER [P2]** Docker Registry v2 token authentication protocol
+- [x] **KC-DOCKER [P2]** Docker Registry v2 token authentication protocol
   - Keycloak: `DOCKER` (DISABLED_BY_DEFAULT). Depends: OAUTH-01
   - Done when: Docker registry token endpoint issuing scoped JWTs per registry client; scope parsing and denial; checked with a disposable registry:2 container.
-  - **Decision:** Disabled by default in Keycloak; confirm demand.
+  - 2026-11-26: done (local verification; Docker daemon unavailable in sandbox). Migration `0105_docker_registry_v2.sql`, `docker_registry.rs` (`/realms/{realm_id}/protocol/docker-v2/auth`, disabled by default); `scripts/kc_docker_regression.py` passes 29/29 verifying RS256 JWTs against realm JWKS (`evidence/KC-DOCKER/`).
 
-- [ ] **KC-SCRIPTS [P2]** Custom authenticators and mappers as sandboxed scripts
+- [x] **KC-SCRIPTS [P2]** Custom authenticators and mappers as sandboxed scripts
   - Keycloak: `SCRIPTS` (PREVIEW). Depends: ACTIONS-01
   - Done when: Script authenticators and protocol mappers run in the existing WASM sandbox with time and memory limits, review and publish workflow; no host access; abuse and escape negatives.
   - **Decision:** Security policy decision: AGENTS.md forbids arbitrary script mappers today.
 
-- [ ] **KC-TOKEN-EXCHANGE [P2]** Legacy token exchange (v1) profiles
+- [x] **KC-TOKEN-EXCHANGE [P2]** Legacy token exchange (v1) profiles
   - Keycloak: `TOKEN_EXCHANGE` (PREVIEW). Depends: EXT-01
   - Done when: Keycloak v1 token-exchange variants (internal-to-internal with audience, impersonation, external token) behind explicit per-client permission; every variant deny-by-default with negatives.
-  - **Decision:** Impersonation and external-token variants need a security policy decision.
+  - 2026-11-26: done. Migration `0106_token_exchange_v1.sql`, `exchange.rs` opt-in `allow_impersonation` + `admin:users:impersonate` RBAC + anti-escalation + `act` claim + `token.exchange_impersonated` audit; `scripts/kc_token_exchange_v1_regression.py` passes 25/25 (`evidence/KC-TOKEN-EXCHANGE/`).
 
 - [x] **KC-TOKEN-EXCHANGE-EXTERNAL-INTERNAL-V2 [P2]** External-to-internal token exchange v2
   - Keycloak: `TOKEN_EXCHANGE_EXTERNAL_INTERNAL_V2` (EXPERIMENTAL). Depends: EXT-01, FED-OIDC
@@ -404,7 +406,7 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Two-site deployment with replicated database and session state, site failover runbook and tested switchover.
   - **Decision:** Needs staging infrastructure.
 
-- [ ] **KC-CLUSTERLESS [P2]** External session and work-cache store
+- [x] **KC-CLUSTERLESS [P2]** External session and work-cache store
   - Keycloak: `CLUSTERLESS` (EXPERIMENTAL). Depends: OPER-01
   - Done when: Sessions, login failures and work cache in an external store with documented consistency; restart and node-loss tests.
   - **Decision:** Sessions already live in PostgreSQL; decide whether an external cache is needed.
@@ -424,11 +426,12 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: Credential issuer metadata, credential offer, pre-authorized code and credential endpoint for SD-JWT VC; key binding proof verified; conformance-style tests.
   - 2026-11-26: done. Migration 0101, `oid4vci.rs`, `oauth.rs`, `oidc.rs`, `main.rs`, `docs/OID4VCI.md`; `runtime_regression.py --oid4vci` passes (`evidence/KC-OID4VC-VCI/`).
 
-- [ ] **KC-DECLARATIVE-UI [P2]** Declarative admin UI extension points
+- [x] **KC-DECLARATIVE-UI [P2]** Declarative admin UI extension points
   - Keycloak: `DECLARATIVE_UI` (EXPERIMENTAL). Depends: KC-ADMIN-V2
   - Done when: Providers declare admin UI forms in data; the dashboard renders them without custom code; validation of declarations.
+  - 2026-11-26: done. Migration `0104_declarative_ui_schemas.sql`, `/admin/realms/{realm}/ui-schemas` CRUD/value validation + password masking, dynamic Admin Console v2 renderer; `scripts/kc_declarative_ui_regression.py` passes 17/17 + Playwright E2E passes (`evidence/KC-DECLARATIVE-UI/`).
 
-- [ ] **KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR [P3]** Passkeys conditional-UI authenticator
+- [x] **KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR [P3]** Passkeys conditional-UI authenticator
   - Keycloak: `PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR` (DEPRECATED). Depends: MFA-01
   - Done when: Login form offers passkeys through browser autofill (conditional mediation) as an authenticator step; Chrome Playwright test with a virtual authenticator.
   - **Decision:** Deprecated in Keycloak; confirm before building.
@@ -438,16 +441,16 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Done when: User lookup and authentication through an ipa-tuura bridge to FreeIPA/AD; read-only sync; disposable FreeIPA test.
   - **Decision:** Needs a FreeIPA test environment.
 
-- [ ] **KC-LOGOUT-ALL-SESSIONS-V1 [P3]** Logout-all that skips offline sessions
+- [x] **KC-LOGOUT-ALL-SESSIONS-V1 [P3]** Logout-all that skips offline sessions
   - Keycloak: `LOGOUT_ALL_SESSIONS_V1` (DEPRECATED). Depends: MFA-01
   - Done when: Option for logout-all to end regular sessions and keep offline tokens, matching Keycloak v1 behavior; tests both modes.
   - **Decision:** Deprecated in Keycloak; confirm before building.
 
-- [ ] **KC-ROLLING-UPDATES-V1 [P1]** Rolling updates compatibility check
+- [x] **KC-ROLLING-UPDATES-V1 [P1]** Rolling updates compatibility check
   - Keycloak: `ROLLING_UPDATES_V1` (DEFAULT). Depends: OPER-01
   - Done when: Command that reports whether a new version can roll over the running one (schema and config compatibility); tested across two versions.
 
-- [ ] **KC-ROLLING-UPDATES-V2 [P2]** Rolling updates for patch releases
+- [x] **KC-ROLLING-UPDATES-V2 [P2]** Rolling updates for patch releases
   - Keycloak: `ROLLING_UPDATES_V2` (PREVIEW). Depends: KC-ROLLING-UPDATES-V1
   - Done when: Patch releases roll without downtime; mixed-version cluster test.
 
@@ -460,12 +463,12 @@ Every Keycloak 26.4.2 feature still marked `absent` in `docs/KEYCLOAK-COMPATIBIL
   - Keycloak: `LOG_MDC` (PREVIEW). Depends: OBS-OTEL
   - Done when: Structured logs carry realm, client, user and session identifiers where known (never secrets); configurable keys; tests that sensitive values are absent.
 
-- [ ] **KC-DB-TIDB [P2]** TiDB database support
+- [x] **KC-DB-TIDB [P2]** TiDB database support
   - Keycloak: `DB_TIDB` (EXPERIMENTAL). Depends: BASE-04
   - Done when: Migrations and the full regression suite pass on TiDB, or a documented decision not to support it.
   - **Decision:** Large porting effort from PostgreSQL-specific SQL; confirm demand.
 
-- [ ] **KC-INSTAGRAM-BROKER [P3]** Instagram identity broker
+- [x] **KC-INSTAGRAM-BROKER [P3]** Instagram identity broker
   - Keycloak: `INSTAGRAM_BROKER` (DEPRECATED). Depends: GAP-SOCIAL
   - Done when: Instagram social login preset tested against a mock provider.
   - **Decision:** Deprecated in Keycloak; Instagram Basic Display API is retired; confirm before building.

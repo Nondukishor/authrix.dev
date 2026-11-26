@@ -15,7 +15,10 @@ import { ActionsConsole } from "./actions-console";
 import { CodeActionsConsole } from "./code-actions";
 import { BrandingManagementPage } from "./branding-management";
 import { EventStreamsConsole } from "./event-streams-console";
+import { ExtensionsConsole } from "./extensions-console";
 import { FormsConsole } from "./forms-console";
+import { MarketplaceConsole } from "./marketplace-console";
+import { MonitoringConsole } from "./monitoring-console";
 import { ApplicationsPage } from "./applications";
 import { OrganizationsPage, type OrganizationNode } from "./organizations";
 import { UserManagementPage } from "./user-management";
@@ -246,11 +249,6 @@ const sectionGroups: { label: string; sections: Section[] }[] = [
   { label: "OPERATIONS", sections: ["actions", "streams", "monitoring"] },
   { label: "WORKSPACE", sections: ["marketplace", "extensions", "settings", "billing"] },
 ];
-const planned: Partial<Record<Section, string>> = {
-  monitoring: "Authentication metrics, thresholds, and alert routing are planned.",
-  marketplace: "A curated integration catalog with permission and license review is planned.",
-  extensions: "Reviewed workspace add-ons with versioning and rollback are planned.",
-};
 
 type Environment = {
   id: string;
@@ -494,60 +492,6 @@ function EnvironmentEndpoints({ realm }: { realm: string }) {
           ))}
         </Box>
       )}
-    </Box>
-  );
-}
-function Locked({ title, detail }: { title: string; detail: string }) {
-  const tx = useText();
-  return (
-    <Box
-      component="section"
-      sx={{
-        borderRadius: "16px",
-        borderWidth: "1px",
-        borderStyle: "solid",
-        borderColor: identityColors.border,
-        backgroundColor: identityColors.paper,
-        p: 3,
-      }}
-    >
-      <Box
-        component="span"
-        sx={{
-          borderRadius: "9999px",
-          backgroundColor: identityColors.surface,
-          px: 1.25,
-          py: 0.5,
-          fontSize: "0.75rem",
-          fontWeight: 600,
-          color: identityColors.muted,
-        }}
-      >
-        {tx("Planned capability")}
-      </Box>
-      <Box component="h2" sx={{ mt: 2, fontSize: "1.125rem", fontWeight: 600, color: identityColors.ink }}>
-        {tx(title)}
-      </Box>
-      <Box
-        component="p"
-        sx={{
-          mt: 1,
-          maxWidth: "42rem",
-          fontSize: "0.875rem",
-          lineHeight: "1.5rem",
-          color: identityColors.muted,
-        }}
-      >
-        {tx(detail)}
-      </Box>
-      <Box
-        component="p"
-        sx={{ mt: 2, fontSize: "0.75rem", lineHeight: "1.25rem", color: identityColors.muted }}
-      >
-        {tx(
-          "This control is not enabled in the API yet. It is not a plan entitlement or a security guarantee.",
-        )}
-      </Box>
     </Box>
   );
 }
@@ -993,14 +937,6 @@ export function BuyerDashboard({
                 },
               }}
             /> : null}
-            {!railMode && planned[parent] ? (
-              <Chip
-                label={tx("Planned")}
-                size="small"
-                variant="outlined"
-                sx={{ fontSize: 10, height: 22, "& .MuiChip-label": { px: 0.75 } }}
-              />
-            ) : null}
           </ListItemButton>
           <IconButton
             aria-label={tx(`Toggle ${sections[parent]} submenu`)}
@@ -1126,14 +1062,6 @@ export function BuyerDashboard({
                       },
                     }}
                   />
-                  {planned[child.section] ? (
-                    <Chip
-                      label={tx("Planned")}
-                      size="small"
-                      variant="outlined"
-                      sx={{ fontSize: 9, height: 20, "& .MuiChip-label": { px: 0.625 } }}
-                    />
-                  ) : null}
                 </ListItemButton>
               );
             })}
@@ -1613,14 +1541,6 @@ export function BuyerDashboard({
                                 },
                               }}
                             /> : null}
-                            {!railMode && planned[item] ? (
-                              <Chip
-                                label={tx("Planned")}
-                                size="small"
-                                variant="outlined"
-                                sx={{ fontSize: 10, height: 22, "& .MuiChip-label": { px: 0.75 } }}
-                              />
-                            ) : null}
                           </ListItemButton>
                         </Tooltip>
                       ),
@@ -1825,8 +1745,34 @@ function Body({
   if (section === "action-library") return <ActionsLibrary realm={realm} sectionHref={sectionHref} />;
   if (section === "action-code") return <CodeActionsConsole realm={realm} />;
   if (section === "streams") return <EventStreamsConsole realm={realm} />;
-  const plannedDetail = planned[section];
-  if (plannedDetail) return <Locked title={tx(sections[section])} detail={tx(plannedDetail)} />;
+  if (section === "monitoring")
+    return (
+      <MonitoringConsole
+        realm={realm}
+        streamsHref={sectionHref("streams")}
+        activityHref={sectionHref("activity")}
+      />
+    );
+  if (section === "marketplace")
+    return (
+      <MarketplaceConsole
+        realm={realm}
+        authHref={sectionHref("authentication")}
+        streamsHref={sectionHref("streams")}
+        actionsHref={sectionHref("actions")}
+        formsHref={sectionHref("action-forms")}
+      />
+    );
+  if (section === "extensions")
+    return (
+      <ExtensionsConsole
+        realm={realm}
+        codeActionsHref={sectionHref("action-code")}
+        formsHref={sectionHref("action-forms")}
+        brandingHref={sectionHref("branding")}
+        actionsHref={sectionHref("actions")}
+      />
+    );
   if (
     !data.summary &&
     ["home", "applications", "apis", "sso", "application-profile", "billing"].includes(section)

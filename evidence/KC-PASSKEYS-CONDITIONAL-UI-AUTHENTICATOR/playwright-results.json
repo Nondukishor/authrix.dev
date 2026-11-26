@@ -1,0 +1,196 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.13.1_2/bin/node",
+      "/Users/programmer/personal/authrix.dev/apps/dashboard/node_modules/@playwright/test/cli.js",
+      "test",
+      "e2e/passkeys-conditional-ui.spec.mjs",
+      "--reporter=json"
+    ],
+    "configFile": "/Users/programmer/personal/authrix.dev/apps/dashboard/playwright.config.mjs",
+    "rootDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/e2e",
+        "snapshotDir": "/Users/programmer/personal/authrix.dev/apps/dashboard/e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://127.0.0.1:3118",
+          "ignoreHTTPSErrors": false,
+          "headless": true,
+          "trace": "off",
+          "screenshot": "off",
+          "video": "off"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.64.1",
+    "workers": 1,
+    "webServer": {
+      "command": "pnpm exec next dev --hostname 127.0.0.1 --port 3118",
+      "ignoreHTTPSErrors": false,
+      "url": "http://127.0.0.1:3118",
+      "env": {
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_CONVERSATION_ID": "fa938482-56d9-431c-88e6-12b466150ce3",
+        "JJ_EDITOR": "false",
+        "TERM": "dumb",
+        "SHELL": "/bin/zsh",
+        "JJ_PAGER": "cat",
+        "TMPDIR": "/var/folders/9t/jw7wrb8s4jggb_zq580s70lw0000gn/T/",
+        "ANTIGRAVITY_APP_DATA_DIR": "/Users/programmer/.gemini/antigravity",
+        "GIT_EDITOR": "false",
+        "USER": "programmer",
+        "COMMAND_MODE": "unix2003",
+        "SSH_AUTH_SOCK": "/var/run/com.apple.launchd.4dbMfCRIaC/Listeners",
+        "__CF_USER_TEXT_ENCODING": "0x1F5:0x0:0x0",
+        "WEB_TEST_PORT": "3118",
+        "PAGER": "cat",
+        "ANTIGRAVITY_LS_VERSION": "hub-2.35.2",
+        "PATH": "./node_modules/.bin:/Users/programmer/personal/authrix.dev/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "HGEDITOR": "false",
+        "__CFBundleIdentifier": "com.google.antigravity",
+        "npm_command": "exec",
+        "PWD": "/Users/programmer/personal/authrix.dev/apps/dashboard",
+        "ANTIGRAVITY_SOURCE_METADATA": "{\"tool\":{\"conversationId\":\"fa938482-56d9-431c-88e6-12b466150ce3\", \"stepIndex\":1997, \"toolCall\":{\"id\":\"call_13035365739114380977\", \"name\":\"run_command\", \"argumentsJson\":\"{\\\"CommandLine\\\":\\\"export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\\\\nrm -f apps/dashboard/.next/dev/lock\\\\nWEB_TEST_PORT=3118 pnpm --dir apps/dashboard exec playwright test e2e/passkeys-conditional-ui.spec.mjs --reporter=json \\\\u003e evidence/KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR/playwright-results.json \\\\u0026\\\\u0026 .venv/bin/python -c 'import json; d=json.load(open(\\\\\\\"evidence/KC-PASSKEYS-CONDITIONAL-UI-AUTHENTICATOR/playwright-results.json\\\\\\\")); print(\\\\\\\"PASSKEYS-CONDITIONAL:\\\\\\\", d[\\\\\\\"stats\\\\\\\"])'\\\",\\\"NotificationTimeoutSeconds\\\":120,\\\"WaitMsBeforeAsync\\\":10000,\\\"toolSummary\\\":\\\"Run Conditional Passkeys Playwright E2E\\\"}\"}}}",
+        "LANG": "C.UTF-8",
+        "AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP": "1",
+        "NODE_PATH": "/Users/programmer/personal/authrix.dev/node_modules/.pnpm/@playwright+test@1.64.1/node_modules/@playwright/test/node_modules:/Users/programmer/personal/authrix.dev/node_modules/.pnpm/@playwright+test@1.64.1/node_modules:/Users/programmer/personal/authrix.dev/node_modules/.pnpm/node_modules",
+        "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
+        "XPC_FLAGS": "0x0",
+        "ANTIGRAVITY_CSRF_TOKEN": "4738a416-d2b5-4a99-b820-4c33877b7f90",
+        "pnpm_config_verify_deps_before_run": "false",
+        "XPC_SERVICE_NAME": "0",
+        "SHLVL": "1",
+        "HOME": "/Users/programmer",
+        "ANTIGRAVITY_TRAJECTORY_ID": "0588e7f8-e712-4d65-92fd-009bc3efd15b",
+        "ANTIGRAVITY_LS_ADDRESS": "localhost:51367",
+        "CHROME_DEVTOOLS_MCP_JS": "/Applications/Antigravity.app/Contents/Resources/app.asar.unpacked/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js",
+        "LOGNAME": "programmer",
+        "PNPM_PACKAGE_NAME": "@identity/dashboard",
+        "ANTIGRAVITY_AGENTAPI_EXE": "/Applications/Antigravity.app/Contents/Resources/bin/language_server",
+        "CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY": "1",
+        "npm_config_user_agent": "pnpm/11.5.2 npm/? node/v26.0.0 darwin arm64",
+        "ANTIGRAVITY_PROJECT_ID": "cebbfdf6-21d8-4022-a145-ba02613b4334",
+        "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1",
+        "OSLogRateLimit": "64",
+        "GIT_PAGER": "cat",
+        "PORT": "3118"
+      },
+      "reuseExistingServer": false,
+      "timeout": 120000
+    }
+  },
+  "suites": [
+    {
+      "title": "passkeys-conditional-ui.spec.mjs",
+      "file": "passkeys-conditional-ui.spec.mjs",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "Conditional passkey UI invokes conditional mediation on login and falls back cleanly",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 208,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-26T14:50:38.217Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "200b0b8939d04d279133-e11d2a9a524205054a0a",
+          "file": "passkeys-conditional-ui.spec.mjs",
+          "line": 15,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-11-26T14:50:36.702Z",
+    "duration": 1856.9320000000002,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -22,6 +22,8 @@ pub(crate) enum Preset {
     Linkedin,
     Github,
     Facebook,
+    /// Deprecated legacy Instagram OAuth 2.0 broker (KC-INSTAGRAM-BROKER).
+    Instagram,
 }
 
 /// How the token endpoint authenticates this client.
@@ -50,6 +52,7 @@ impl Preset {
             Self::Linkedin => "linkedin",
             Self::Github => "github",
             Self::Facebook => "facebook",
+            Self::Instagram => "instagram",
         }
     }
 
@@ -61,12 +64,13 @@ impl Preset {
             "linkedin" => Self::Linkedin,
             "github" => Self::Github,
             "facebook" => Self::Facebook,
+            "instagram" => Self::Instagram,
             _ => return None,
         })
     }
 
     pub(crate) fn is_oidc(self) -> bool {
-        !matches!(self, Self::Github | Self::Facebook)
+        !matches!(self, Self::Github | Self::Facebook | Self::Instagram)
     }
 
     pub(crate) fn protocol(self) -> &'static str {
@@ -89,6 +93,7 @@ impl Preset {
             Self::Linkedin => "https://www.linkedin.com/oauth".into(),
             Self::Github => "https://github.com".into(),
             Self::Facebook => "https://www.facebook.com".into(),
+            Self::Instagram => "https://www.instagram.com".into(),
         })
     }
 
@@ -98,6 +103,7 @@ impl Preset {
             Self::Apple => "openid",
             Self::Github => "read:user user:email",
             Self::Facebook => "public_profile email",
+            Self::Instagram => "user_profile",
             Self::Google | Self::Microsoft | Self::Linkedin => "openid profile email",
         }
     }
@@ -106,7 +112,7 @@ impl Preset {
         match self {
             Self::Google | Self::Microsoft => TokenAuth::Basic,
             Self::Apple => TokenAuth::AppleJwt,
-            Self::Linkedin | Self::Github | Self::Facebook => TokenAuth::Post,
+            Self::Linkedin | Self::Github | Self::Facebook | Self::Instagram => TokenAuth::Post,
         }
     }
 
@@ -121,6 +127,11 @@ impl Preset {
                 authorize: "https://www.facebook.com/v19.0/dialog/oauth",
                 token: "https://graph.facebook.com/v19.0/oauth/access_token",
                 profile: "https://graph.facebook.com/v19.0/me?fields=id,name,first_name,last_name,email",
+            }),
+            Self::Instagram => Some(OAuth2Endpoints {
+                authorize: "https://api.instagram.com/oauth/authorize",
+                token: "https://api.instagram.com/oauth/access_token",
+                profile: "https://graph.instagram.com/me?fields=id,username",
             }),
             _ => None,
         }
@@ -246,6 +257,20 @@ pub(crate) fn oauth2_profile(preset: Preset, v: &Value) -> Result<Profile, ApiEr
                 email: text(v, "email", 254),
                 first_name: text(v, "first_name", 100),
                 last_name: text(v, "last_name", 100),
+            })
+        }
+        Preset::Instagram => {
+            // Instagram Basic Display returns numeric string or integer ID; never auto-links by email.
+            let id = text(v, "id", 64)
+                .or_else(|| v["id"].as_u64().filter(|n| *n > 0).map(|n| n.to_string()))
+                .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
+                .ok_or_else(bad)?;
+            Ok(Profile {
+                subject: id,
+                username: text(v, "username", 200),
+                email: None,
+                first_name: None,
+                last_name: None,
             })
         }
         _ => Err(bad()),

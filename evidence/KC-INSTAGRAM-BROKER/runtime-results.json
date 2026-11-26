@@ -1,0 +1,73 @@
+{
+  "summary": {
+    "task_id": "KC-INSTAGRAM-BROKER",
+    "passed": 9,
+    "total": 9,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "register instagram preset provider",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "instagram preset stored",
+      "expected": "instagram",
+      "received": "instagram",
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "instagram canonical issuer",
+      "expected": "https://www.instagram.com",
+      "received": "https://www.instagram.com",
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "store instagram client secret",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "enable instagram connection",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "unassigned app denied 403",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "instagram broker login redirects (body=None)",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "redirect targets pinned Instagram OAuth authorize URL",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "group": "KC-INSTAGRAM-BROKER",
+      "check": "redirect requests user_profile scope",
+      "expected": true,
+      "received": true,
+      "pass": true
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "task_id": "KC-CLUSTERLESS",
+  "date": "2026-11-26",
+  "decision": "postgresql_shared_sessions",
+  "owner_confirmed": true,
+  "document": "docs/ARCHITECTURE-DECISIONS.md",
+  "summary": "Owner confirmed PostgreSQL-backed sessions and state are sufficient; external Infinispan/Redis cache is not needed."
+}

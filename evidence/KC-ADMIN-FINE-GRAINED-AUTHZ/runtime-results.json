@@ -1,0 +1,334 @@
+{
+  "summary": {
+    "task_id": "KC-ADMIN-FINE-GRAINED-AUTHZ",
+    "passed": 54,
+    "total": 54,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create root org",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create broad realm-admin role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create empty helper role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create user realmadmin",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create user delegated",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create user target-u1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create user target-u2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create user other-realm-user",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "add membership 265192fe",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "assign role 265192fe",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "add membership afe0bff4",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "assign role afe0bff4",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create token client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create client c1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create client c2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create group g1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create group g2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "delegated denied GET u1 before policy",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated denied PUT u1 before policy",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated denied PUT c1 before policy",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated denied DELETE g1 before policy",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "anti-escalation: delegated cannot create policy",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "invalid resourceType rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "cross-realm subject rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "check": "create allow policy user:view",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create allow policy user:manage",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create allow policy client:manage",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create allow policy group:manage",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "delegated allowed GET u1",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "u1 username matches",
+      "expected": "target-u1",
+      "received": "target-u1",
+      "pass": true
+    },
+    {
+      "check": "delegated allowed PUT u1",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "delegated denied sibling GET u2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated denied sibling PUT u2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated allowed PUT c1",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "delegated denied sibling PUT c2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "delegated allowed role-based DELETE g1",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "delegated denied sibling DELETE g2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "anti-escalation: delegated cannot list policies",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "create explicit deny policy on u2 for realm_admin",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "explicit deny overrides broad role on PUT u2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "explicit deny overrides broad role on DELETE u2",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "evaluate deny policy status",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "evaluate deny decision",
+      "expected": "deny",
+      "received": "deny",
+      "pass": true
+    },
+    {
+      "check": "evaluate deny matchedPolicyId",
+      "expected": "98dad326-9698-421f-8689-c8b065d8ea5c",
+      "received": "98dad326-9698-421f-8689-c8b065d8ea5c",
+      "pass": true
+    },
+    {
+      "check": "evaluate allow policy status",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "evaluate allow decision",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "delete deny policy",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "broad role restored after deny policy deleted",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "list audit events",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "audit records fgap_policy_created",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "audit records fgap_policy_deleted",
+      "expected": true,
+      "received": true,
+      "pass": true
+    }
+  ]
+}

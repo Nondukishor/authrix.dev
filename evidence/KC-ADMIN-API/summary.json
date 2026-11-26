@@ -1,0 +1,297 @@
+{
+  "task": "KC-ADMIN-API",
+  "keycloak_feature": "ADMIN_API",
+  "command": "python3 scripts/kc_admin_regression.py",
+  "checks_total": 40,
+  "passed": true,
+  "checks": [
+    {
+      "check": "create tenant",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm 2",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create org in realm 1",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create realm-admin role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "create workspace_operator role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "register realm 1 client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "unauthenticated /admin/realms/{id}/users rejected (401)",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "unprivileged user token denied (403)",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "realm 1 admin token rejected on realm 2 (401)",
+      "expected": 401,
+      "received": 401,
+      "pass": true
+    },
+    {
+      "check": "GET /admin/realms/{id} returns Keycloak-shaped realm",
+      "expected": [
+        200,
+        "realm-one"
+      ],
+      "received": [
+        200,
+        "realm-one"
+      ],
+      "pass": true
+    },
+    {
+      "check": "PUT /admin/realms/{id} updates realm policy",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "updated realm policy persisted",
+      "expected": [
+        true,
+        true
+      ],
+      "received": [
+        true,
+        true
+      ],
+      "pass": true
+    },
+    {
+      "check": "POST /admin/realms/{id}/users creates user (201)",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "Location header points to new user",
+      "expected": "/admin/realms/ddc90796-6ab6-4439-9724-17cecaec18a8/users/e2dcefd2-5bb7-409a-84b6-eea9db3a86f9",
+      "received": "/admin/realms/ddc90796-6ab6-4439-9724-17cecaec18a8/users/e2dcefd2-5bb7-409a-84b6-eea9db3a86f9",
+      "pass": true
+    },
+    {
+      "check": "GET /users?search=kc-alice finds only realm 1 user",
+      "expected": [
+        200,
+        1,
+        "kc-alice"
+      ],
+      "received": [
+        200,
+        1,
+        "kc-alice"
+      ],
+      "pass": true
+    },
+    {
+      "check": "GET sibling-realm user via realm 1 returns 404",
+      "expected": 404,
+      "received": 404,
+      "pass": true
+    },
+    {
+      "check": "PUT reset-password with temporary=true succeeds",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "temporary reset-password assigns UPDATE_PASSWORD",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "GET /users/{id}/sessions lists active session without secret hash",
+      "expected": [
+        200,
+        1
+      ],
+      "received": [
+        200,
+        1
+      ],
+      "pass": true
+    },
+    {
+      "check": "POST /users/{id}/logout revokes sessions",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "sessions empty after logout",
+      "expected": 0,
+      "received": 0,
+      "pass": true
+    },
+    {
+      "check": "OAuth token revoked after logout",
+      "expected": "0",
+      "received": "0",
+      "pass": true
+    },
+    {
+      "check": "PUT /users/{id} updates profile and disables user",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "user update persisted",
+      "expected": [
+        "Alicia",
+        false
+      ],
+      "received": [
+        "Alicia",
+        false
+      ],
+      "pass": true
+    },
+    {
+      "check": "admin cannot delete own account (403)",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "DELETE /users/{id} removes user",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "POST /groups creates group",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "GET /groups lists created group",
+      "expected": [
+        200,
+        [
+          "platform-eng"
+        ]
+      ],
+      "received": [
+        200,
+        [
+          "platform-eng"
+        ]
+      ],
+      "pass": true
+    },
+    {
+      "check": "DELETE /groups/{id} deletes group",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "POST /roles creates role",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "check": "DELETE workspace_operator role forbidden (403)",
+      "expected": 403,
+      "received": 403,
+      "pass": true
+    },
+    {
+      "check": "DELETE /roles/{name} deletes custom role",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "POST /clients creates confidential client with one-time secret",
+      "expected": [
+        201,
+        true
+      ],
+      "received": [
+        201,
+        true
+      ],
+      "pass": true
+    },
+    {
+      "check": "GET /clients omits client secret",
+      "expected": true,
+      "received": true,
+      "pass": true
+    },
+    {
+      "check": "PUT /clients/{id} disables client",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "DELETE /clients/{id} removes client",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "check": "GET /identity-provider/instances returns 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "GET /events returns realm audit events",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "check": "events record kc_admin mutations without leaking passwords or secrets",
+      "expected": true,
+      "received": true,
+      "pass": true
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+[
+  {
+    "command": "python3 scripts/kc_admin_regression.py",
+    "exit_code": 0,
+    "checks": 40
+  }
+]

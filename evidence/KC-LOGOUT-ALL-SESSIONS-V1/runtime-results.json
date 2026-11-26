@@ -1,0 +1,59 @@
+{
+  "summary": {
+    "task_id": "KC-LOGOUT-ALL-SESSIONS-V1",
+    "passed": 7,
+    "total": 7,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "create user",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "create client",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "revoke-all?keep_offline=true returns 204",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "regular session deleted when keep_offline=true",
+      "expected": "0",
+      "received": "0",
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "offline_access refresh token preserved when keep_offline=true",
+      "expected": "1",
+      "received": "1",
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "revoke-all default returns 204",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGOUT-ALL-SESSIONS-V1",
+      "check": "offline_access token revoked when keep_offline=false",
+      "expected": "0",
+      "received": "0",
+      "pass": true
+    }
+  ]
+}

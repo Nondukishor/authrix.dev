@@ -16,6 +16,7 @@ mod client_types;
 mod console;
 mod console_admin;
 mod device;
+mod docker_registry;
 mod dpop;
 mod email;
 mod email_mfa;
@@ -34,6 +35,7 @@ mod forms;
 mod hooks;
 mod hostname;
 mod impersonation;
+mod kc_admin;
 mod kms;
 mod kubernetes;
 mod login_security;
@@ -1653,9 +1655,100 @@ async fn health() -> &'static str {
 async fn swagger_ui() -> axum::response::Redirect {
     axum::response::Redirect::temporary("/swagger-ui/")
 }
+async fn check_rolling_update(url: &str) -> i32 {
+    let pool = match PgPool::connect(url).await {
+        Ok(p) => p,
+        Err(e) => {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "compatible": false,
+                    "app_version": env!("CARGO_PKG_VERSION"),
+                    "issues": [format!("database connection failed: {e}")],
+                })
+            );
+            return 2;
+        }
+    };
+    let migrator = sqlx::migrate!("../../migrations");
+    let has_table: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='_sqlx_migrations')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(false);
+
+    let mut applied_versions = std::collections::HashSet::new();
+    let mut issues: Vec<String> = Vec::new();
+    let mut max_db_version: Option<i64> = None;
+
+    if has_table {
+        let rows = sqlx::query("SELECT version, success FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+        for r in rows {
+            let v: i64 = r.try_get("version").unwrap_or_default();
+            let ok: bool = r.try_get("success").unwrap_or(false);
+            max_db_version = Some(max_db_version.map_or(v, |cur| cur.max(v)));
+            if !ok {
+                issues.push(format!("migration {v} is in failed state"));
+            } else {
+                applied_versions.insert(v);
+            }
+        }
+    }
+
+    let max_app_version = migrator.migrations.iter().map(|m| m.version).max();
+    if let (Some(db_v), Some(app_v)) = (max_db_version, max_app_version)
+        && db_v > app_v
+    {
+        issues.push(format!(
+            "database schema version {db_v} is newer than binary max version {app_v} (incompatible downgrade)"
+        ));
+    }
+
+    let mut pending_count = 0usize;
+    for m in migrator.migrations.iter() {
+        if !applied_versions.contains(&m.version) {
+            pending_count += 1;
+            let upper = m.sql.to_ascii_uppercase();
+            let marked_safe = m.sql.contains("-- rolling-safe");
+            if !marked_safe
+                && (upper.contains("DROP TABLE")
+                    || upper.contains("DROP COLUMN")
+                    || (upper.contains("ALTER COLUMN") && upper.contains(" TYPE ")))
+            {
+                issues.push(format!(
+                    "pending migration {} ({}) contains destructive DDL unsafe for rolling updates",
+                    m.version, m.description
+                ));
+            }
+        }
+    }
+
+    let compatible = issues.is_empty();
+    println!(
+        "{}",
+        serde_json::json!({
+            "compatible": compatible,
+            "app_version": env!("CARGO_PKG_VERSION"),
+            "applied_count": applied_versions.len(),
+            "pending_count": pending_count,
+            "max_db_version": max_db_version,
+            "max_app_version": max_app_version,
+            "issues": issues,
+        })
+    );
+    if compatible { 0 } else { 2 }
+}
+
 #[tokio::main]
 async fn main() {
     let url = env::var("DATABASE_URL").expect("DATABASE_URL must be configured");
+    if env::args().any(|a| a == "--check-rolling-update") {
+        std::process::exit(check_rolling_update(&url).await);
+    }
     if let Err(e) = telemetry::init_mdc() {
         panic!("{e}");
     }
@@ -1808,6 +1901,10 @@ async fn main() {
         .route(
             "/v1/realms/{realm_id}/kubernetes-clusters/{alias}",
             axum::routing::patch(kubernetes::update).delete(kubernetes::delete),
+        )
+        .route(
+            "/v1/realms/{realm_id}/docker-registries",
+            get(docker_registry::list_registries).post(docker_registry::upsert_registry),
         )
         .route(
             "/v1/realms/{realm_id}/oid4vci/credential-configurations",
@@ -2582,6 +2679,10 @@ async fn main() {
             get(oid4vci::issuer_metadata),
         )
         .route(
+            "/realms/{realm_id}/protocol/docker-v2/auth",
+            get(docker_registry::token_endpoint),
+        )
+        .route(
             "/realms/{realm_id}/protocol/oid4vc/nonce",
             post(oid4vci::nonce_endpoint),
         )
@@ -2600,6 +2701,7 @@ async fn main() {
         .merge(protected)
         .merge(console_api)
         .merge(account_rest::router())
+        .merge(kc_admin::router())
         .layer(middleware::from_fn(oauth::protocol_response))
         .layer(middleware::from_fn(operations::observe))
         .layer(middleware::from_fn_with_state(

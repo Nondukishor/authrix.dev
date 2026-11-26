@@ -1,0 +1,45 @@
+{
+  "summary": {
+    "task_id": "KC-LOGIN-V1",
+    "passed": 5,
+    "total": 5,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "group": "KC-LOGIN-V1",
+      "check": "create keycloak.v1 login theme",
+      "expected": 201,
+      "received": 201,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGIN-V1",
+      "check": "invalid layout rejected 400",
+      "expected": 400,
+      "received": 400,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGIN-V1",
+      "check": "apply keycloak.v1 theme to realm",
+      "expected": 204,
+      "received": 204,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGIN-V1",
+      "check": "theme-context returns 200",
+      "expected": 200,
+      "received": 200,
+      "pass": true
+    },
+    {
+      "group": "KC-LOGIN-V1",
+      "check": "theme-context layout is keycloak.v1",
+      "expected": "keycloak.v1",
+      "received": "keycloak.v1",
+      "pass": true
+    }
+  ]
+}
