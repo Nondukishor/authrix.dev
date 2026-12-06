@@ -8,7 +8,7 @@
 - Permission evaluation: deny by default; verify active principal/session, tenant and realm, valid membership, assignment scope, inheritance barriers, resource relationship and policy, with explainable audit-safe decision IDs.
 - OAuth 2.0/OIDC: authorization-code+PKCE, exact redirect URI matching, secure refresh token rotation, issuer separation, JWKS rotation, discovery endpoints, safe logout/revocation, conformance tests. Use audited cryptographic libraries; do not invent cryptographic primitives.
 - Safety: authenticated admin API, CSRF protection, device/session management, secret encryption at rest, parameterized SQL, WebAuthn, adaptive rate limiting, audit logging, dependency reviews, tenant isolation tests.
-- Deliverable strategy: protocol-compliant IdP first; Keycloak API compatibility as a separately versioned adapter only when parity is demonstrated by conformance tests.
+- Deliverable strategy: protocol-compliant identity provider first, with clean multi-tenant and N-level organization primitives.
 
 ## Organization RBAC semantics
 

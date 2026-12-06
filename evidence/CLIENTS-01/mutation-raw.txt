@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/nipu/Desktop/identity/scripts/clients_regression.py", line 230, in <module>
-    main()
-    ~~~~^^
-  File "/Users/nipu/Desktop/identity/scripts/clients_regression.py", line 213, in main
-    assert 'email' not in narrow_claims and 'roles' not in narrow_claims, 'optional scope stayed out'
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: optional scope stayed out

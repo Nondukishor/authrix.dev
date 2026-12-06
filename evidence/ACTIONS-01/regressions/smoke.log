@@ -1,3 +1,0 @@
-command: .venv/bin/python scripts/runtime_regression.py --smoke --port <free>
-PASS: API startup, all SQLx migrations tracked, repeated startup applies no duplicate migrations
-exit=0

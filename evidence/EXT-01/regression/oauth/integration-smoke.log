@@ -1,1 +1,0 @@
-PASS: public/confidential S256, consent/CSRF, state, redirect, scope, client-auth negatives, code replay, refresh rotation/replay and revocation

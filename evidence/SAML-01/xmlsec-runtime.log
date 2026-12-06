@@ -1,1 +1,0 @@
-PASS: xmlsec1 installed; valid RSA-SHA256 assertion verifies; tampered identity rejects

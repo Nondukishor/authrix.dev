@@ -1,8 +1,8 @@
-# Account Console (Keycloak Account Console v3 equivalent)
+# Account Console
 
-`/realms/{realm}/account/` serves an account console built only on the
-[Account REST API](ACCOUNT-API.md), as Keycloak's Account Console v3 (feature `ACCOUNT_V3`) is.
-The cookie-based console at `/realms/{realm}/console/account` still exists for features the
+`/realms/{realm}/account/` serves a self-service account console built on the
+[Account REST API](ACCOUNT-API.md).
+The cookie-based console at `/realms/{realm}/console/account` also exists for features the
 REST API does not cover (password change, authenticator and passkey enrollment, recovery codes,
 email codes, metadata).
 
@@ -34,7 +34,7 @@ reaches the API.
   `BROWSER_ORIGIN` (the origin that serves the browser pages). Only built-in clients may register
   a path; registered clients still need absolute HTTPS URIs. Any other origin, path or relative
   URI is refused with `invalid_redirect_uri`.
-- `account-console` never shows a consent screen, as in Keycloak. The Account REST API reports
+- `account-console` never shows a consent screen. The Account REST API reports
   `userConsentRequired: false` for it.
 - Built-in clients are hidden from the buyer application list, counts, editing and branding, and
   from realm export. They still appear in `/realms/{realm}/account/applications` and are subject
@@ -43,14 +43,13 @@ reaches the API.
 - `GET /v1/realms/{realm}/client-scopes` lists a realm's scopes, so operators can assign the
   built-in `openid` and `account` scopes to their own clients.
 
-## Differences from Keycloak
+## Limitations
 
-- No credential set-up or update actions (`createAction`, `updateAction`): Keycloak starts them
-  as application-initiated actions (`kc_action`), which this server does not support. Use the
+- No credential set-up or update actions (`createAction`, `updateAction`) in the REST console; use the
   cookie-based console for them.
 - No linking of a new provider, no `/groups` and no `/resources` (UMA) pages, because the Account
   REST API does not serve them.
-- The console is this project's MUI design, not PatternFly. Account themes are not supported.
+- Account themes are not supported.
 - A realm that registered its own `account-console` client before the migration keeps it; the
   console then uses that client and its redirect URIs.
 

@@ -199,6 +199,8 @@ importers:
 
   backend: {}
 
+  packages/cli: {}
+
   packages/eslint-config:
     dependencies:
       '@eslint/js':
@@ -252,6 +254,8 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+
+  packages/mcp: {}
 
   packages/typescript-config: {}
 

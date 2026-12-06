@@ -1,17 +1,13 @@
-# Account Management REST API (Keycloak-compatible)
+# Account Management REST API
 
-`/realms/{realm}/account` serves the Keycloak Account REST API for one signed-in user. Paths,
-JSON names and status codes follow Keycloak 26.4.2. `scripts/fixtures/keycloak-26.4.2-account.json`
-records Keycloak's status codes and response shapes (keys and types, no values).
-`scripts/keycloak_account_record.py` regenerates it from a disposable Keycloak container.
+`/realms/{realm}/account` serves the self-service Account REST API for a signed-in user.
 
 ## Authentication
 
 - Send `Authorization: Bearer <access token>`. The token must be a live user access token of this
   realm, and its granted scope must contain `account`.
-- `account` stands for Keycloak's `account` audience. Create a client scope named `account` in the
-  realm and assign it (default or optional) only to clients that may manage accounts. A token
-  without it gets `401`, as Keycloak answers a token without the account audience.
+- Create a client scope named `account` in the realm and assign it (default or optional) only to
+  clients that may manage accounts. A token without the `account` scope receives `401`.
 - Browser cookies are not accepted, so the API needs no CSRF defence. The cookie-based console
   keeps its own `/realms/{realm}/account-api` routes.
 - DPoP-bound tokens and the `DPoP` scheme are refused: no proof target is defined for these routes.
@@ -27,7 +23,7 @@ records Keycloak's status codes and response shapes (keys and types, no values).
 | `GET /sessions` | Active sessions: `id`, `ipAddress`, `started`, `lastAccess`, `expires` (seconds), `browser`, `clients`; the caller's has `current: true`. |
 | `GET /sessions/devices` | Sessions grouped by User-Agent, with `os`, `browser`, `mobile`, `current`. |
 | `DELETE /sessions?current=false` | Ends every other session (default). `current=true` also ends the caller's. |
-| `DELETE /sessions/{id}` | Ends one own session. Unknown or foreign ids also answer `204`, like Keycloak. |
+| `DELETE /sessions/{id}` | Ends one own session. Unknown or foreign ids also answer `204`. |
 | `GET /credentials` | Containers `password`, `otp`, `webauthn-passwordless` with `userCredentialMetadatas`. `credentialData` is always `"{}"`. |
 | `DELETE /credentials/{id}` | Removes an OTP authenticator or a passkey (`204`). The password gives `400`; an unknown id gives `404 {"error"}`. Removing the last sign-in method gives `400`. |
 | `GET /linked-accounts` | Every enabled OIDC/SAML provider of the realm with `connected` and, when linked, `linkedUsername` (the external subject). |
@@ -41,11 +37,10 @@ Changes are audited as `account.profile_updated`, `account.sessions_ended`, `acc
 `account.passkey_removed`, `account.identity_unlinked`, `account.consent_granted` and
 `account.consent_revoked`.
 
-## Differences from Keycloak
+## Notes and limitations
 
-- Audience is modeled as the `account` scope, because access tokens here are opaque.
-- Revoking consent revokes all of the client's tokens for the user. Keycloak revokes only offline
-  tokens.
+- Access is gated by the `account` scope because access tokens are opaque.
+- Revoking consent revokes all of the client's tokens for the user.
 - `ipAddress` and `browser` come from the `session.started` audit event. API logins (`/v1/login`)
   record no User-Agent, so they show `Other/Unknown`. `ipAddress` is set only with
   `TRUSTED_CLIENT_IP_HEADER`.
@@ -53,9 +48,3 @@ Changes are audited as `account.profile_updated`, `account.sessions_ended`, `acc
   `GET /linked-accounts/{alias}`, and credential labels.
 - `userConsentRequired` is `true` for every client except the built-in `account-console`, which
   never asks for consent ([ACCOUNT-CONSOLE.md](ACCOUNT-CONSOLE.md)).
-
-## Evidence
-
-Track 10 of `scripts/runtime_regression.py --keycloak-gaps` (`evidence/KC-GAPS/checks.json`)
-compares every recorded call with this server: same status, and every Keycloak key present with
-the same type. It also checks the rejected cases listed above and cross-user isolation.

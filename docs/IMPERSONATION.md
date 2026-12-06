@@ -1,7 +1,6 @@
 # Administrator impersonation
 
-An administrator can sign in as another user to see what that user sees, as with
-Keycloak's IMPERSONATION feature. Evidence: track 6 in `evidence/KC-GAPS/checks.json`.
+An administrator can sign in as another user to troubleshoot and inspect what that user sees.
 
 ## Who may impersonate
 
@@ -35,5 +34,5 @@ console (browser session, allowed origin). All of these must hold:
 
 ## Not implemented
 
-A Keycloak-style `impersonator` token claim, impersonation from the operator `/v1` API,
+An `impersonator` token claim, impersonation from the operator `/v1` API,
 and a dashboard button. Use the admin console API.

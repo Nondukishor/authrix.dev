@@ -1,6 +1,7 @@
 {
   "name": "identity",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Identity SaaS monorepo: Rust backend, Next.js landing and dashboard apps, shared UI.",
   "type": "module",
   "packageManager": "pnpm@11.5.2",
@@ -19,7 +20,9 @@
     "format": "prettier --write packages",
     "format:check": "prettier --check packages",
     "test:e2e": "playwright test",
-    "test:console": ".venv/bin/python scripts/runtime_regression.py --console"
+    "test:console": ".venv/bin/python scripts/runtime_regression.py --console",
+    "isauthrisk": "node packages/cli/bin/isauthrisk.mjs",
+    "isauthrisk:mcp": "node packages/mcp/bin/isauthrisk-mcp.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

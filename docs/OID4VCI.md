@@ -1,8 +1,8 @@
-# OpenID for Verifiable Credential Issuance (`KC-OID4VC-VCI`)
+# OpenID for Verifiable Credential Issuance (OID4VCI)
 
 This server implements an OpenID4VCI issuer profile for IETF Selective Disclosure JWT Verifiable Credentials (`format = "vc+sd-jwt"`, `draft-ietf-oauth-sd-jwt-vc` / RFC 9901).
 
-It is not an OpenID Foundation OID4VCI certification or a full Keycloak OID4VC wallet ecosystem replacement.
+This implementation has not undergone formal OpenID Foundation OID4VCI certification.
 
 ## Supported Endpoints
 

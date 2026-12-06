@@ -15,12 +15,12 @@ const sections = [
 export default function DocsLayout({ children }: { children: ReactNode }) {
   return (
     <SiteChrome>
-      <Container maxWidth="xl" sx={{ py: { xs: 4, md: 6 } }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
         <Box sx={{ display: "grid", gap: { xs: 3, md: 6 }, gridTemplateColumns: { xs: "1fr", md: "240px minmax(0,1fr)" } }}>
-          <Box component="aside" sx={{ position: { md: "sticky" }, top: { md: 132 }, alignSelf: "start" }}>
+          <Box component="aside" sx={{ position: { md: "sticky" }, top: { md: 96 }, alignSelf: "start" }}>
             <SideNav label="Documentation" sections={sections} />
           </Box>
-          <Box component="main" sx={{ minWidth: 0, maxWidth: 860 }}>
+          <Box sx={{ minWidth: 0, maxWidth: 820 }}>
             {children}
           </Box>
         </Box>

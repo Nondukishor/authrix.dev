@@ -1,8 +1,6 @@
-# OAuth extensions (EXT-01)
+# OAuth 2.0 Extensions
 
-EXT-01 implements the six constrained profiles below. Verification is recorded in
-`evidence/EXT-01/`. There is no extension conformance or Keycloak parity claim.
-The owner explicitly approved the restricted CIBA and exchange policies on 2026-10-30.
+This server implements the constrained OAuth 2.0 extension profiles documented below. There is no formal extension conformance certification claim.
 
 ## Pushed authorization requests
 
@@ -33,7 +31,7 @@ Expiry is absolute, so a login taking longer than five minutes must restart PAR.
 
 Confidential clients may authenticate with a signed JWT instead of sending a secret
 ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html), OpenID Connect Core section 9).
-Register with `POST /v1/clients` and an optional RFC 7591 / Keycloak
+Register with `POST /v1/clients` and an optional RFC 7591
 `token_endpoint_auth_method` (`none`, `client_secret_basic`, `client_secret_post`,
 `client_secret_jwt`, `private_key_jwt`, `federated_jwt`, `spiffe_jwt`, `kubernetes_jwt`).
 When omitted it follows `confidential`, `jwks`, `jwks_uri`, `federated_idp_alias` /
@@ -62,7 +60,7 @@ the secret. To verify it the server keeps the secret encrypted with AES-256-GCM 
 key-encryption key, bound to the client, in addition to its Argon2 hash. Such a client
 cannot send the secret itself, and the buyer rotation endpoint does not apply to it.
 
-### `federated_jwt` (`KC-CLIENT-AUTH-FEDERATED`)
+### `federated_jwt`
 
 Supply `federated_idp_alias` (an enabled external OIDC identity provider in the same
 realm) and `federated_subject` (the exact `sub` claim expected in assertions for this
@@ -80,7 +78,7 @@ realm issuer or token endpoint URL, `exp` is at most 300 seconds ahead, and `jti
 provider or disallowing `federated_jwt` in the realm client policy immediately blocks
 authentication.
 
-### `spiffe_jwt` (`KC-SPIFFE`)
+### `spiffe_jwt`
 
 Configure SPIFFE trust domains per realm on the operator API (`POST / GET`
 `/v1/realms/{realm}/spiffe-trust-domains`, `PATCH / DELETE`
@@ -98,7 +96,7 @@ equal `spiffe_id`, `aud` must include the realm issuer or token endpoint URL, an
 must be at most 300 seconds ahead. Per the SPIFFE JWT-SVID specification `iss` and `jti`
 are optional; when `jti` is present it is consumed once.
 
-### `kubernetes_jwt` (`KC-KUBERNETES-SERVICE-ACCOUNTS`)
+### `kubernetes_jwt`
 
 Configure trusted Kubernetes clusters per realm (`POST / GET`
 `/v1/realms/{realm}/kubernetes-clusters`, `PATCH / DELETE`
@@ -132,8 +130,7 @@ and accepted once. Sending a secret or an `Authorization` header with an asserti
 
 The token, PAR, device, CIBA, introspection, revocation and exchange endpoints accept
 assertions. Discovery lists supported methods and their algorithms. mTLS client
-authentication is not implemented. Evidence: `evidence/GAP-PKJWT/private-key-jwt.json`
-and `evidence/KC-CLIENT-AUTH-FEDERATED/summary.json`.
+authentication is not implemented.
 
 ### Client secret rotation
 
@@ -148,7 +145,7 @@ kept; a second rotation retires older ones. End the window early with
 `{"expected_revision": n}`. Deletion clears both secrets. Both actions are audited
 (`application.secret_rotated` with `grace_seconds`, `application.rotated_secret_invalidated`).
 `private_key_jwt` clients rotate keys instead. The dashboard dialog still rotates with no
-grace period. Keycloak client policies and scheduled automatic rotation are not implemented.
+grace period. Scheduled automatic rotation is not implemented.
 
 ## Device authorization
 

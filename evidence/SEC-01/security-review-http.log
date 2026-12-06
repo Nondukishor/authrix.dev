@@ -1,5 +1,0 @@
-Running scripts/security_regression.py
-PASS: cross-realm code/userinfo/introspection/rotation isolation, cross-tenant authorize denial, admin/user plane separation, deny-by-default admin guard, forged-session rejection, cross-tenant admin data boundaries and no-store protocol responses
-Running scripts/mfa_regression.py
-PASS: TOTP enrollment/login/replay/lockout, browser password+TOTP with origin/CSRF-style checks, ACR/max_age and step-up, passkey origin/RP ID/replay/counter/cross-user negatives, session list/revoke/revoke-all and browser logout revocation
-Exit code: 0

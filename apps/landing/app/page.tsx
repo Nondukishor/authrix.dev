@@ -9,7 +9,6 @@ import AppsRounded from "@mui/icons-material/AppsRounded";
 import GroupsRounded from "@mui/icons-material/GroupsRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import { Box, Button, Chip, Container, Stack, Typography } from "@mui/material";
-import Link from "next/link";
 import { useLocale } from "next-intl";
 import { HeroProductWindow, ProofMetricsRow, ProtocolMarquee } from "./components/landing-moments";
 
@@ -84,14 +83,14 @@ export default function LandingPage() {
     <Box sx={{ minHeight: "100vh", display: "flex", flexDirection: "column", bgcolor: "background.default" }}>
       <SiteHeader
         dark
-        brandLabel="Authrix"
+        brandLabel="isauthrisk.com"
         nav={[
           { label: tx("Capabilities"), href: "#capabilities" },
           { label: tx("Architecture"), href: "#architecture" },
           { label: tx("Pricing"), href: "/pricing" },
           { label: tx("Docs"), href: "/docs" },
         ]}
-        languageControl={<LanguageSwitcher locale={locale} />}
+        languageControl={<LanguageSwitcher locale={locale} inline dark />}
         actions={
           <>
             <Button
@@ -99,6 +98,7 @@ export default function LandingPage() {
               href={dashboardUrl("/login")}
               color="inherit"
               sx={{
+                minHeight: 44,
                 color: identityColors.onDarkMuted,
                 "&:hover": { color: identityColors.onDark, bgcolor: identityColors.onDarkHover },
               }}
@@ -110,7 +110,7 @@ export default function LandingPage() {
               href={dashboardUrl("/signup/owner")}
               variant="contained"
               color="primary"
-              sx={{ px: 2 }}
+              sx={{ minHeight: 44, px: 2.25 }}
             >
               {tx("Start workspace")}
             </Button>
@@ -118,7 +118,7 @@ export default function LandingPage() {
         }
       />
 
-      <Box component="main" sx={{ flex: 1 }}>
+      <Box component="main" id="main-content" tabIndex={-1} sx={{ flex: 1, outline: "none" }}>
         {/* Screen 1: Centred Hero over live product window */}
         <Box
           component="section"
@@ -181,7 +181,6 @@ export default function LandingPage() {
                   {tx("Start a workspace")}
                 </Button>
                 <Button
-                  component={Link}
                   href="/docs"
                   variant="outlined"
                   size="large"
@@ -281,7 +280,7 @@ export default function LandingPage() {
                   }}
                 >
                   <Typography variant="overline" sx={{ color: identityColors.secondary }}>
-                    {tx("2 · Authrix Rust Core")}
+                    {tx("2 · isauthrisk.com Rust Core")}
                   </Typography>
                   <Typography variant="h4" sx={{ mt: 1, color: identityColors.onDark }}>
                     {tx("Policy, Crypto & Org Graph")}
@@ -415,7 +414,6 @@ export default function LandingPage() {
                   </Stack>
                   <Box sx={{ mt: "auto" }}>
                     <Button
-                      component={Link}
                       href={cap.href}
                       variant="text"
                       endIcon={<ArrowForwardRounded fontSize="small" />}
@@ -555,7 +553,6 @@ export default function LandingPage() {
                   {tx("Create a workspace")}
                 </Button>
                 <Button
-                  component={Link}
                   href="/pricing"
                   variant="outlined"
                   size="large"
@@ -580,7 +577,7 @@ export default function LandingPage() {
 
       <SiteFooter
         note={tx(
-          "Authrix — Rust identity server with OAuth 2.0, OpenID Connect, SAML 2.0, SCIM 2.0, passkeys, and unlimited-depth organizations.",
+          "isauthrisk.com — Rust identity server with OAuth 2.0, OpenID Connect, SAML 2.0, SCIM 2.0, passkeys, and unlimited-depth organizations.",
         )}
         groups={[
           {

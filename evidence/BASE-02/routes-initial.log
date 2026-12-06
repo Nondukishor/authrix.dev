@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/nipu/Desktop/identity/scripts/check_oidc_routes.py", line 11, in <module>
-    assert f'pub(super) async fn {handler}(Path(realm_id):Path<Uuid>' in oauth
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

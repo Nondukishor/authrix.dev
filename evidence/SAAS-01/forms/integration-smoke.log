@@ -1,4 +1,0 @@
-PASS: management: session, Origin, permission and tenant are required; schema negatives (empty, duplicate/invalid keys, options, 21 fields, unknown type or property) rejected; duplicate name 409; foreign owner gets 403/404
-PASS: sign-in gate: disabled form asks nobody; enabled form diverts authorize and blocks an earlier code; owner text is HTML-escaped; Origin/CSRF/action-binding and five invalid-answer negatives store nothing; valid answers are stored under declared keys only and the grant proceeds
-PASS: versions: renaming keeps the version and answers; changing fields bumps it and asks again; a page rendered for the previous version cannot answer the current one; responses API is owner-only
-PASS: isolation and audit: operators are not gated; another tenant neither sees nor is gated by the form; create, update, submit and delete are audited without answer values; deleting a form removes its answers and the gate

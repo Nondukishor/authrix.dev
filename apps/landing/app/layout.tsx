@@ -23,9 +23,9 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrls.landing),
-  title: { default: "Authrix — Identity and access for multi-tenant software", template: "%s · Authrix" },
+  title: { default: "isauthrisk.com — Identity and access for multi-tenant software", template: "%s · isauthrisk.com" },
   description: "OAuth 2.0, OpenID Connect, SAML 2.0, SCIM, passkeys, and unlimited-depth organizations in one Rust identity server.",
-  openGraph: { type: "website", siteName: "Authrix" },
+  openGraph: { type: "website", siteName: "isauthrisk.com" },
 };
 
 export const viewport: Viewport = { themeColor: "#0A0D14" };
@@ -38,6 +38,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html
       lang={locale}
       data-type="software"
+      data-radius="sharp"
+      data-buttons="solid"
+      data-motion="full"
       data-scroll-behavior="smooth"
       className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
@@ -46,6 +49,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <meta name="site-kind" content="software" />
       </head>
       <body>
+        <a href="#main-content" className="ts-skip-link">
+          Skip to main content
+        </a>
         <NextIntlClientProvider>
           <ThemeProvider locale={locale}>{children}</ThemeProvider>
         </NextIntlClientProvider>

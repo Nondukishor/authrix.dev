@@ -48,4 +48,4 @@ The suite uses a disposable database and a synthetic user. It checks an unassign
 
 ## Limits
 
-There is no script mapper, no pair-wise claim transformation, and no per-client consent screen beyond the scope list. This is not a Keycloak client-scope or authorization-services parity claim.
+There is no script mapper, no pair-wise claim transformation, and no per-client consent screen beyond the scope list.

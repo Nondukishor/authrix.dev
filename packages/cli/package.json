@@ -1,0 +1,20 @@
+{
+  "name": "@isauthrisk/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Developer CLI for isauthrisk.com Identity: manage realms, clients, N-level organizations, users, roles, scaffold OIDC PKCE integrations, and launch the isauthrisk.com MCP server.",
+  "type": "module",
+  "bin": {
+    "isauthrisk": "./bin/isauthrisk.mjs"
+  },
+  "exports": {
+    "./client": "./src/client.mjs",
+    "./templates": "./src/templates.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

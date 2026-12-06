@@ -86,4 +86,3 @@ A mutation check that disables the outranking guard makes the suite fail. Eviden
 - Tenant self-service for provisioning: realms, clients, identity providers, flow policy, organizations, groups and memberships remain on the bootstrap-token `/v1/*` plane.
 - An audit-log viewer, user creation and invitations, and fine-grained per-attribute admin permissions.
 - Localization and theming.
-- Keycloak's admin console and REST API shapes are **not** reproduced, and Keycloak parity is not claimed.

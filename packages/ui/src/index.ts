@@ -2,6 +2,12 @@
 export { identityTheme, identityBrand } from "./theme/theme";
 export { identityColors, type IdentityColors } from "./tokens";
 export { contrastTextColor } from "./utils/color";
+export {
+  parseApiErrorResponse,
+  normalizeClientError,
+  type NormalizedError,
+  type ErrorSeverity,
+} from "./utils/errors";
 export { siteUrls, landingUrl, dashboardUrl } from "./utils/urls";
 export { ThemeProvider, type SupportedLocale } from "./components/theme-provider";
 export {
@@ -26,6 +32,7 @@ export { FeatureCard } from "./components/feature-card";
 export { PricingCard, type PricingPlan } from "./components/pricing-card";
 export { StatCard } from "./components/stat-card";
 export { EmptyState } from "./components/empty-state";
+export { ErrorState, type ErrorStateProps } from "./components/error-state";
 export { StatusChip, type Status } from "./components/status-chip";
 export { CopyField } from "./components/copy-field";
 export { ConfirmDialog } from "./components/confirm-dialog";

@@ -2,7 +2,7 @@ import { Box, Typography } from "@mui/material";
 import { identityColors } from "../tokens";
 
 /** Product geometric ring mark with wordmark (dealt mark: ring). */
-export function BrandMark({ inverse = false, label = "Authrix" }: { inverse?: boolean; label?: string }) {
+export function BrandMark({ inverse = false, label = "isauthrisk.com" }: { inverse?: boolean; label?: string }) {
   const color = inverse ? identityColors.onDark : identityColors.ink;
   const accent = inverse ? identityColors.secondary : identityColors.primary;
   return (

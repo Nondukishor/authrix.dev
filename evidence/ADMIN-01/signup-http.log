@@ -1,3 +1,0 @@
-Running /tmp/identity_signup_check.py
-PASS: signup and login, duplicate, wrong realm, mismatched password, and cross-origin rejection
-Exit code: 0

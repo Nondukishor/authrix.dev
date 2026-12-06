@@ -1,136 +1,140 @@
-## Iteration 15 — Provider registry and required-action administration
+# isauthrisk.com
 
-See [docs/ITERATION-15.md](docs/ITERATION-15.md). Implemented configuration/registry APIs **only**; external federation is not active, and required actions are not enforced. (Superseded: federation by FED-OIDC/LDAP-01/SAML-01..03, required-action enforcement by FLOWS-01, see [docs/AUTHENTICATION-FLOWS.md](docs/AUTHENTICATION-FLOWS.md).)
+An open-source, multi-tenant identity and access management (IAM) server written in Rust, with unlimited-depth organization hierarchies, Next.js admin & account consoles, and developer tooling (CLI & MCP server).
 
-## Iteration 14 — Key Rotation and Token Introspection
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-See [docs/ITERATION-14-KEYS-INTROSPECTION.md](docs/ITERATION-14-KEYS-INTROSPECTION.md). Signing-key storage and introspection were added, pending Rust and database validation.
+> **Security notice:** Before deploying publicly, review [docs/SECURITY-STATUS.md](docs/SECURITY-STATUS.md) and [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). This server has not yet undergone an independent third-party security audit or formal OIDF/SAML conformance certification.
 
-# Rust Identity SaaS (development foundation)
+---
 
-This project is a **partial Rust IAM implementation**, not a complete Keycloak replica.
+## Features
 
-### Added in this iteration
-- Realm and client registry (metadata only, **not** an OAuth authorization server).
-- Argon2id password hashing, opaque 1-hour sessions, login/logout/me routes.
-- Revocation on password reset and basic audit events.
+- **Core Identity & Multi-Tenancy**
+  - Strict tenant, workspace, environment (realm), and unlimited-depth organization hierarchies (PostgreSQL adjacency list + closure table with cycle prevention).
+  - Local and subtree organization RBAC with composite roles, groups, and containment/outranking guards.
+  - Argon2id password hashing, configurable password policies, breached-password screening (HIBP), and account lockout.
+- **OAuth 2.0 & OpenID Connect**
+  - Authorization Code + PKCE (`S256`), exact redirect URI matching, refresh token rotation & replay detection, token revocation, and RFC 7662 introspection.
+  - RS256 JWKS key rotation with bounded overlap, OIDC discovery, UserInfo, and Back-Channel Logout 1.0.
+  - Extensions: PAR, DPoP (ES256), Device Authorization Grant, CIBA (poll), Token Exchange, Dynamic Scopes, Client Policies & Client Types, `private_key_jwt`, `federated_jwt`, SPIFFE JWT-SVID, Kubernetes ServiceAccount auth, and OpenID4VCI (`vc+sd-jwt`).
+- **Authentication & MFA**
+  - WebAuthn / Passkeys (including Conditional UI), TOTP MFA, single-use recovery codes, passwordless email sign-in, step-up authentication (`acr_values` / `max_age`), and required actions.
+- **Enterprise Federation & Provisioning**
+  - SAML 2.0 Service Provider & Identity Provider (signed AuthnRequests, encrypted assertions, Single Logout, certificate rollover).
+  - External OIDC identity brokering (including transient brokered sessions) and social connections.
+  - Read-only LDAPS federation, Kerberos/SPNEGO sign-in, and SCIM 2.0 user provisioning.
+- **Extensibility & Operations**
+  - Sandboxed WebAssembly code actions (`identity-action-runner`), webhooks/hooks, event streams, and declarative lifecycle workflows.
+  - Self-service Account Console & REST API, Realm Admin Console & REST API, installable login themes with WYSIWYG Quick Theme editor, and customizable email templates.
+  - Full local observability stack: OpenTelemetry tracing, Prometheus metrics, Grafana Loki, Tempo, and pre-provisioned Grafana dashboards.
 
-- PostgreSQL-backed tenant/org/user/membership/role/role assignment endpoints.
-- Database migration and organization cycle checks.
-- Authorization checks through recursive organization traversal.
-- Mandatory bootstrap bearer token for ALL management endpoints.
-- Fail-closed startup without database credentials and a long admin token.
-- Loopback-only development API; Docker Compose PostgreSQL.
+## Repository Layout
 
-## Repository layout
+This is a `pnpm` + Turborepo monorepo with a Rust Cargo workspace under `backend/`:
 
-This is a pnpm + Turborepo monorepo:
+| Path | Description |
+| --- | --- |
+| `backend/` | Rust workspace (`identity-api`, `identity-domain`, `identity-action-runner`) and PostgreSQL `migrations/` |
+| `apps/dashboard` | Next.js management console, account console, and hosted authentication pages (port `3000`) |
+| `apps/landing` | Public Next.js product & documentation site (port `3001`) |
+| `packages/ui` | Shared Material UI theme, design tokens, and components |
+| `packages/i18n` | Shared `next-intl` localization messages |
+| `packages/cli` | Developer CLI (`pnpm isauthrisk`) |
+| `packages/mcp` | Model Context Protocol server (`pnpm isauthrisk:mcp`) |
+| `docs/` | Architecture, protocol, security, and operations documentation ([index](docs/README.md)) |
+| `scripts/` & `e2e/` | Regression suites, smoke tests, and Playwright E2E tests |
 
-| Path | What it is |
-|---|---|
-| `backend/` | Rust Cargo workspace (`crates/identity-api`, `crates/identity-domain`) and SQL `migrations/` |
-| `apps/landing` | Public Next.js site: home, `/pricing`, `/docs` (port 3001) |
-| `apps/dashboard` | Signed-in Next.js console and hosted sign-in pages; proxies API routes to the backend (port 3000) |
-| `packages/ui` | Shared Material UI theme, design tokens and components |
-| `packages/i18n` | Shared next-intl messages (English, Bangla) and text helpers |
-| `packages/eslint-config`, `packages/typescript-config` | Shared lint and TypeScript settings |
-| `scripts/`, `e2e/`, `evidence/` | Regression harnesses, console e2e tests and verification evidence |
+## Quick Start (Docker Compose)
+
+1. **Copy the environment template** and set local-only development secrets:
+   ```sh
+   cp .env.example .env
+   ```
+   Configure `POSTGRES_PASSWORD`, `ADMIN_API_TOKEN` (at least 32 characters), `OIDC_ISSUER_BASE` (canonical HTTPS URL), and 32-byte hexadecimal values for `OIDC_KEY_ENCRYPTION_KEY_HEX` and `MFA_ENCRYPTION_KEY_HEX`. Never commit `.env`.
+
+2. **Start the local stack** (PostgreSQL 17, Rust API, Dashboard, Landing, and Observability):
+   ```sh
+   ./scripts/run-identity-docker.sh
+   ```
+
+3. **Open the local services:**
+   - **Dashboard & hosted sign-in:** `http://localhost:3000`
+   - **Landing & docs site:** `http://localhost:3001`
+   - **API health check:** `curl --fail http://127.0.0.1:8080/health`
+   - **Grafana dashboards:** `http://localhost:3002` (user: `admin`)
+
+4. **Stop the services** (preserving database and observability volumes):
+   ```sh
+   docker compose down
+   ```
+
+## Local Development (Without Docker for App Processes)
 
 ```sh
+# 1. Install Node.js dependencies (Node >= 22, pnpm 11)
 pnpm install
-pnpm dev            # landing (:3001) + dashboard (:3000)
-pnpm dev:backend    # Rust API via cargo run (needs the .env variables)
-pnpm lint           # ESLint for apps/packages, rustfmt + clippy for backend
+
+# 2. Start PostgreSQL
+docker compose up -d postgres
+
+# 3. Run the Rust API (loads .env)
+pnpm dev:backend
+
+# 4. Run Dashboard (:3000) and Landing (:3001)
+pnpm dev
+```
+
+### Verification Commands
+
+```sh
+# Rust backend (from backend/)
+cd backend
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo test --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Frontend & packages (from repo root)
+pnpm lint
 pnpm typecheck
 pnpm build
 ```
 
-Rust commands run from `backend/` (for example `cd backend && cargo test --workspace`).
+> **macOS note:** Cargo can pick Apple's GSS framework, which lacks symbols required by `libgssapi`. Build against Homebrew's MIT Kerberos instead:
+> ```sh
+> brew install krb5
+> export LIBGSSAPI_IMPL=mit LIBGSSAPI_PREFIX=/opt/homebrew/opt/krb5
+> cd backend && cargo build --workspace --locked
+> ```
 
-On macOS, Cargo can pick Apple's GSS framework, which lacks symbols that `libgssapi` needs. Build against Homebrew's MIT Kerberos instead:
+## Developer Tools (CLI & MCP)
 
 ```sh
-brew install krb5
-export LIBGSSAPI_IMPL=mit LIBGSSAPI_PREFIX=/opt/homebrew/opt/krb5
-cd backend && cargo build --workspace --locked
+pnpm isauthrisk --help     # Developer CLI (login, projects, apps, settings, init)
+pnpm isauthrisk:mcp        # Stdio MCP server for AI coding agents
 ```
 
-## Run locally
+See [docs/DEVELOPER-TOOLS.md](docs/DEVELOPER-TOOLS.md) for full CLI and MCP usage.
 
-1. Install Docker and create `.env` with `POSTGRES_PASSWORD`, `ADMIN_API_TOKEN` (at least 32 characters), and 32-byte hexadecimal `OIDC_KEY_ENCRYPTION_KEY_HEX` and `MFA_ENCRYPTION_KEY_HEX` values.
-2. Set `OIDC_ISSUER_BASE` in `.env` to the canonical HTTPS issuer URL required by the API. Start the full local stack with `./scripts/run-identity-docker.sh`; it starts PostgreSQL, the Rust API, and the Next.js dashboard and landing apps. The local browser and WebAuthn origins default to `http://localhost:3000`.
-3. Open the dashboard at `http://localhost:3000` and the landing site at `http://localhost:3001`. Check frontend readiness with `docker compose ps` and API health with `curl --fail http://127.0.0.1:8080/health`. Open Grafana at `http://localhost:3002` (login: `admin` / `${GRAFANA_ADMIN_PASSWORD}`) to view pre-provisioned dashboards and telemetry.
-4. Stop the services: `docker compose down` (this preserves the PostgreSQL and observability data volumes).
+## Documentation
 
-The Next.js container is served on `127.0.0.1:3000` and proxies browser/API requests to the Rust service over the private Compose network. The Rust API also listens on loopback inside its container; its bundled TCP proxy exposes it only on `127.0.0.1:8080` on the host. Browser POSTs are accepted only from the exact `BROWSER_ORIGIN`, plus any explicit comma-separated `BROWSER_ORIGINS` entries. The ignored local `.env` allows `http://localhost:3000` and `http://127.0.0.1:3000`; configure only trusted origins for hosted deployments. The helper script supplies local-only HTTP browser and WebAuthn origins. OIDC issuer configuration remains HTTPS-only; do not replace it with an HTTP local origin or use these HTTP origins for a public deployment. For local Rust development, start only PostgreSQL with `docker compose up -d postgres`, then run the checks and `cd backend && cargo run -p identity-api` after loading the required environment variables.
+Browse the full documentation index in **[docs/README.md](docs/README.md)**, including:
 
-The Compose API uses the separate `identity_app` database so it does not migrate or overwrite an existing `identity` database in the persistent PostgreSQL volume. Compose creates `identity_app` idempotently after PostgreSQL becomes healthy, including when reusing an existing volume.
+- [Architecture](docs/ARCHITECTURE.md) & [Architecture Decisions](docs/ARCHITECTURE-DECISIONS.md)
+- [OAuth 2.0 Extensions](docs/OAUTH-EXTENSIONS.md), [Authentication Flows](docs/AUTHENTICATION-FLOWS.md), & [SAML](docs/SAML-IDP.md)
+- [Admin API](docs/ADMIN-API.md), [Account API](docs/ACCOUNT-API.md), & [SCIM 2.0](docs/SCIM.md)
+- [Observability](docs/OBSERVABILITY.md) & [Operations Runbook](docs/OPERATIONS-RUNBOOK.md)
+- [Security Status](docs/SECURITY-STATUS.md) & [Threat Model](docs/THREAT-MODEL.md)
 
-For signup verification and password-recovery email, set `MAILTRAP_TOKEN` in the local ignored `.env`. Docker Compose defaults `SMTP_FROM` to `hello@labonyadhara.com`; override it in `.env` if needed. The API uses Mailtrap SMTP (`live.smtp.mailtrap.io:587`, username `api`, required STARTTLS). Verify the sending domain/address in Mailtrap before expecting delivery. Keep the token private; do not put it in `SMTP_URL` or commit it.
+## Contributing
 
-### Observability & Monitoring Stack
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
-A self-hosted observability stack is integrated into `docker-compose.yml` under the `observability` profile:
-- **Grafana OSS** (`http://localhost:3002`, user `admin`): Pre-provisioned dashboards for Authentication Overview, OAuth 2.0 / OIDC Monitoring, API Performance, Infrastructure Monitoring, and Application Errors.
-- **Prometheus** (`http://localhost:9090`): Scrapes API metrics (`/v1/ops/metrics`), OpenTelemetry Collector, cAdvisor, and Node Exporter.
-- **Grafana Loki** (`http://localhost:3100`): Structured JSON application log aggregation with trace correlation.
-- **Grafana Tempo** (`http://localhost:3200`): Distributed tracing backend receiving OTLP spans from the backend.
-- **OpenTelemetry Collector** (`4317` gRPC / `4318` HTTP OTLP): Telemetry processing, batching, and routing.
-- **Node Exporter & cAdvisor** (`9100` & `8088`): Host/VM and container performance monitoring.
+## Security
 
-To start with observability: `docker compose up -d` (enabled by default via `COMPOSE_PROFILES=observability` in `.env`). Full architecture, correlation details, and alert specifications: [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md).
+To report a security vulnerability, please follow the private disclosure process in [SECURITY.md](SECURITY.md).
 
-### Next.js browser UI
+## License
 
-The frontend is same-origin with browser-facing identity routes and proxies API/protocol requests to Rust. Never expose the bootstrap admin token to browser code. Owner signup provisions a tenant/realm/root organization and owner account through `POST /v1/public/onboarding`, requires email verification, and rate-limits attempts. The dashboard reads only data authorized by the Rust organization APIs; application/client management and billing are not yet available to owners. Plan selection is recorded as interest and does not enforce entitlements. See [`docs/FRONTEND.md`](docs/FRONTEND.md) for scope, security boundaries, SMTP requirements, and validation commands.
-
-Example: `curl -H "Authorization: Bearer $ADMIN_API_TOKEN" -H 'Content-Type: application/json' -d '{"slug":"example"}' http://127.0.0.1:8080/v1/tenants`
-
-See `docs/SECURITY-STATUS.md` before deploying. THIS SERVER IS NOT SAFE FOR PUBLIC DEPLOYMENT.
-
-## Reverse-skill
-`bash scripts/install-reverse-skill.sh` (network required). The tool provides security-analysis workflows; it does not convert Keycloak Java code into Rust automatically.
-
-## Iteration 4: OAuth 2.0 authorization code + PKCE
-
-Added `migrations/0003_oauth.sql`, `crates/identity-api/src/oauth.rs`, and routes for `/oauth/authorize`, `/oauth/token`, and `/oauth/revoke`. See `docs/OAUTH-IMPLEMENTATION.md` for setup, example commands, and critical limitations. **Source has not been compiled or runtime-verified; not production ready.**
-
-
-## Iteration 8 security extension
-See `docs/MFA-SECURITY-ITERATION8.md` for TOTP MFA, login throttling, session APIs and clearly scoped passkey schema. This is not production-ready.
-
-## Iteration 9 — WebAuthn passkeys
-
-See `docs/PASSKEYS-ITERATION9.md` for registration and authentication endpoints, migration `0008_webauthn_passkeys.sql`, RP ID and origin configuration, and limitations.
-
-
-## Iteration 11 — Authentication assurance
-
-Server-owned AMR/ACR authentication contexts, `acr_values` and `max_age` enforcement, and ID-token claim propagation. See `docs/ITERATION-11-ASSURANCE.md` for limitations and testing.
-
-## Iteration 12 — OAuth step-up and session-bound revocation
-
-See `docs/ITERATION-12-STEPUP.md`. New migration `0010_stepup_session_binding.sql` attaches authorization codes and access/refresh tokens to their original authentication session; revoking that session revokes related OAuth grants. The browser now redirects insufficient level-2 requests to a TOTP step-up challenge, then resumes the original relative authorization request after verification. **This has not been compiled or database-tested.**
-
-## Iteration 16: OIDC identity brokering
-See `docs/ITERATION-16-FEDERATION.md`. External OIDC login and account linking source added; SAML/LDAP are not implemented. Not compiled or tested.
-
-## Iteration 17 — SAML 2.0 SP work
-
-See `docs/ITERATION-17-SAML.md`. Includes AuthnRequest/metadata and persistent relay transactions; SAML ACS fails closed pending verified XML signatures.
-
-
-## Iteration 19: SAML signed requests and certificate rollover
-See `docs/SAML-ITERATION19.md`. These changes are uncompiled and the remaining SAML features are not implemented.
-
-## Iteration 20 — SAML certificate rollover
-
-See `docs/SAML-ITERATION20.md` for source implementation and remaining protocol/security work.
-
-## Iteration 21 — Encrypted SAML assertions
-
-Source handling added. See `docs/SAML-ENCRYPTED-ASSERTIONS.md`. Requires `SAML_SP_DECRYPTION_KEY_PEM` and xmlsec1. Not compiled or security-tested; not production ready.
-
-
-## Iteration 22: SAML SP-initiated Single Logout
-See `docs/SAML-SLO-ITERATION22.md`; feature is source-only and **not verified**.
+Licensed under the [Apache License, Version 2.0](LICENSE).

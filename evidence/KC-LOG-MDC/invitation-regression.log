@@ -1,4 +1,0 @@
-PASS: inviting needs a same-origin session, user management in the organization, and the right to delegate the chosen role; refusals create nothing
-PASS: an invitation creates a password-less, unverified account with its membership and role, mails a link, and is listed as pending
-PASS: accepting sets the invitee's own password, verifies the email, works once, and expires
-PASS: when the invitation email cannot be sent, no account is left behind

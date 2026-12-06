@@ -52,3 +52,6 @@ vendor/
 
 # Taste-skill local dealer history and chrome check profiles
 .taste-skill/
+
+# Local verification evidence output
+evidence/

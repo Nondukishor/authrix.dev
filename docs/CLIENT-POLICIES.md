@@ -1,8 +1,6 @@
 # Realm client policies
 
-A realm can restrict how all of its clients register and authenticate. This is a fixed
-subset of Keycloak's client-policy executors, applied with the "any client" condition.
-Evidence: track 7 in `evidence/KC-GAPS/checks.json`.
+A realm can restrict how all of its clients register and authenticate. Policy rules apply to every client in the realm.
 
 ## API
 
@@ -25,12 +23,12 @@ audited as `realm.client_policy_updated`.
 
 ## Enforcement
 
-| Setting | Keycloak executor | Registration | Runtime |
-| --- | --- | --- | --- |
-| `require_confidential` | confidential-client | Operator, buyer and import registration of public clients fails. | A public client gets `invalid_client` at every client-authenticating endpoint. |
-| `client_auth_methods` | secure-client-authenticator | A client whose method is not listed cannot be registered. | Authentication with a method not listed gets `invalid_client`. |
-| `require_par` | secure-par-content | — | An authorization request without a pushed `request_uri` gets `invalid_request`. |
-| `require_dpop` | dpop-bind-enforcer | — | A token request without a valid DPoP proof is rejected, for every grant. |
+| Setting | Registration | Runtime |
+| --- | --- | --- |
+| `require_confidential` | Operator, buyer and import registration of public clients fails. | A public client gets `invalid_client` at every client-authenticating endpoint. |
+| `client_auth_methods` | A client whose method is not listed cannot be registered. | Authentication with a method not listed gets `invalid_client`. |
+| `require_par` | — | An authorization request without a pushed `request_uri` gets `invalid_request`. |
+| `require_dpop` | — | A token request without a valid DPoP proof is rejected, for every grant. |
 
 Existing clients are not changed when a policy tightens. They fail at runtime, and
 `noncompliant_clients` lists them.
@@ -41,7 +39,7 @@ Policy conditions other than "any client", multiple profiles, PKCE and redirect-
 executors (PKCE S256 and exact HTTPS redirect URIs are already always required), FAPI
 profiles, and a dashboard editor.
 
-## Named client types (`KC-CLIENT-TYPES`)
+## Named client types
 
 Per-realm client types (`/v1/realms/{realm}/client-types` and `/v1/realms/{realm}/client-types/{name}`) define reusable templates of default and locked settings applied when registering clients (`POST /v1/clients`, buyer `POST /realms/{realm}/buyer-api/applications`, realm import) and enforced on updates (`PATCH /v1/realms/{realm}/clients/{client_id}`, buyer `PATCH /realms/{realm}/buyer-api/applications/{id}`).
 

@@ -3,7 +3,9 @@ import { api, DashboardError, type Application, type Summary } from "@/lib/buyer
 
 import { landingUrl } from "@identity/ui/utils/urls";
 import { useText } from "@identity/i18n/text";
+import { ErrorState } from "@identity/ui/components/error-state";
 import { LANGUAGE_BAR_HEIGHT } from "@identity/ui/components/language-switcher";
+import { normalizeClientError } from "@identity/ui/utils/errors";
 
 import { identityColors } from "@identity/ui/tokens";
 
@@ -772,7 +774,7 @@ export function BuyerDashboard({
         if (
           caught instanceof DashboardError &&
           caught.status === 403 &&
-          caught.message === "interaction_required"
+          (caught.code === "interaction_required" || caught.message === "interaction_required")
         ) {
           // Pending required actions or step-up are completed on backend-rendered pages, which
           // return here afterwards. The backend accepts exactly `/dashboard?realm=<id>` as return.
@@ -786,7 +788,7 @@ export function BuyerDashboard({
         setError(
           caught instanceof DashboardError
             ? caught
-            : new DashboardError("Could not load workspace data from the identity service.", 0),
+            : DashboardError.fromNormalized(normalizeClientError(caught)),
         );
       } finally {
         setLoading(false);
@@ -1071,64 +1073,87 @@ export function BuyerDashboard({
     );
   };
   if (!data) {
-    const requiresSignIn = error?.status === 401;
-    const forbidden = error?.status === 403;
-    return (
-      <Box
-        sx={{
-          minHeight: "calc(100dvh - 48px)",
-          display: "grid",
-          placeItems: "center",
-          bgcolor: identityColors.background,
-          color: identityColors.ink,
-          px: 2,
-        }}
-      >
-        <Paper
-          variant="outlined"
+    if (loading) {
+      return (
+        <Box
           sx={{
-            width: "min(100%, 520px)",
-            p: { xs: 3, sm: 4 },
-            bgcolor: identityColors.paper,
+            minHeight: "calc(100dvh - 48px)",
+            display: "grid",
+            placeItems: "center",
+            bgcolor: identityColors.background,
             color: identityColors.ink,
-            borderColor: identityColors.border,
+            px: 2,
           }}
         >
-          <Typography component="h1" variant="h4">
-            {loading
-              ? tx("Checking workspace access")
-              : requiresSignIn
-                ? tx("Sign in to your workspace")
-                : forbidden
-                  ? tx("Workspace access required")
-                  : tx("Workspace unavailable")}
-          </Typography>
-          <Typography color="text.secondary" sx={{ mt: 1.5 }}>
-            {loading
-              ? tx("Verifying your signed-in session and workspace permissions…")
-              : requiresSignIn
-                ? tx("Your session is missing or expired. Sign in to continue.")
-                : forbidden
-                  ? tx("This account is not allowed to manage this workspace.")
-                  : (error?.message ?? "Workspace data could not be loaded.")}
-          </Typography>
-          {loading ? <CircularProgress size={24} aria-label={tx("Verifying access")} sx={{ mt: 2 }} /> : null}
-          {!loading ? (
-            <Button
-              component={Link}
-              variant="contained"
-              sx={{ mt: 2 }}
-              href={
-                requiresSignIn
-                  ? `/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`
-                  : "/workspaces"
-              }
-            >
-              {requiresSignIn ? tx("Sign in") : tx("Back to workspaces")}
-            </Button>
-          ) : null}
-        </Paper>
-      </Box>
+          <Paper
+            variant="outlined"
+            role="status"
+            sx={{
+              width: "min(100%, 520px)",
+              p: { xs: 3, sm: 4 },
+              bgcolor: identityColors.paper,
+              color: identityColors.ink,
+              borderColor: identityColors.border,
+              borderRadius: 2.5,
+            }}
+          >
+            <Typography component="h1" variant="h4">
+              {tx("Checking workspace access")}
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 1.5 }}>
+              {tx("Verifying your signed-in session and workspace permissions…")}
+            </Typography>
+            <CircularProgress size={24} aria-label={tx("Verifying access")} sx={{ mt: 2 }} />
+          </Paper>
+        </Box>
+      );
+    }
+    const requiresSignIn = error?.status === 401;
+    const forbidden = error?.status === 403;
+    const badge = requiresSignIn
+      ? "401 · SIGN IN REQUIRED"
+      : forbidden
+        ? "403 · ACCESS DENIED"
+        : error?.status
+          ? `${error.status} · ${error.code.replace(/_/g, " ").toUpperCase()}`
+          : "CONNECTION ERROR";
+    return (
+      <ErrorState
+        fullPage
+        severity={requiresSignIn ? "info" : forbidden ? "warning" : "error"}
+        badge={badge}
+        title={
+          requiresSignIn
+            ? tx("Sign in to your workspace")
+            : forbidden
+              ? tx("Workspace access required")
+              : tx("Workspace unavailable")
+        }
+        message={
+          requiresSignIn
+            ? tx("Your session is missing or expired. Sign in to continue.")
+            : forbidden
+              ? tx("This account is not allowed to manage this workspace.")
+              : (error?.message ?? tx("Workspace data could not be loaded."))
+        }
+        reference={error?.requestId}
+        onRetry={!requiresSignIn && !forbidden && error?.retryable ? () => void load() : undefined}
+        retryLabel={tx("Try again")}
+        primaryAction={
+          <Button
+            component={Link}
+            variant={requiresSignIn || forbidden || !error?.retryable ? "contained" : "outlined"}
+            sx={{ minHeight: 44, px: 2.5 }}
+            href={
+              requiresSignIn
+                ? `/login?${new URLSearchParams({ return_to: `/dashboard?realm=${realm}` })}`
+                : "/workspaces"
+            }
+          >
+            {requiresSignIn ? tx("Sign in") : tx("Back to workspaces")}
+          </Button>
+        }
+      />
     );
   }
   return (
@@ -1682,12 +1707,21 @@ export function BuyerDashboard({
               </Button>
             </Paper>
           ) : error ? (
-            <Alert severity="error" role="alert">
-              <Typography sx={{ fontWeight: 700 }}>
-                {error.status === 403 ? tx("Access not available") : tx("Workspace data could not be loaded")}
-              </Typography>
-              {error.message}
-            </Alert>
+            <ErrorState
+              severity={error.status === 403 ? "warning" : "error"}
+              badge={
+                error.status
+                  ? `${error.status} · ${error.code.replace(/_/g, " ").toUpperCase()}`
+                  : "CONNECTION ERROR"
+              }
+              title={
+                error.status === 403 ? tx("Access not available") : tx("Workspace data could not be loaded")
+              }
+              message={error.message}
+              reference={error.requestId}
+              onRetry={error.retryable ? () => void load() : undefined}
+              retryLabel={tx("Try again")}
+            />
           ) : data && section === "settings" && data.environments ? (
             <WorkspaceEnvironmentSettings
               environments={data.environments}

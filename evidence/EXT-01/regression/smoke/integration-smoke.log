@@ -1,2 +1,0 @@
-PASS: admin guard, tenant/realm creation, OIDC discovery/JWKS, organization cycles, cross-tenant protection
-PASS: role inheritance, membership/tenant boundaries, password login, admin escalation denial, session revocation

@@ -1,8 +1,0 @@
-PASS: operator API metadata CRUD, validation limits, redaction, and tenant isolation
-PASS: account console self-service user_metadata access and 403 privilege-escalation defense
-PASS: delegated admin console metadata access, self-grant rejection, and out-of-reach denial
-PASS: protocol mappers mapping user_metadata and app_metadata into ID token and UserInfo
-PASS: webhook hooks deliver user_metadata and app_metadata in event.user
-PASS: SCIM tombstone resets user_metadata and app_metadata to empty objects
-
-ALL GAP-USER-META CHECKS PASSED.

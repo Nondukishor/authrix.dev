@@ -33,6 +33,6 @@ cargo build --workspace --locked --target-dir target
 /tmp/identity-protocol-venv/bin/python scripts/runtime_regression.py --ldap
 ```
 
-Production limitations: AD-shaped mapping is covered by unit tests, not a live Windows AD installation. StartTLS, Kerberos binds, directory writes, group synchronization, automatic reactivation, scheduling and password-change flows are not implemented here. HTTP Negotiate sign-in is a separate path (`docs/KERBEROS.md`). There is no claim of Keycloak parity, AD interoperability certification, or production readiness.
+Production limitations: AD-shaped mapping is covered by unit tests, not a live Windows AD installation. StartTLS, Kerberos binds, directory writes, group synchronization, automatic reactivation, scheduling and password-change flows are not implemented here. HTTP Negotiate sign-in is a separate path (`docs/KERBEROS.md`). There is no claim of AD interoperability certification or production readiness.
 
 Client and fixture references: [ldap3 API](https://docs.rs/ldap3/0.12.1/ldap3/), [pinned OpenLDAP fixture](https://github.com/osixia/docker-openldap/tree/v1.5.0).

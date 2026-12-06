@@ -32,6 +32,33 @@ a {
   outline-offset: 3px;
 }
 
+.ts-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 16px;
+  z-index: 2000;
+  padding: 10px 16px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: #0a0d14;
+  color: #e9edf3;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  border: 1px solid rgba(90, 185, 252, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transform: translateY(-200%);
+  transition: transform 140ms ease;
+}
+
+.ts-skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid #5ab9fc;
+  outline-offset: 2px;
+}
+
 /* Taste-skill centralized motion primitives */
 @keyframes ts-hero-enter {
   from {

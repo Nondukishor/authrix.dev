@@ -1,8 +1,8 @@
-# Configurable Lifecycle Workflows (`KC-WORKFLOWS`)
+# Configurable Lifecycle Workflows
 
 This server provides data-defined user lifecycle automation workflows per realm (`realm_workflows` and `workflow_executions`). Workflows are strictly declarative data — no scripts, expressions, or arbitrary code are accepted or executed.
 
-It is not Keycloak's experimental Workflows SPI or a general BPMN/DAG workflow engine.
+It is not a general BPMN/DAG workflow engine.
 
 ## Triggers, Conditions, and Steps
 

@@ -1,1 +1,0 @@
-PASS: protected metrics, sanitized trace correlation, two API nodes/session failover, consistent backup, corrupt-archive rejection, isolated restore, revocation and signing-key recovery

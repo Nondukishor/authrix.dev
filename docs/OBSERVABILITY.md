@@ -85,13 +85,13 @@ The Rust backend (`crates/identity-api`) is instrumented via `telemetry.rs` and 
 - Span names and attributes use the route template, never concrete path values or query strings.
 - Verified by `scripts/runtime_regression.py --telemetry` against a local OTLP receiver (`evidence/OBS-OTEL/checks.json`).
 
-### Mapped Diagnostic Context (Keycloak `log-mdc-enabled` / `log-mdc-keys`)
+### Mapped Diagnostic Context (`LOG_MDC_ENABLED` / `LOG_MDC_KEYS`)
 
 - Off by default. `LOG_MDC_ENABLED=true` adds an `mdc` object to each `http.request` log line with the identifiers known for that request.
 - `LOG_MDC_KEYS` is a comma-separated subset of `tenantId`, `realmId`, `clientId`, `userId`, `sessionId` (default `realmId,clientId,userId,sessionId`). Any other key stops the server at startup.
 - Values are opaque identifiers only: the realm id from the matched route (only when it parses as an id), the public OAuth `client_id` once the client is found, and the tenant, user and `user_sessions` row ids once a browser or bearer session is resolved. Session tokens, token hashes, secrets, emails and names are never written.
 - `userId` is the signed-in actor, not the user an admin route acts on.
-- Verified by `scripts/log_mdc_regression.py` (`evidence/KC-LOG-MDC/`).
+- Verified by `scripts/log_mdc_regression.py`.
 
 ### 4.2 Low-Cardinality Prometheus Metrics
 Metrics are recorded in memory and rendered only on `/v1/ops/metrics`, which requires the operator bearer. Prometheus reads that token from the `admin_api_token` Compose secret. There is no unauthenticated `/metrics` endpoint.

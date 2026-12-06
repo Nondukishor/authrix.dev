@@ -23,8 +23,8 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Authrix Console",
-    template: "%s · Authrix",
+    default: "isauthrisk.com Console",
+    template: "%s · isauthrisk.com",
   },
   description: "Manage identity workspaces, applications, users, organizations, and security.",
   robots: { index: false, follow: false },
@@ -40,14 +40,22 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html
       lang={locale}
       data-type="software"
+      data-radius="sharp"
+      data-buttons="solid"
+      data-motion="full"
       data-scroll-behavior="smooth"
       className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
       <body>
+        <a href="#main-content" className="ts-skip-link">
+          Skip to main content
+        </a>
         <NextIntlClientProvider>
           <ThemeProvider locale={locale}>
             <LanguageBarSpacer />
-            {children}
+            <div id="main-content" tabIndex={-1} style={{ outline: "none" }}>
+              {children}
+            </div>
             <LanguageSwitcher locale={locale} />
           </ThemeProvider>
         </NextIntlClientProvider>

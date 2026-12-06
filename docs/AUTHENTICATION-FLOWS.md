@@ -14,7 +14,7 @@ Pending actions come from two sources:
 - rows assigned through `POST /v1/required-actions`;
 - the realm policy: OTP required, unverified email when verification is required, or terms not yet accepted.
 
-Actions run in Keycloak's default order: terms, password, OTP, profile, email. A missing email address is collected through the profile action before verification.
+Actions run in default order: terms, password, OTP, profile, email. A missing email address is collected through the profile action before verification.
 
 | Action | Handler | Completion |
 |---|---|---|
@@ -62,7 +62,7 @@ An external OIDC or SAML identity that passes every protocol check but has no li
 
 The upstream session data (OIDC `id_token`/`sid`, SAML NameID format/SessionIndex) is replayed into the broker session tables, so broker logout and SAML SLO keep working.
 
-### Transient brokered users (`KC-TRANSIENT-USERS`)
+### Transient brokered users
 An OIDC or SAML identity provider may set `"transient_users": true` in its `configuration` (`POST /v1/identity-providers`; mutually exclusive with `"first_login_flow": "create_or_link"`). When enabled:
 - Verified upstream logins issue a session-bound identity directly on `user_sessions` (`transient_subject` UUID, `transient_claims`, `amr = ["federated", "transient"]`, `acr = "urn:identity:loa:1"`). No `users` row, `external_identity_links` row, or `tenant_monthly_active_users` row is created.
 - Upstream email and username hints are never matched against local accounts and `email_verified` is always `false`.
@@ -71,12 +71,11 @@ An OIDC or SAML identity provider may set `"transient_users": true` in its `conf
 - Sign-in records `broker.transient_login`, and ending or purging the session records `broker.transient_logout` and deletes transient `oauth_codes`, `oauth_tokens`, `transient_session_consents`, and broker session rows.
 
 ## Verified
-`python3 scripts/runtime_regression.py --flows`. It runs against a disposable Mailpit SMTP server (`axllent/mailpit:v1.27.10`) and the scriptable TLS OIDC mock provider. The Keycloak OIDC and SAML suites (`--fed`, `--saml`) cover unlinked upstream users, and the SAML fixture suite completes a first-broker-login link. Evidence: `evidence/FLOWS-01/`.
+`python3 scripts/runtime_regression.py --flows`. It runs against a disposable Mailpit SMTP server (`axllent/mailpit:v1.27.10`) and the scriptable TLS OIDC mock provider. The external OIDC and SAML suites (`--fed`, `--saml`) cover unlinked upstream users, and the SAML fixture suite completes a first-broker-login link.
 
 ## Not implemented
 - A configurable authentication-flow editor, custom authenticators or required actions, and per-client flow overrides.
 - Identity-provider mappers and "trust email" (CLIENTS-01). Account self-service, including authenticator enrollment, is now in the account console (ADMIN-01, docs/ADMIN-CONSOLES.md).
 - Email claims in tokens.
 - Email or IdP-based verification of an existing account during first broker login.
-- Per-IP rate limiting (OPER-01).
-- Keycloak parity is **not** claimed.
+- Per-IP rate limiting.

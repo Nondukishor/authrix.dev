@@ -1,1 +1,0 @@
-PASS: verified LDAPS, critical paging, idempotent/incremental sync, stable IDs, conflict rollback, tenant boundaries, directory bind, disable/delete/provider session revocation and TLS/allowlist negatives

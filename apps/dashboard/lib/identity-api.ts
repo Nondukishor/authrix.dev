@@ -1,3 +1,5 @@
+import { parseApiErrorResponse } from "@identity/ui/utils/errors";
+
 export type LoginBrandingShape = {
   brand_name: string;
   welcome_message: string;
@@ -52,7 +54,8 @@ export async function getLoginConfig(returnTo: string): Promise<LoginConfig> {
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(body || `Identity API returned ${response.status}`);
+    const parsed = parseApiErrorResponse(response.status, body, response.headers.get("x-request-id"));
+    throw new Error(parsed.message);
   }
   return (await response.json()) as LoginConfig;
 }

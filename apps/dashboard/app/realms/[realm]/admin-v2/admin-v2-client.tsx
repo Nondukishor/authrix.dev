@@ -100,7 +100,7 @@ interface EventRep {
 
 type Section = "realm" | "users" | "groups" | "roles" | "clients" | "permissions" | "declarative" | "events";
 
-const STORAGE_KEY = "authrix_admin_v2_token";
+const STORAGE_KEY = "isauthrisk_admin_v2_token";
 
 export function AdminV2Client({ realm }: { realm: string }) {
   const [section, setSection] = useState<Section>("users");
@@ -331,7 +331,7 @@ export function AdminV2Client({ realm }: { realm: string }) {
               variant="overline"
               sx={{ color: "#5AB9FC", display: "block", mb: 0.5 }}
             >
-              AUTHRIX ADMIN REST API
+              ISAUTHRISK.COM ADMIN REST API
             </Typography>
             <Typography variant="h4" component="h1" sx={{ fontWeight: 650, color: "#E9EDF3" }}>
               Admin Console v2

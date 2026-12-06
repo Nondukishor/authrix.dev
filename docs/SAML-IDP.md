@@ -1,8 +1,7 @@
 # SAML identity provider
 
 This server can act as a SAML 2.0 identity provider for service providers that a realm
-administrator registers. Evidence: `evidence/KC-GAPS/checks.json` from
-`scripts/runtime_regression.py --keycloak-gaps`.
+administrator registers.
 
 ## Endpoints
 

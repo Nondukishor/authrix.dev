@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "isauthrisk-identity": {
+      "command": "node",
+      "args": ["packages/mcp/bin/isauthrisk-mcp.mjs"],
+      "env": {
+        "ISAUTHRISK_URL": "http://127.0.0.1:8080",
+        "ISAUTHRISK_REALM": "",
+        "ISAUTHRISK_API_TOKEN": ""
+      }
+    }
+  }
+}

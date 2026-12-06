@@ -68,7 +68,7 @@ const HERO_TABS = [
   },
 ] as const;
 
-/** Interactive Authrix IAM product window inside the centred hero frame. */
+/** Interactive isauthrisk.com IAM product window inside the centred hero frame. */
 export function HeroProductWindow() {
   const [activeTab, setActiveTab] = useState<(typeof HERO_TABS)[number]["id"]>("oidc");
   const current = HERO_TABS.find((t) => t.id === activeTab) ?? HERO_TABS[0];

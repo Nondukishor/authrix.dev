@@ -1,6 +1,0 @@
-PASS: stream management requires session, CSRF Origin, admin:audit:read and tenant/environment; validates public HTTPS targets, categories and timeouts; secrets shown once and encrypted at rest
-PASS: user.created, user.updated and user.deleted (soft and hard) stream to user_lifecycle sinks only
-PASS: sensitive keys and token/secret/hash patterns are redacted both at rest in PostgreSQL and in delivered webhooks; environment-scoped events stay in their realm; synthetic test events verify end-to-end
-PASS: secret rotation replaces signing secret; old secret and stale timestamps fail verification; tampered secret or internal IP target fails closed without contacting receiver
-PASS: failed deliveries retry with 10s first backoff and fresh signatures; 6th failure dead-letters and auto-pauses the stream; retry and resume drain dead-letter and held events once; delivered payloads dropped
-PASS: two API instances never double-send; stream lifecycle and delivery audits contain no secrets

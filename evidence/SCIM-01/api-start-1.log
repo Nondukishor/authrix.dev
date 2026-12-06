@@ -1,4 +1,0 @@
-warning: xmlsec1 not found (set XMLSEC1_PATH or install libxmlsec1/xmlsec1); SAML assertions will be rejected
-email delivery: not configured; password recovery and email verification are unavailable
-kerberos: disabled (kerberos is not configured)
-{"duration_us":69,"event":"http.request","method":"GET","request_id":"6704aef1-a191-4358-972a-0823261501e8","route":"/health","status":200}

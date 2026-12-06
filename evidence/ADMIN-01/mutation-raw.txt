@@ -1,5 +1,0 @@
-  ✘   5 e2e/consoles.spec.mjs:192:1 › a local delegated admin is confined to their own organization (601ms)
-    - Expected  - 2
-    + Received  + 2
-  1 failed
-  4 passed (9.5s)

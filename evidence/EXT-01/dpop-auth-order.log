@@ -1,5 +1,0 @@
-PASS: ES256 DPoP signature, jkt, htm/htu/iat/jti/ath, resource and refresh key continuity, replay and Bearer downgrade negatives
-PASS: exchange explicit same-realm confidential pairs, audience/scope/subject limits, one-hop/replay denial, no refresh, expiry cap, parent and permission revocation
-PASS: RP logout signed exact-session hint, registered redirects/state, explicit consent, CSRF/replay/tamper negatives and token revocation
-PASS: CIBA poll, explicit confidential opt-in, hint and request validation, password+TOTP-bound approval, CSRF, signed claims, pending/backoff and replay
-Exit code: 0

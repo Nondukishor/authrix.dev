@@ -1,19 +1,18 @@
-# Installable login themes (Login v2)
+# Installable login themes
 
 A workspace owner installs versioned theme packages into the tenant's theme library and
-selects one per environment (realm). This is the counterpart of Keycloak Login Theme v2
-(`keycloak.v2`, PatternFly 5 look), restricted to content that cannot execute code.
-Evidence: tracks 8 and 11 in `evidence/KC-GAPS/checks.json` and `evidence/KC-LOGIN-V2/results.json`.
+selects one per environment (realm). Themes are restricted to declarative styling and text
+overrides that cannot execute code.
 
 ## Shipped default look (`keycloak.v2`) and page coverage
 
-Every interactive authentication page renders with the PatternFly 5 Login v2 centered card
-structure (`.pf-v5-c-login.kc-login`, `.pf-v5-c-login__header.kc-login-header`,
+Every interactive authentication page renders with a centered card layout
+(`.pf-v5-c-login.kc-login`, `.pf-v5-c-login__header.kc-login-header`,
 `.pf-v5-c-login__main.login-main.kc-login-card`, `.kc-login-title`, `.kc-login-body`) and
 sets `data-kc-page` so installed themes can style all pages uniformly or target individual
 page types:
 
-| Keycloak page type | `data-kc-page` | Routes |
+| Page type | `data-kc-page` | Routes |
 | --- | --- | --- |
 | `login` | `login` | `/login`, `/browser/first-broker-login`, `/browser/passwordless` |
 | `register` | `register` | `/browser/signup` |
@@ -79,7 +78,7 @@ enabled realm uses the theme, with `nosniff` and a sandbox CSP. Install, uninsta
 selection are audited. The dashboard Branding page has a Login themes section for these
 actions.
 
-## Quick Theme visual editor (`KC-QUICK-THEME`)
+## Quick Theme visual editor
 
 In the dashboard **Branding → Login themes** section, **Quick Theme builder** (and
 **Customize** on any installed theme) opens a visual WYSIWYG editor that:
@@ -88,13 +87,13 @@ In the dashboard **Branding → Login themes** section, **Quick Theme builder** 
   theme), `properties.layout` (`keycloak.v2` centered card or `split` brand panel),
   `primary_color`, `background_color`, PNG `logo`, PNG/ICO `favicon`, sanitized `css`,
   and per-locale `messages` overrides.
-- Renders a live preview across all 10 Keycloak login page types inside a scriptless,
+- Renders a live preview across all 10 login page types inside a scriptless,
   CSP-locked `<iframe sandbox="allow-same-origin">` (`default-src 'none'; img-src data:;
   style-src 'unsafe-inline'`) so custom CSS is isolated from the dashboard DOM and
   cannot run scripts or fetch external resources.
 - Produces a standard `.json` theme package for download or installs and applies it
   directly through `POST /realms/{realm}/buyer-api/themes` and
-  `PUT /realms/{realm}/buyer-api/login-theme`. FreeMarker templates and scripts are
+  `PUT /realms/{realm}/buyer-api/login-theme`. Templates and scripts are
   never exposed or accepted.
 
 ## Precedence
@@ -106,5 +105,5 @@ Application and organization branding still apply on top, as before.
 
 ## Not implemented
 
-Templates (FreeMarker or otherwise), scripts, theme inheritance, account/admin/email theme
-types, operator-installed global themes and Keycloak theme JAR import.
+Server-side templates, scripts, theme inheritance, account/admin/email theme
+types, and operator-installed global themes.

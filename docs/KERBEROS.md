@@ -53,4 +53,4 @@ cargo build --locked --bins --target-dir target
 
 ## Limits
 
-There are no channel bindings; the local suite is loopback HTTP. Ticket life should stay short, and a TLS proxy should terminate browsers. Delegated credentials are ignored. There is no cross-realm trust, no automatic provisioning, and no per-tenant keytab. The browser suite sends a probe token; it does not drive a domain-joined browser. This is not a Keycloak user-storage or SPNEGO parity claim, and it is not a Kerberos interoperability certification.
+There are no channel bindings; the local suite is loopback HTTP. Ticket life should stay short, and a TLS proxy should terminate browsers. Delegated credentials are ignored. There is no cross-realm trust, no automatic provisioning, and no per-tenant keytab. The browser suite sends a probe token; it does not drive a domain-joined browser. This is not a Kerberos interoperability certification.

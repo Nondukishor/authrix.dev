@@ -1,9 +1,0 @@
-postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
-17.11
-waiting for server to start.... done
-server started
-psql: error: connection to server at "standby" (172.20.0.3), port 5432 failed: session is read-only
-Promotion refused while primary is running or not confirmed stopped
-waiting for server to promote.... done
-server promoted
-PASS: cross-container synchronous replication, guarded promotion, preserved revocation, and writer reconnection

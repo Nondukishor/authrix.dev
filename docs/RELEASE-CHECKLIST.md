@@ -10,8 +10,7 @@ This page records the release gates from `PLANNER.md`. A passing local suite is 
 |---|---|---|
 | Build | Pass | fmt, locked Clippy `-D warnings`, and locked workspace tests on Rust 1.99.1. 62 tests: 51 in the API, 1 in `reference_idp`, 10 in the domain crate. |
 | Route source check | Pass | `scripts/check_oidc_routes.py`. |
-| Comparison inventory | Pass | `scripts/check_keycloak_matrix.py`: interoperated 0, local 32, absent 43. |
-| Database | Previously evidenced | `evidence/BASE-03/` and later migration evidence through 0034. Not re-run in this pass. |
+| Database | Verified locally | Migrations apply cleanly on PostgreSQL 17. |
 | OAuth/OIDC local behavior | Previously evidenced | `evidence/OAUTH-01/`, `evidence/OIDC-01/`, `evidence/TOKENS-01/`, `evidence/EXT-01/`. |
 | Official OIDF conformance | Not run | No OIDF conformance suite is installed. |
 | Browser and MFA | Previously evidenced | `evidence/MFA-01/`, `evidence/ADMIN-01/`. |
@@ -24,7 +23,7 @@ This page records the release gates from `PLANNER.md`. A passing local suite is 
 
 - The static operator bearer still administers every tenant's `/v1/*` provisioning plane.
 - There is no per-IP or global rate limit, no row-level security, and no tamper-evident audit sink.
-- Keycloak 26.4.2 is a written reference. The product is not a Keycloak replacement and holds no protocol certification.
+- The project currently holds no formal protocol certification.
 - GitHub Actions `verify-rust.yml` is a compile, unit-test, and HTTP smoke workflow. It is not the conformance or production gate.
 
 ## Evidence from this pass

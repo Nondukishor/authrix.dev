@@ -1,14 +1,27 @@
-import { EmptyState } from "@identity/ui/components/empty-state";
-import { Button, Container } from "@mui/material";
+import { ErrorState } from "@identity/ui/components/error-state";
+import { Button } from "@mui/material";
+import { SiteChrome } from "./components/site-chrome";
 
 export default function NotFound() {
   return (
-    <Container maxWidth="sm" sx={{ py: 10 }}>
-      <EmptyState
-        title={<span role="heading" aria-level={1}>Page not found</span>}
-        description="The page you are looking for does not exist."
-        action={<Button href="/" variant="contained">Back to home</Button>}
+    <SiteChrome>
+      <ErrorState
+        fullPage
+        severity="info"
+        badge="404 · NOT FOUND"
+        title="Page not found"
+        message="The page you requested does not exist or may have moved. Check the URL or return to the isauthrisk.com overview."
+        primaryAction={
+          <Button href="/" variant="contained" sx={{ minHeight: 44, px: 2.5 }}>
+            Back to home
+          </Button>
+        }
+        secondaryAction={
+          <Button href="/docs" variant="outlined" sx={{ minHeight: 44, px: 2.5 }}>
+            Read documentation
+          </Button>
+        }
       />
-    </Container>
+    </SiteChrome>
   );
 }

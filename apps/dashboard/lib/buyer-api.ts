@@ -1,28 +1,61 @@
+import { normalizeClientError, parseApiErrorResponse, type NormalizedError } from "@identity/ui/utils/errors";
 import { sessionFetch } from "@/lib/session-fetch";
 
-/** An identity-service response that was not successful. `message` is the service's text. */
+/** An identity-service response that was not successful, normalized for UI display. */
 export class DashboardError extends Error {
+  readonly code: string;
+  readonly title: string;
+  readonly retryable: boolean;
+  readonly requestId?: string;
+
   constructor(
     message: string,
     readonly status: number,
+    details?: Partial<Pick<NormalizedError, "code" | "title" | "retryable" | "requestId">>,
   ) {
     super(message);
+    this.name = "DashboardError";
+    this.code = details?.code ?? (status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "request_failed");
+    this.title = details?.title ?? "Request failed";
+    this.retryable = details?.retryable ?? (status === 0 || status === 408 || status === 429 || status >= 500);
+    this.requestId = details?.requestId;
+  }
+
+  static fromNormalized(normalized: NormalizedError): DashboardError {
+    return new DashboardError(normalized.message, normalized.status, normalized);
   }
 }
 
 /** JSON call to the identity service through the same-origin `/api-backend` proxy. */
 export async function api<T>(path: string, options: RequestInit = {}, signal?: AbortSignal): Promise<T> {
-  const response = await sessionFetch(`/api-backend${path}`, {
-    cache: "no-store",
-    credentials: "same-origin",
-    ...options,
-    signal,
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
+  let response: Response;
+  try {
+    response = await sessionFetch(`/api-backend${path}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+      ...options,
+      signal,
+      headers: { "Content-Type": "application/json", ...options.headers },
+    });
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === "AbortError") throw caught;
+    throw DashboardError.fromNormalized(normalizeClientError(caught));
+  }
   const text = response.status === 204 ? "" : await response.text();
-  if (!response.ok)
-    throw new DashboardError(text || `Identity service returned ${response.status}`, response.status);
-  return (text ? JSON.parse(text) : null) as T;
+  if (!response.ok) {
+    const requestId = response.headers.get("x-request-id") ?? response.headers.get("x-correlation-id");
+    throw DashboardError.fromNormalized(parseApiErrorResponse(response.status, text, requestId));
+  }
+  if (!text) return null as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new DashboardError("The identity service returned an invalid response format.", response.status, {
+      code: "invalid_response",
+      title: "Unexpected server response",
+      retryable: true,
+    });
+  }
 }
 
 export type Summary = {

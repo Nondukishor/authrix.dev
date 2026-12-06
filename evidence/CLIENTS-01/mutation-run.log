@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/nipu/Desktop/identity/scripts/runtime_regression.py", line 170, in <module>
-    if __name__=='__main__':main()
-                            ~~~~^^
-  File "/Users/nipu/Desktop/identity/scripts/runtime_regression.py", line 158, in main
-    assert r.returncode==0, 'integration smoke failed; inspect log'
-           ^^^^^^^^^^^^^^^
-AssertionError: integration smoke failed; inspect log
